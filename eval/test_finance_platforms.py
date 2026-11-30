@@ -113,6 +113,8 @@ def test_carrier_grouping() -> None:
     assert platforms.carrier_of("Shipstation Almanya") == "ShipStation / Stamps.com"
     assert platforms.carrier_of("Aspol Nestshipper Komisyon") == "Nestshipper"
     assert platforms.carrier_of("UNA TX LLC") == "UNA TX"
+    assert platforms.carrier_of("Amazon Shipping") == platforms.carrier_of("PARKNES INC") == "Parknes (DHL)"
+    assert platforms.carrier_of("InkTeo") == "InkTeo"
     assert platforms.carrier_of("Company Formation (Clemta&Sky)") is None
     assert platforms.carrier_of("Supplies") is None
 

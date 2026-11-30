@@ -92,14 +92,15 @@ ALTER TABLE fin_shipping_labels ENABLE ROW LEVEL SECURITY;
 CARRIERS = (
     (("shipstation", "stamps", "auctane"), "ShipStation / Stamps.com"),
     (("nestshipper",), "Nestshipper"),
-    (("amazon shipping",), "Amazon Shipping"),
+    (("amazon shipping",), "Parknes (DHL)"),  # tablodaki eski ad
     (("shiphunt",), "ShipHunt"),
     (("mysys",), "Mysys Shipping"),
     (("fedex",), "FedEx"),
     (("shipentegra",), "Shipentegra"),
     (("una tx",), "UNA TX"),
     (("yelmer",), "Yelmer"),
-    (("parknes",), "Parknes"),
+    (("parknes",), "Parknes (DHL)"),
+    (("inkteo",), "InkTeo"),
     (("lorenda",), "Lorenda Highs"),
     (("17track", "17returns"), "17track"),
     (("dhl",), "DHL"),
