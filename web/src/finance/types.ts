@@ -713,6 +713,20 @@ export interface PlatformScreen {
   }[];
   balances: { label: string; kind: "avans" | "borc"; currency: string; amount: number; usd: number }[];
   sheet_error: string | null;
+  mutabakat: {
+    from: string | null;
+    until: string | null;
+    rows: {
+      carrier: string;
+      kullanilan: number;
+      odenen: number;
+      bakiye: number | null;
+      bakiye_kaynak: "tablo" | "elle" | null;
+      bakiye_gun: string | null;
+      acilis: number;
+    }[];
+    manual: { id: number; carrier: string; kind: "odeme" | "bakiye"; day: string; amount: number; currency: string; note: string }[];
+  };
   labels: {
     from: string | null;
     until: string | null;

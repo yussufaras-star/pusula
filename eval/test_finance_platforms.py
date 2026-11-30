@@ -112,7 +112,9 @@ def test_carrier_grouping() -> None:
     assert platforms.carrier_of("STAMPS.COM") == "ShipStation / Stamps.com"
     assert platforms.carrier_of("Shipstation Almanya") == "ShipStation / Stamps.com"
     assert platforms.carrier_of("Aspol Nestshipper Komisyon") == "Nestshipper"
-    assert platforms.carrier_of("UNA TX LLC") == "UNA TX"
+    assert platforms.carrier_of("UNA TX LLC") == "Nestshipper"
+    assert platforms.carrier_of("Yelmer Ltd") == "Mysys Shipping"
+    assert platforms.carrier_of("Lorenda Highs LLC") == "ShipHunt"
     assert platforms.carrier_of("Amazon Shipping") == platforms.carrier_of("PARKNES INC") == "Parknes (DHL)"
     assert platforms.carrier_of("InkTeo") == "InkTeo"
     assert platforms.carrier_of("Company Formation (Clemta&Sky)") is None
@@ -163,3 +165,15 @@ def test_parse_labels_reads_offset_and_skips_empty() -> None:
     order_id, carrier, cost, at = got[0]
     assert (order_id, carrier, cost) == ("4239280001", "mysys", D("5.39"))
     assert at.utcoffset().total_seconds() == 3600
+
+
+def test_reconcile_opening_balance_flags_missing_payment() -> None:
+    rows = platforms.reconcile(
+        used={"Nestshipper": D("1000"), "InkTeo": D("500"), "17track": D("0")},
+        paid={"Nestshipper": D("980"), "17track": D("50")},
+        balance={"Nestshipper": (D("20"), "elle", date(2026, 11, 30)), "InkTeo": (D("200"), "elle", date(2026, 11, 30))},
+    )
+    by = {r["carrier"]: r for r in rows}
+    assert "17track" not in by  # takip servisi, kargo değil
+    assert by["Nestshipper"]["acilis"] == D("40")  # 20 − 980 + 1000: tutarlı
+    assert by["InkTeo"]["acilis"] == D("700")  # ödeme bulunamadı

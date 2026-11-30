@@ -20,7 +20,7 @@ from typing import Any, Literal, TypeVar
 from fastapi import APIRouter, Body, Depends, HTTPException
 from fastapi.encoders import jsonable_encoder
 from psycopg import errors as pg_errors
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from pusula.db.models import (
     API_PROVIDERS,
@@ -1084,3 +1084,29 @@ def platform_screen(company: str = views.ALL, start: str | None = None, end: str
         data = platforms.screen(conn, fx, first, last, plats, today, balances)
     data["sheet_error"] = sheet_error
     return jsonable_encoder(data)
+
+
+class KargoManualBody(BaseModel):
+    carrier: str = Field(min_length=1, max_length=80)
+    kind: Literal["odeme", "bakiye"]
+    day: date
+    amount: Decimal
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    note: str = Field(default="", max_length=300)
+
+
+@router.post("/platforms/kargo-manual")
+def add_kargo_manual(body: KargoManualBody) -> Any:
+    """Elle kargo kaydı: Pusula'ya bağlı olmayan ödeme (ör. FedEx, Kuveyt kartı) ya da
+    firmanın panelindeki güncel bakiye (Rexven 'Kargo Wallet Bakiyeleri', Parknes tablosu)."""
+    with connect() as conn:
+        entry_id = platforms.add_manual(conn, body.carrier.strip(), body.kind, body.day, body.amount, body.currency, body.note.strip())
+    return {"id": entry_id}
+
+
+@router.delete("/platforms/kargo-manual/{entry_id}")
+def delete_kargo_manual(entry_id: int) -> Any:
+    with connect() as conn:
+        if not platforms.delete_manual(conn, entry_id):
+            raise HTTPException(status_code=404, detail="Kayıt bulunamadı")
+    return {"id": entry_id}
