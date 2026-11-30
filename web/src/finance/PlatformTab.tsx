@@ -404,6 +404,13 @@ function CargoView({ data, rows, active }: { data: PlatformScreen; rows: Platfor
   const usdRows = rows.filter((r) => r.platform !== "trendyol");
   const t = sums(usdRows, true);
   const share = data.kargo_gelir_all_usd ? t.kargoGelir / data.kargo_gelir_all_usd : 0;
+  const k = active === "tumu" ? 1 : share;
+  // Bankaya çıkan ≠ kullanılan: yüklenip harcanmayan avans düşülür, kullanılıp ödenmeyen borç eklenir
+  const avans = data.carriers.reduce((n, c) => n + c.avans, 0);
+  const borc = data.carriers.reduce((n, c) => n + c.borc, 0);
+  const fark = data.carriers.reduce((n, c) => n + (c.kullanilan - c.usd), 0) * k;
+  const used = t.kargoMaliyet + fark;
+  const opening = data.carriers.find((c) => c.opening_day)?.opening_day ?? null;
   const months = byMonth(usdRows).reverse();
   let running = 0;
   const table = months.map(([m, rs]) => {
@@ -417,17 +424,29 @@ function CargoView({ data, rows, active }: { data: PlatformScreen; rows: Platfor
       <div className="tiles fin-tiles">
         <StatTile label="Kargo geliri" value={money(t.kargoGelir)} expected="satıcı cüzdanlarından alınan kargo, iptaller düşülü" />
         <StatTile
-          label="Kargo maliyeti"
+          label="Bankadan ödenen"
           value={money(t.kargoMaliyet)}
-          expected={active === "tumu" ? "bankadan kargo firmalarına ödenen" : `banka kargo ödemelerinin ${pct(share, 1)}'i (kargo geliri payı)`}
+          expected={active === "tumu" ? "kargo firmalarına giden" : `banka kargo ödemelerinin ${pct(share, 1)}'i (kargo geliri payı)`}
+        />
+        <StatTile
+          label="Kullanılmamış avans"
+          value={money(avans)}
+          expected={`bugün kargo hesaplarında duran · ödenmemiş borç ${money(borc)}`}
+          title="Haftalık bilanço tablosundaki KARGO BAKİYELERİ ve KARGO-ARA DEPO (BORÇ) satırları"
         />
         <StatTile
           label="Kargo marjı"
-          value={money(t.kargoGelir - t.kargoMaliyet)}
-          tone={t.kargoGelir - t.kargoMaliyet >= 0 ? "good" : "critical"}
-          expected={`gelirin ${pct(t.kargoGelir - t.kargoMaliyet, t.kargoGelir)}'i`}
+          value={money(t.kargoGelir - used)}
+          tone={t.kargoGelir - used >= 0 ? "good" : "critical"}
+          expected={`gerçek kullanım ${money(used)} ile · gelirin ${pct(t.kargoGelir - used, t.kargoGelir)}'i`}
         />
       </div>
+      {!opening && data.carriers.length ? (
+        <div className="banner">
+          Dönem başındaki avans ve borç bakiyesi kayıtlı değil; bugünkü bakiyelerin tamamı bu döneme yazıldı. Bu yalnız başlangıçtan bugüne bakışta
+          tam doğrudur. Bakiyeler bugünden itibaren her gün kaydediliyor, sonraki dönemlerde başlangıç bakiyesi kullanılacak.
+        </div>
+      ) : null}
 
       <section className="card">
         <div className="card-head">
@@ -435,7 +454,7 @@ function CargoView({ data, rows, active }: { data: PlatformScreen; rows: Platfor
         </div>
         <div className="card-body">
           <p className="muted fin-note">
-            Maliyet bankadaki Kargo / Lojistik kategorisinden gelir. Stamps.com ve ShipStation'a ödemeler peşin bakiye yüklemesi olduğu için ay ay dalgalanır;
+            Aylık tabloda maliyet bankadan ödenendir (Kargo / Lojistik kategorisi); avans ve borç düzeltmesi yukarıdaki kutularda. Stamps.com ve ShipStation'a ödemeler peşin bakiye yüklemesi olduğu için ay ay dalgalanır;
             birikimli fark daha doğru okunur. Banka ödemesi platforma ayrılmadığından platformlara kargo geliri oranında dağıtılır. FedEx'in Kuveyt kartından
             ödenen kısmı Pusula'da yok (kart ekstresi bağlı değil).
           </p>
@@ -473,15 +492,23 @@ function CargoView({ data, rows, active }: { data: PlatformScreen; rows: Platfor
       {data.carriers.length ? (
         <section className="card">
           <div className="card-head">
-            <h2>Kargo ödemeleri · alıcıya göre (tüm platformlar)</h2>
+            <h2>Kargo firmasına göre (tüm dolar platformları)</h2>
           </div>
           <div className="card-body">
+            <p className="muted fin-note">
+              Kullanılan = dönemde ödenen − avans artışı + borç artışı. Avans ve borç haftalık bilanço tablosundan
+              {opening ? ` (dönem başı ${day(opening)} kaydı)` : " (dönem başı kaydı yok, sıfır sayıldı)"}. Kargo geliri cüzdanda firmaya göre
+              ayrılmıyor: Rexven sipariş kaydında taşıyıcı yok, bu yüzden firma başına kâr değil, firma başına maliyet gösterilir.
+            </p>
             <div className="table-wrap">
               <table className="board fin-table">
                 <thead>
                   <tr>
-                    <th>Alıcı</th>
-                    <th className="num">Ödenen</th>
+                    <th>Firma</th>
+                    <th className="num">Dönemde ödenen</th>
+                    <th className="num">Avans (bugün)</th>
+                    <th className="num">Borç (bugün)</th>
+                    <th className="num">Kullanılan</th>
                     <th className="num">Pay</th>
                   </tr>
                 </thead>
@@ -489,13 +516,19 @@ function CargoView({ data, rows, active }: { data: PlatformScreen; rows: Platfor
                   {data.carriers.map((c) => (
                     <tr key={c.name}>
                       <td>{c.name}</td>
-                      <td className="num">{money(c.usd)}</td>
-                      <td className="num">{pct(c.usd, data.kargo_bank_usd)}</td>
+                      <td className="num">{c.usd ? money(c.usd) : "—"}</td>
+                      <td className="num">{c.avans ? money(c.avans) : "—"}</td>
+                      <td className="num">{c.borc ? money(c.borc) : "—"}</td>
+                      <td className="num">
+                        <strong>{money(c.kullanilan)}</strong>
+                      </td>
+                      <td className="num">{pct(c.kullanilan, data.carriers.reduce((n, x) => n + x.kullanilan, 0))}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+            {data.sheet_error ? <div className="banner error">Bilanço tablosu okunamadı: {data.sheet_error}</div> : null}
           </div>
         </section>
       ) : null}

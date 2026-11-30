@@ -58,6 +58,89 @@ AMAZON = re.compile(r"\d{3}-\d{7}-\d{7}")
 ETSY = re.compile(r"\d{10}")
 CHUNK_DAYS = 14
 KARGO_CATEGORY = "kargo"
+# Banka karşı tarafı / tablo kalemi → kargo firması (anahtar küçük harfle adda geçerse)
+CARRIERS = (
+    (("shipstation", "stamps", "auctane"), "ShipStation / Stamps.com"),
+    (("nestshipper",), "Nestshipper"),
+    (("amazon shipping",), "Amazon Shipping"),
+    (("shiphunt",), "ShipHunt"),
+    (("mysys",), "Mysys Shipping"),
+    (("fedex",), "FedEx"),
+    (("shipentegra",), "Shipentegra"),
+    (("una tx",), "UNA TX"),
+    (("yelmer",), "Yelmer"),
+    (("parknes",), "Parknes"),
+    (("lorenda",), "Lorenda Highs"),
+    (("17track", "17returns"), "17track"),
+    (("dhl",), "DHL"),
+    ((" ups ",), "UPS"),
+    (("usps",), "USPS"),
+)
+# Bilanço tablosunda kargo blokları: avans (yüklenmiş, kullanılmamış) ve borç (kullanılmış, ödenmemiş)
+KARGO_BLOCKS = {"ALACAK BAKİYELERİ": "avans", "KARGO BAKİYELERİ (ALACAK)": "avans", "KARGO-ARA DEPO (BORÇ)": "borc"}
+
+BALANCE_SQL = """
+CREATE TABLE IF NOT EXISTS fin_kargo_balances (
+    day      date NOT NULL,
+    label    text NOT NULL,
+    kind     text NOT NULL CHECK (kind IN ('avans', 'borc')),
+    currency text NOT NULL,
+    amount   numeric(18, 2) NOT NULL,
+    PRIMARY KEY (day, label, kind)
+);
+ALTER TABLE fin_kargo_balances ENABLE ROW LEVEL SECURITY;
+"""
+
+
+def carrier_of(name: str) -> str | None:
+    low = f" {name.lower()} "
+    for keys, carrier in CARRIERS:
+        if any(k in low for k in keys):
+            return carrier
+    return None
+
+
+@dataclass(frozen=True)
+class KargoBalance:
+    label: str
+    kind: str  # avans | borc
+    currency: str
+    amount: Decimal
+
+
+def kargo_balances(lines: Iterable[Any]) -> list[KargoBalance]:
+    """Bilanço tablosu satırlarından kargo firmasına ait avans ve borçlar
+    (aynı bloktaki şirket kuruluşu, affiliate gibi kargo dışı kalemler alınmaz)."""
+    out = []
+    for ln in lines:
+        kind = KARGO_BLOCKS.get(getattr(ln, "block", ""))
+        if kind and carrier_of(ln.label):
+            out.append(KargoBalance(ln.label, kind, ln.currency, Decimal(ln.amount)))
+    return out
+
+
+def save_balances(conn: psycopg.Connection, day: date, rows: Sequence[KargoBalance]) -> None:
+    """Günün bakiyeleri (her açılışta üzerine yazılır); ileride dönem başı bakiyesi buradan."""
+    conn.execute(BALANCE_SQL)
+    if not rows:
+        return
+    conn.execute("DELETE FROM fin_kargo_balances WHERE day = %s", (day,))
+    with conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO fin_kargo_balances (day, label, kind, currency, amount) VALUES (%s, %s, %s, %s, %s)"
+            " ON CONFLICT (day, label, kind) DO UPDATE SET amount = EXCLUDED.amount, currency = EXCLUDED.currency",
+            [(day, r.label, r.kind, r.currency, r.amount) for r in rows],
+        )
+
+
+def balances_on(conn: psycopg.Connection, day: date) -> tuple[date | None, list[KargoBalance]]:
+    """Verilen günden önceki (ya da o günkü) en yakın kayıtlı bakiyeler."""
+    conn.execute(BALANCE_SQL)
+    row = conn.execute("SELECT max(day) FROM fin_kargo_balances WHERE day <= %s", (day,)).fetchone()
+    if not row or not row[0]:
+        return None, []
+    rows = conn.execute("SELECT label, kind, currency, amount FROM fin_kargo_balances WHERE day = %s", (row[0],)).fetchall()
+    return row[0], [KargoBalance(r[0], r[1], r[2], Decimal(r[3])) for r in rows]
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS fin_platform_days (
@@ -377,7 +460,15 @@ def kargo_costs(conn: psycopg.Connection, start: date, end: date) -> list[tuple[
     return [(r[0], r[1], r[2] or "?", Decimal(r[3])) for r in rows]
 
 
-def screen(conn: psycopg.Connection, fx: FxTable, start: date, end: date, platforms: Sequence[str], today: date) -> dict[str, Any]:
+def screen(
+    conn: psycopg.Connection,
+    fx: FxTable,
+    start: date,
+    end: date,
+    platforms: Sequence[str],
+    today: date,
+    balances: Sequence[KargoBalance] = (),
+) -> dict[str, Any]:
     """Seçili platformların aylık ürün ve kargo kârlılığı. Tutarlar hem kendi para
     biriminde hem dolar karşılığında (Tümü görünümü için)."""
     ensure_schema(conn)
@@ -465,7 +556,7 @@ def screen(conn: psycopg.Connection, fx: FxTable, start: date, end: date, platfo
     for d, cur, cp, amount in costs:
         v = usd(amount, cur, d)
         kargo_month[_month(d)] += v
-        carriers[cp] += v
+        carriers[carrier_of(cp) or cp] += v
     all_gelir = {
         m: v
         for m, v in _kargo_gelir_all(conn, start, end, fx).items()
@@ -514,7 +605,11 @@ def screen(conn: psycopg.Connection, fx: FxTable, start: date, end: date, platfo
         "adjustments": adjustments,
         "kargo_bank_usd": round(sum(kargo_month.values(), Decimal("0")), 2),
         "kargo_gelir_all_usd": round(sum(all_gelir.values(), Decimal("0")), 2),
-        "carriers": sorted(({"name": k, "usd": round(v, 2)} for k, v in carriers.items()), key=lambda r: -r["usd"]),
+        "carriers": carrier_rows(carriers, balances, fx, today, *balances_on(conn, start - timedelta(days=1))),
+        "balances": [
+            {"label": r.label, "kind": r.kind, "currency": r.currency, "amount": r.amount, "usd": round(usd(r.amount, r.currency, today), 2)}
+            for r in balances
+        ],
         "fx_missing": sorted(fx.missing),
     }
 
@@ -538,3 +633,37 @@ def _kargo_gelir_all(conn: psycopg.Connection, start: date, end: date, fx: FxTab
     for m, cur, amount in rows:
         out[_month(m)] += fx.to_usd(amount, cur, m) if cur != "USD" else amount
     return out
+
+
+def carrier_rows(
+    paid: Mapping[str, Decimal],
+    now: Sequence[KargoBalance],
+    fx: FxTable,
+    today: date,
+    opening_day: date | None,
+    opening: Sequence[KargoBalance],
+) -> list[dict[str, Any]]:
+    """Kargo firması başına: dönemde bankadan ödenen, bugünkü avans ve borç, kullanılan.
+    Kullanılan = ödenen − (avans artışı) + (borç artışı). Dönem başı bakiyesi kayıtlı değilse
+    sıfır sayılır: bu yalnız başlangıçtan bugüne bakışta doğrudur (opening_day None döner)."""
+
+    def to_usd(r: KargoBalance, d: date) -> Decimal:
+        return fx.to_usd(r.amount, r.currency, d) if r.currency != "USD" else r.amount
+
+    out: dict[str, dict[str, Any]] = {}
+
+    def row(name: str) -> dict[str, Any]:
+        return out.setdefault(name, {"name": name, "usd": Decimal("0"), "avans": Decimal("0"), "borc": Decimal("0"),
+                                     "avans_basi": Decimal("0"), "borc_basi": Decimal("0"), "opening_day": opening_day})
+
+    for name, v in paid.items():
+        row(name)["usd"] += v
+    for r in now:
+        row(carrier_of(r.label) or r.label)[r.kind] += to_usd(r, today)
+    for r in opening:
+        row(carrier_of(r.label) or r.label)[f"{r.kind}_basi"] += to_usd(r, opening_day or today)
+    for r in out.values():
+        r["kullanilan"] = r["usd"] - (r["avans"] - r["avans_basi"]) + (r["borc"] - r["borc_basi"])
+        for k in ("usd", "avans", "borc", "avans_basi", "borc_basi", "kullanilan"):
+            r[k] = round(r[k], 2)
+    return sorted(out.values(), key=lambda r: -r["kullanilan"])

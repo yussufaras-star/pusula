@@ -68,6 +68,7 @@ class SheetLine:
     label: str
     amount: Decimal  # bölümün yönünde pozitif (kredi kartı borcu pozitif borç)
     currency: str
+    block: str = ""  # tablodaki blok başlığı (ör. KARGO BAKİYELERİ (ALACAK))
 
 
 def norm(text: str) -> str:
@@ -109,6 +110,7 @@ def parse(text: str) -> list[SheetLine]:
     out: list[SheetLine] = []
     for col, side in COLUMNS:
         block: tuple[str, str] | None = None  # ilk başlıktan önce satır alınmaz
+        title = ""
         for row in rows:
             cells = [(row[i] if i < len(row) else "").strip() for i in range(col, col + 5)]
             label, detail, ccy, value, usd = cells
@@ -116,6 +118,7 @@ def parse(text: str) -> list[SheetLine]:
                 continue
             if not (detail or ccy or value or usd):
                 block = BLOCKS.get(norm(label), OTHER[side])
+                title = norm(label)
                 continue
             num = amount(value)
             if block is None or ccy not in CURRENCIES or not num or norm(label) in AUTO_ROWS:
@@ -124,7 +127,7 @@ def parse(text: str) -> list[SheetLine]:
             if section.endswith("liabilities") and side == "asset":
                 num = -num  # aktif blokta eksi yazılmış borç (kredi kartı)
             shown = label if norm(detail) in QUIET_DETAILS else f"{label} · {detail}"
-            out.append(SheetLine(company_of(label, detail, ccy), section, group, shown, num, ccy))
+            out.append(SheetLine(company_of(label, detail, ccy), section, group, shown, num, ccy, title))
     return out
 
 
