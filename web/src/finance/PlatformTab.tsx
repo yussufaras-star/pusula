@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import { api, ApiError } from "../api";
+
 import { StatTile } from "../components/StatTile";
 import { day, money, month } from "./format";
 import type { PlatformId, PlatformKey, PlatformMonth, PlatformScreen, PlatformSupplier } from "./types";
@@ -68,7 +70,7 @@ function byMonth(rows: PlatformMonth[]): [string, PlatformMonth[]][] {
   return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]));
 }
 
-export function PlatformTab({ scope, start, end, tick }: TabProps) {
+export function PlatformTab({ scope, start, end, tick, reload }: TabProps) {
   const [pick, setPick] = useState<Pick>(() => remembered<Pick>("pick", "tumu"));
   const [view, setView] = useState<View>(() => remembered<View>("view", "urun"));
   const { data, error } = useFin<PlatformScreen>(`/api/finance/platforms?company=${scope}&start=${start}&end=${end}`, tick);
@@ -124,7 +126,7 @@ export function PlatformTab({ scope, start, end, tick }: TabProps) {
       {view === "urun" ? (
         <ProductView data={data} rows={rows} active={active} inUsd={inUsd} cur={cur} />
       ) : (
-        <CargoView data={data} rows={rows} active={active} />
+        <CargoView data={data} rows={rows} active={active} reload={reload} />
       )}
     </>
   );
@@ -393,7 +395,7 @@ function SupplierCard({ rows, inUsd, cur, showPlatform }: { rows: PlatformSuppli
   );
 }
 
-function CargoView({ data, rows, active }: { data: PlatformScreen; rows: PlatformMonth[]; active: Pick }) {
+function CargoView({ data, rows, active, reload }: { data: PlatformScreen; rows: PlatformMonth[]; active: Pick; reload: () => void }) {
   if (active === "trendyol")
     return (
       <div className="empty">
@@ -490,6 +492,8 @@ function CargoView({ data, rows, active }: { data: PlatformScreen; rows: Platfor
       </section>
 
       <LabelCard data={data} active={active} />
+
+      <ReconCard data={data} reload={reload} />
 
       {data.carriers.length ? (
         <section className="card">
@@ -609,6 +613,150 @@ function LabelCard({ data, active }: { data: PlatformScreen; active: Pick }) {
         ) : (
           <div className="empty">Bu dönemde eşleşen sipariş yok (cüzdan sipariş ayrıntısı 1 Temmuz 2026'dan itibaren tutulur).</div>
         )}
+      </div>
+    </section>
+  );
+}
+
+/** Kargo mutabakatı: bankadan giden para, Rexven etiket kullanımı ve firmadaki bakiye birbirini tutuyor mu. */
+function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void }) {
+  const mt = data.mutabakat;
+  const [form, setForm] = useState({ carrier: "FedEx", kind: "odeme", day: mt.until ?? "", amount: "", currency: "USD", note: "" });
+  const [err, setErr] = useState<string | null>(null);
+  if (!mt.from) return null;
+  const names = Array.from(new Set([...mt.rows.map((r) => r.carrier), "FedEx"])).sort();
+
+  async function save() {
+    setErr(null);
+    try {
+      await api("/api/finance/platforms/kargo-manual", { method: "POST", body: JSON.stringify({ ...form, amount: form.amount.replace(",", ".") }) });
+      setForm({ ...form, amount: "", note: "" });
+      reload();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "Kaydedilemedi");
+    }
+  }
+
+  async function remove(id: number) {
+    try {
+      await api(`/api/finance/platforms/kargo-manual/${id}`, { method: "DELETE" });
+      reload();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "Silinemedi");
+    }
+  }
+
+  // Açılış: dönem başında hesapta olması gereken avans; dönem içinde başlayan firmada ~0 olmalı
+  const ok = (r: (typeof mt.rows)[number]) => Math.abs(r.acilis) / Math.max(r.kullanilan, r.odenen, 1) <= 0.15;
+
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Kargo mutabakatı · firmaya ödenen ↔ Rexven kullanımı</h2>
+      </div>
+      <div className="card-body">
+        <p className="muted fin-note">
+          {day(mt.from)} – {day(mt.until)}. Kullanılan: Rexven etiket dökümü. Ödenen: bankadaki kargo ödemeleri (aracı şirketler firmasına bağlı: UNA TX →
+          Nestshipper, Yelmer → Mysys, Lorenda → ShipHunt) ve elle girilenler. Bakiye: elle girilen son değer, yoksa haftalık bilanço tablosu. Açılış = bakiye
+          − ödenen + kullanılan, yani dönem başında hesapta olması gereken avans. Dönem içinde başlayan bir firmada sıfıra yakın olmalı: büyük artı bulunamayan
+          bir ödemeye, eksi etiket dökümünde olmayan bir kullanıma işaret eder.
+        </p>
+        <div className="table-wrap">
+          <table className="board fin-table">
+            <thead>
+              <tr>
+                <th>Firma</th>
+                <th className="num">Kullanılan</th>
+                <th className="num">Ödenen</th>
+                <th className="num">Fark</th>
+                <th className="num">Bugünkü bakiye</th>
+                <th className="num">Açılış (hesaplanan)</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {mt.rows.map((r) => (
+                <tr key={r.carrier}>
+                  <td>{r.carrier}</td>
+                  <td className="num">{money(r.kullanilan)}</td>
+                  <td className="num">{r.odenen ? money(r.odenen) : "—"}</td>
+                  <td className={`num ${r.odenen - r.kullanilan < 0 ? "neg" : ""}`}>{money(r.odenen - r.kullanilan)}</td>
+                  <td className="num" title={r.bakiye_kaynak ? `${r.bakiye_kaynak === "elle" ? "Elle" : "Bilanço tablosu"} · ${day(r.bakiye_gun)}` : "Bakiye yok"}>
+                    {r.bakiye === null ? "—" : money(r.bakiye)}
+                    {r.bakiye_kaynak ? <span className="muted"> · {r.bakiye_kaynak === "elle" ? "elle" : "tablo"}</span> : null}
+                  </td>
+                  <td className="num">
+                    <strong>{money(r.acilis)}</strong>
+                  </td>
+                  <td>
+                    <span className={`badge ${ok(r) ? "good" : "warning"}`}>{ok(r) ? "tutarlı" : "bakılmalı"}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <h3 className="fin-h3">Elle kayıt</h3>
+        <p className="muted fin-note">
+          Pusula'ya bağlı olmayan ödemeler (ör. FedEx, Kuveyt kartı) ve firmaların panelindeki güncel bakiye (Rexven "Kargo Wallet Bakiyeleri", Parknes
+          tablosu). Aynı günün bakiyeleri toplanır (ShipStation ABD + DE + UK gibi).
+        </p>
+        <div className="controls">
+          <select aria-label="Firma" value={form.carrier} onChange={(e) => setForm({ ...form, carrier: e.target.value })}>
+            {names.map((n) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
+          <select aria-label="Tür" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
+            <option value="odeme">Ödeme</option>
+            <option value="bakiye">Bakiye</option>
+          </select>
+          <input type="date" aria-label="Tarih" value={form.day} onChange={(e) => setForm({ ...form, day: e.target.value })} />
+          <input inputMode="decimal" placeholder="Tutar" aria-label="Tutar" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
+          <select aria-label="Para birimi" value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })}>
+            {["USD", "TRY", "EUR", "GBP"].map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </select>
+          <input placeholder="Not (ör. FedEx paneli Kasım toplamı)" aria-label="Not" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+          <button className="btn primary" disabled={!form.amount || !form.day} onClick={save}>
+            Ekle
+          </button>
+        </div>
+        {err ? <div className="banner error">{err}</div> : null}
+        {mt.manual.length ? (
+          <div className="table-wrap">
+            <table className="board fin-table">
+              <thead>
+                <tr>
+                  <th>Tarih</th>
+                  <th>Firma</th>
+                  <th>Tür</th>
+                  <th className="num">Tutar</th>
+                  <th>Not</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {mt.manual.map((m) => (
+                  <tr key={m.id}>
+                    <td>{day(m.day)}</td>
+                    <td>{m.carrier}</td>
+                    <td>{m.kind === "odeme" ? "Ödeme" : "Bakiye"}</td>
+                    <td className="num">{money(m.amount, m.currency, 2)}</td>
+                    <td className="muted">{m.note}</td>
+                    <td>
+                      <button className="btn" onClick={() => remove(m.id)}>
+                        Sil
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
       </div>
     </section>
   );

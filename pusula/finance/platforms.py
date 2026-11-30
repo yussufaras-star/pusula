@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -62,8 +63,9 @@ KARGO_CATEGORY = "kargo"
 ORDER_DETAIL_FROM = date(2026, 7, 1)
 # Etiket dökümündeki sold_platform → kargo firması adı
 LABEL_CARRIER = {
-    "nestshipper": "Nestshipper", "parkbey": "Parkbey", "shiphunt": "ShipHunt", "mysys": "Mysys Shipping",
-    "shipstation": "ShipStation / Stamps.com", "dhl": "DHL", "inkteo": "InkTeo", "shipentegra": "Shipentegra",
+    # Parkbey, Parknes ve DHL aynı firma (yönetim teyidi)
+    "nestshipper": "Nestshipper", "parkbey": "Parknes (DHL)", "shiphunt": "ShipHunt", "mysys": "Mysys Shipping",
+    "shipstation": "ShipStation / Stamps.com", "dhl": "Parknes (DHL)", "inkteo": "InkTeo", "shipentegra": "Shipentegra",
     "manual_upload": "Elle yüklenen", "shipink": "Shipink", "fedex": "FedEx", "domestic": "Yurt içi",
 }
 
@@ -88,22 +90,20 @@ CREATE INDEX IF NOT EXISTS fin_shipping_labels_at ON fin_shipping_labels (ordere
 ALTER TABLE fin_platform_orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE fin_shipping_labels ENABLE ROW LEVEL SECURITY;
 """
-# Banka karşı tarafı / tablo kalemi → kargo firması (anahtar küçük harfle adda geçerse)
+# Banka karşı tarafı / tablo kalemi → kargo firması (anahtar küçük harfle adda geçerse).
+# Bazı firmalara aracı şirket üzerinden ödenir; eşleşme ödemeler ile etiket maliyetinin
+# ay ay örtüşmesinden (Tem–Kas 2026): UNA TX → Nestshipper, Yelmer → Mysys, Lorenda → ShipHunt.
 CARRIERS = (
     (("shipstation", "stamps", "auctane"), "ShipStation / Stamps.com"),
-    (("nestshipper",), "Nestshipper"),
-    (("amazon shipping",), "Parknes (DHL)"),  # tablodaki eski ad
-    (("shiphunt",), "ShipHunt"),
-    (("mysys",), "Mysys Shipping"),
+    (("nestshipper", "una tx"), "Nestshipper"),
+    (("amazon shipping", "parknes", "parkbey", "dhl"), "Parknes (DHL)"),  # Amazon Shipping: tablodaki eski ad
+    (("shiphunt", "lorenda"), "ShipHunt"),
+    (("mysys", "yelmer"), "Mysys Shipping"),
     (("fedex",), "FedEx"),
     (("shipentegra",), "Shipentegra"),
-    (("una tx",), "UNA TX"),
-    (("yelmer",), "Yelmer"),
-    (("parknes",), "Parknes (DHL)"),
     (("inkteo",), "InkTeo"),
-    (("lorenda",), "Lorenda Highs"),
+    (("shipink",), "Shipink"),
     (("17track", "17returns"), "17track"),
-    (("dhl",), "DHL"),
     ((" ups ",), "UPS"),
     (("usps",), "USPS"),
 )
@@ -124,7 +124,9 @@ ALTER TABLE fin_kargo_balances ENABLE ROW LEVEL SECURITY;
 
 
 def carrier_of(name: str) -> str | None:
-    low = f" {name.lower()} "
+    # "SHİPENTEGRA" gibi Türkçe büyük harfler: İ küçülünce i + birleşik nokta olur, eşleşmez
+    plain = unicodedata.normalize("NFKD", name.replace("İ", "I").replace("ı", "i")).encode("ascii", "ignore").decode()
+    low = f" {plain.lower()} "
     for keys, carrier in CARRIERS:
         if any(k in low for k in keys):
             return carrier
@@ -647,6 +649,7 @@ def screen(
         "kargo_bank_usd": round(sum(kargo_month.values(), Decimal("0")), 2),
         "kargo_gelir_all_usd": round(sum(all_gelir.values(), Decimal("0")), 2),
         "labels": label_profit(conn, start, end, platforms),
+        "mutabakat": reconciliation(conn, fx, start, end, balances, today),
         "carriers": carrier_rows(carriers, balances, fx, today, *balances_on(conn, start - timedelta(days=1))),
         "balances": [
             {"label": r.label, "kind": r.kind, "currency": r.currency, "amount": r.amount, "usd": round(usd(r.amount, r.currency, today), 2)}
@@ -749,7 +752,7 @@ def label_profit(conn: psycopg.Connection, start: date, end: date, plats: Sequen
     Eşleşmeyenler ayrıca sayılır: geliri olup etiketi bulunmayan, etiketi olup cüzdanda kargo
     ödemesi olmayan siparişler."""
     conn.execute(ORDER_SQL)
-    rng = conn.execute("SELECT min(ordered_at)::date, max(ordered_at)::date FROM fin_shipping_labels").fetchone()
+    rng = conn.execute("SELECT min(ordered_at AT TIME ZONE 'Europe/Istanbul')::date, max(ordered_at AT TIME ZONE 'Europe/Istanbul')::date FROM fin_shipping_labels").fetchone()
     if not rng or not rng[0]:
         return {"from": None, "until": None, "rows": [], "no_label": None, "no_wallet": None}
     a, b = max(start, rng[0]), min(end, rng[1])
@@ -785,3 +788,126 @@ def label_profit(conn: psycopg.Connection, start: date, end: date, plats: Sequen
         "no_label": {"siparis": no_label[0], "gelir": round(no_label[1], 2)} if no_label else None,
         "no_wallet": {"siparis": no_wallet[0], "maliyet": round(no_wallet[1], 2)} if no_wallet else None,
     }
+
+
+# --- kargo mutabakatı ---------------------------------------------------------------------------
+
+MANUAL_SQL = """
+CREATE TABLE IF NOT EXISTS fin_kargo_manual (
+    id         bigserial PRIMARY KEY,
+    carrier    text NOT NULL,
+    kind       text NOT NULL CHECK (kind IN ('odeme', 'bakiye')),
+    day        date NOT NULL,
+    amount     numeric(14, 2) NOT NULL,
+    currency   text NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
+    note       text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE fin_kargo_manual ENABLE ROW LEVEL SECURITY;
+"""
+
+
+def manual_entries(conn: psycopg.Connection) -> list[dict[str, Any]]:
+    conn.execute(MANUAL_SQL)
+    rows = conn.execute("SELECT id, carrier, kind, day, amount, currency, note FROM fin_kargo_manual ORDER BY day DESC, id DESC").fetchall()
+    return [dict(zip(("id", "carrier", "kind", "day", "amount", "currency", "note"), r)) for r in rows]
+
+
+def add_manual(conn: psycopg.Connection, carrier: str, kind: str, day: date, amount: Decimal, currency: str, note: str) -> int:
+    conn.execute(MANUAL_SQL)
+    row = conn.execute(
+        "INSERT INTO fin_kargo_manual (carrier, kind, day, amount, currency, note) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+        (carrier, kind, day, amount, currency, note),
+    ).fetchone()
+    return int(row[0])
+
+
+def delete_manual(conn: psycopg.Connection, entry_id: int) -> bool:
+    conn.execute(MANUAL_SQL)
+    return conn.execute("DELETE FROM fin_kargo_manual WHERE id = %s", (entry_id,)).rowcount > 0
+
+
+# Kargo kategorisinde olup etiket satmayan servisler (takip): mutabakata girmez
+NOT_SHIPPING = frozenset({"17track"})
+
+
+def reconcile(
+    used: Mapping[str, Decimal],
+    paid: Mapping[str, Decimal],
+    balance: Mapping[str, tuple[Decimal, str, date | None]],
+) -> list[dict[str, Any]]:
+    """Firma başına: etiket kullanımı, bankadan (ve elle) ödenen, bugünkü bakiye.
+    Açılış = bakiye − ödenen + kullanılan: dönem başında hesapta olması gereken avans.
+    Dönemde başlayan bir firmada sıfıra yakın olmalı; büyük artı = bulunamayan ödeme,
+    eksi = kullanımdan fazla ödeme (etiket dökümünde olmayan kullanım ya da başka iş)."""
+    out = []
+    for name in sorted(set(used) | set(paid) | set(balance)):
+        if name in NOT_SHIPPING or not (used.get(name) or paid.get(name) or (balance.get(name) or (0,))[0]):
+            continue
+        bal = balance.get(name)
+        u, p = used.get(name, Decimal("0")), paid.get(name, Decimal("0"))
+        out.append(
+            {
+                "carrier": name,
+                "kullanilan": round(u, 2),
+                "odenen": round(p, 2),
+                "bakiye": round(bal[0], 2) if bal else None,
+                "bakiye_kaynak": bal[1] if bal else None,
+                "bakiye_gun": bal[2] if bal else None,
+                "acilis": round(bal[0] - p + u, 2) if bal else round(u - p, 2),
+            }
+        )
+    return sorted(out, key=lambda r: -max(r["kullanilan"], r["odenen"]))
+
+
+def reconciliation(
+    conn: psycopg.Connection, fx: FxTable, start: date, end: date, sheet_balances: Sequence[KargoBalance], today: date
+) -> dict[str, Any]:
+    """Etiket dökümünün kapsadığı dönemde kargo firması başına mutabakat (dolar)."""
+    conn.execute(ORDER_SQL)
+    rng = conn.execute("SELECT min(ordered_at AT TIME ZONE 'Europe/Istanbul')::date, max(ordered_at AT TIME ZONE 'Europe/Istanbul')::date FROM fin_shipping_labels").fetchone()
+    if not rng or not rng[0]:
+        return {"from": None, "until": None, "rows": [], "manual": manual_entries(conn)}
+    a, b = max(start, rng[0]), min(end, today)
+
+    def usd(amount: Decimal, cur: str, d: date) -> Decimal:
+        return fx.to_usd(amount, cur, d) if cur != "USD" else amount
+
+    used: dict[str, Decimal] = defaultdict(Decimal)
+    for carrier, cost in conn.execute(
+        """
+        SELECT carrier, sum(cost) FROM fin_shipping_labels
+        WHERE (ordered_at AT TIME ZONE 'Europe/Istanbul')::date BETWEEN %s AND %s GROUP BY 1
+        """,
+        (a, b),
+    ).fetchall():
+        used[LABEL_CARRIER.get(carrier, carrier)] += Decimal(cost)
+    paid: dict[str, Decimal] = defaultdict(Decimal)
+    for d, cur, cp, amount in kargo_costs(conn, a, b):
+        name = carrier_of(cp)
+        if name:
+            paid[name] += usd(amount, cur, d)
+    manual = manual_entries(conn)
+    balance: dict[str, tuple[Decimal, str, date | None]] = {}
+    for r in sheet_balances:
+        name = carrier_of(r.label)
+        if not name:
+            continue
+        sign = 1 if r.kind == "avans" else -1
+        prev = balance.get(name, (Decimal("0"), "tablo", today))
+        balance[name] = (prev[0] + sign * usd(r.amount, r.currency, today), "tablo", today)
+    last_day: dict[str, date] = {}
+    for m in manual:
+        if m["kind"] == "odeme" and a <= m["day"] <= b:
+            paid[m["carrier"]] += usd(Decimal(m["amount"]), m["currency"], m["day"])
+        elif m["kind"] == "bakiye":
+            last_day[m["carrier"]] = max(last_day.get(m["carrier"], m["day"]), m["day"])
+    # Elle girilen bakiye (Rexven ekranı, firma paneli) tablodakinden önceliklidir; firmanın
+    # birden çok hesabı varsa (ShipStation ABD/DE/UK) en son günün kayıtları toplanır
+    for name, d in last_day.items():
+        total = sum(
+            (usd(Decimal(m["amount"]), m["currency"], d) for m in manual if m["kind"] == "bakiye" and m["carrier"] == name and m["day"] == d),
+            Decimal("0"),
+        )
+        balance[name] = (total, "elle", d)
+    return {"from": a, "until": b, "rows": reconcile(used, paid, balance), "manual": manual}
