@@ -23,6 +23,19 @@ import { Loading, type TabProps } from "./ui";
 // Ödeme planı'nda (projeksiyonun altında), şirketler arası transferler Nakit akışı'nda.
 export type FinanceTab = "genel" | "akis" | "karlilik" | "projeksiyon" | "personel" | "bilanco" | "vergi" | "uyarilar" | "hesaplar";
 
+// Sekmenin ritmi başlığın üstünde: ne sıklıkla bakılır
+const RHYTHM: Record<FinanceTab, string> = {
+  genel: "Günlük",
+  uyarilar: "Günlük",
+  projeksiyon: "Haftalık",
+  bilanco: "Haftalık",
+  akis: "Aylık",
+  karlilik: "Aylık",
+  vergi: "Aylık",
+  personel: "Yıllık",
+  hesaplar: "Ayarlar",
+};
+
 const TITLES: Record<FinanceTab, [string, string]> = {
   genel: ["Genel bakış", "Konsolide nakit, şirketler, uyarılar, kararlar ve Cliq'e giden özet"],
   akis: ["Nakit akışı", "Aylık giriş ve çıkış, kategoriler, hareketler ve şirketler arası transferler"],
@@ -97,6 +110,7 @@ export function FinancePage({ tab }: { tab: FinanceTab }) {
     <>
       <div className="page-head">
         <div>
+          <span className="fin-eyebrow">Finans · {RHYTHM[tab]}</span>
           <h1>{title}</h1>
           <div className="sub">
             {sub}

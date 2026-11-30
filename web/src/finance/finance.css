@@ -1,0 +1,396 @@
+/* Finans bölümü teması: koyu, ince çizgili, rakam odaklı (finans terminali).
+   App kökte <html data-area="finans"> verir; satış bölümü etkilenmez.
+   styles.css'ten sonra yüklenir: aynı özgüllükteki tema değişkenlerini ezer.
+   Tema kullanıcının açık/koyu tercihinden bağımsız hep koyudur. */
+
+:root[data-area="finans"] {
+  color-scheme: dark;
+  --page: #0a0d12;
+  --surface: #0f141b;
+  --surface-2: #161c25;
+  --ink: #e8ecf2;
+  --ink-2: #a9b2bf;
+  --muted: #6f7a89;
+  --grid: #1c232d;
+  --axis: #2a3340;
+  --border: #1f2731;
+  --accent: #4f8cff;
+  --accent-soft: #16294a;
+  --series-1: #4f8cff;
+  --series-2: #f08a4b;
+  --series-ref: #a9b2bf;
+  --good: #33c58a;
+  --good-ink: #3fd394;
+  --warning: #e7b14a;
+  --critical: #f0616d;
+  --critical-ink: #ff7a84;
+  --good-wash: rgba(51, 197, 138, 0.12);
+  --warning-wash: rgba(231, 177, 74, 0.1);
+  --critical-wash: rgba(240, 97, 109, 0.12);
+  --heat-0: #161c25;
+  --heat-1: #16294a;
+  --heat-2: #1f4a8a;
+  --heat-3: #4f8cff;
+  --heat-4: #a9c6ff;
+  --co-llc: #4f8cff;
+  --co-gmbh: #f08a4b;
+  --co-tr: #33c58a;
+  --shadow: none;
+  --radius: 6px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --fin-label: 11px;
+}
+
+[data-area="finans"] body {
+  font-size: 13.5px;
+  font-feature-settings: "tnum" 1, "cv11" 1;
+}
+
+/* --- kabuk: üst çubuk ve sekmeler ------------------------------------------------------- */
+
+[data-area="finans"] .topbar {
+  background: rgba(10, 13, 18, 0.92);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border);
+}
+
+[data-area="finans"] .nav {
+  gap: 0;
+  align-self: stretch;
+}
+
+[data-area="finans"] .nav a {
+  border-radius: 0;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+
+[data-area="finans"] .nav a:hover {
+  background: transparent;
+  color: var(--ink);
+}
+
+[data-area="finans"] .nav a[aria-current="page"] {
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+
+[data-area="finans"] .area-switch,
+[data-area="finans"] .seg {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border);
+  border-radius: 6px;
+}
+
+[data-area="finans"] .area-switch a,
+[data-area="finans"] .seg button {
+  border-radius: 4px;
+  color: var(--muted);
+}
+
+[data-area="finans"] .area-switch a[aria-selected="true"],
+[data-area="finans"] .seg button[aria-selected="true"] {
+  background: var(--surface-2);
+  box-shadow: none;
+  color: var(--ink);
+}
+
+/* --- sayfa başlığı ------------------------------------------------------------------------ */
+
+[data-area="finans"] .page-head h1 {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+[data-area="finans"] .page-head .sub {
+  color: var(--muted);
+}
+
+/* Sekmenin ritmi: GÜNLÜK / HAFTALIK / AYLIK */
+.fin-eyebrow {
+  display: block;
+  font-size: var(--fin-label);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+[data-area="finans"] .fin-part-head {
+  border-top: 1px solid var(--border);
+  padding-top: 24px;
+}
+
+[data-area="finans"] .fin-part-head h2 {
+  font-size: var(--fin-label);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* --- yüzeyler: kart yerine çizgiyle ayrılan paneller --------------------------------------- */
+
+[data-area="finans"] .card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+[data-area="finans"] .card-head {
+  padding: 12px 16px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+[data-area="finans"] .card-head h2 {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+[data-area="finans"] .card-body {
+  padding: 12px 16px 14px;
+}
+
+/* --- KPI şeridi: kutular tek şeritte, aralarında ince çizgi -------------------------------- */
+
+[data-area="finans"] .tiles {
+  gap: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+[data-area="finans"] .tiles > .tile,
+[data-area="finans"] .tiles > .skeleton {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: inset -1px 0 0 var(--border);
+}
+
+[data-area="finans"] .tiles > .tile:last-child {
+  box-shadow: none;
+}
+
+[data-area="finans"] .tile {
+  padding: 14px 18px;
+}
+
+[data-area="finans"] .tile .label {
+  font-size: var(--fin-label);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+[data-area="finans"] .tile .value {
+  font-size: 26px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+[data-area="finans"] .tile .foot {
+  color: var(--muted);
+}
+
+/* --- genel bakış: büyük rakam + şirket defteri --------------------------------------------- */
+
+[data-area="finans"] .fin-hero {
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+[data-area="finans"] .fin-hero > .card {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+[data-area="finans"] .fin-hero-main {
+  padding: 22px 24px;
+  box-shadow: inset -1px 0 0 var(--border);
+}
+
+[data-area="finans"] .fin-hero .label {
+  font-size: var(--fin-label);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+[data-area="finans"] .fin-hero-value {
+  font-size: 52px;
+  font-weight: 300;
+  letter-spacing: -0.035em;
+  margin: 8px 0 6px;
+}
+
+[data-area="finans"] .fin-cards {
+  gap: 0;
+}
+
+[data-area="finans"] .fin-co {
+  border-top: 0;
+  border-radius: 0;
+  border: 0;
+  background: transparent;
+  padding: 22px 20px;
+  box-shadow: inset -1px 0 0 var(--border);
+}
+
+[data-area="finans"] .fin-co:last-child {
+  box-shadow: none;
+}
+
+/* Şirket rengi üst çizgi yerine adın önünde nokta */
+[data-area="finans"] .fin-co .label::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 8px;
+  vertical-align: 1px;
+  background: var(--fin-co, var(--muted));
+}
+
+[data-area="finans"] .fin-co-value {
+  font-size: 24px;
+  font-weight: 400;
+}
+
+/* --- tablolar: yoğun, sağa hizalı, ince çizgi --------------------------------------------- */
+
+[data-area="finans"] .board th {
+  font-size: var(--fin-label);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+  padding: 8px 10px;
+}
+
+[data-area="finans"] .board td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--grid);
+}
+
+[data-area="finans"] .board tbody tr:hover td {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+[data-area="finans"] .fin-table td.neg,
+[data-area="finans"] .fin-neg {
+  color: var(--critical-ink);
+}
+
+[data-area="finans"] .fin-pos {
+  color: var(--good-ink);
+}
+
+/* --- kontroller ----------------------------------------------------------------------------- */
+
+[data-area="finans"] .btn {
+  border-radius: 6px;
+  background: transparent;
+  border-color: var(--border);
+  color: var(--ink-2);
+}
+
+[data-area="finans"] .btn:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+[data-area="finans"] .btn.primary {
+  background: var(--ink);
+  color: var(--page);
+  border-color: var(--ink);
+}
+
+[data-area="finans"] .btn.primary:hover {
+  background: #ffffff;
+}
+
+[data-area="finans"] .chip {
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  border-color: transparent;
+  padding: 4px 10px;
+}
+
+[data-area="finans"] .chip:hover {
+  color: var(--ink);
+  background: var(--surface-2);
+}
+
+[data-area="finans"] .chip.on,
+[data-area="finans"] .chip[aria-checked="true"] {
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--ink);
+}
+
+[data-area="finans"] .badge {
+  border-radius: 3px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+[data-area="finans"] .banner {
+  border-radius: var(--radius);
+  border: 1px solid rgba(231, 177, 74, 0.25);
+  color: var(--ink-2);
+}
+
+[data-area="finans"] .banner.error {
+  border-color: rgba(240, 97, 109, 0.3);
+}
+
+[data-area="finans"] input,
+[data-area="finans"] select {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--ink);
+}
+
+[data-area="finans"] .skeleton {
+  border-radius: 0;
+}
+
+@media (max-width: 900px) {
+  [data-area="finans"] .fin-hero-main {
+    box-shadow: inset 0 -1px 0 var(--border);
+  }
+  [data-area="finans"] .fin-hero-value {
+    font-size: 38px;
+  }
+  [data-area="finans"] .tiles > .tile {
+    box-shadow: inset -1px -1px 0 var(--border);
+  }
+}
+
+/* Kutu sayısı sekmeden sekmeye değişir (4-5): şerit tek satırda esner */
+[data-area="finans"] .tiles.fin-tiles {
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+}

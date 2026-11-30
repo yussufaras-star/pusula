@@ -139,3 +139,25 @@ def test_carrier_rows_used_is_paid_minus_prepaid_plus_debt() -> None:
     by = {r["name"]: r for r in rows}
     assert by["ShipStation / Stamps.com"]["kullanilan"] == D("8000")  # 2.000 avans artışı harcanmadı
     assert by["FedEx"]["kullanilan"] == D("500")  # kullanıldı, ödenmedi
+
+
+def test_order_level_cargo_kept_for_label_matching() -> None:
+    logs = order("4239280001", "20.00", "16.00", cargo="7.50") + [log("adminCredit", "7.50", "4239280001", reverses="cargoPayment")]
+    logs += order("4239280002", "10.00", "9.00", cargo="5.00")
+    agg = platforms.aggregate(logs)
+    day = date(2026, 11, 20)
+    assert agg.orders[(day, "4239280001", "etsy")] == 0
+    assert agg.orders[(day, "4239280002", "etsy")] == D("5.00")
+
+
+def test_parse_labels_reads_offset_and_skips_empty() -> None:
+    rows = [
+        {"platform_order_id": "4239280001", "sold_platform": "Mysys", "purchased_shipping_cost": "5.39", "order_date": "2026-11-20 01:00:08.4+01"},
+        {"platform_order_id": "", "sold_platform": "dhl", "purchased_shipping_cost": "3", "order_date": "2026-11-20 01:00:00+01"},
+        {"platform_order_id": "x", "sold_platform": "dhl", "purchased_shipping_cost": "", "order_date": "2026-11-20 01:00:00+01"},
+    ]
+    got = platforms.parse_labels(rows)
+    assert len(got) == 1
+    order_id, carrier, cost, at = got[0]
+    assert (order_id, carrier, cost) == ("4239280001", "mysys", D("5.39"))
+    assert at.utcoffset().total_seconds() == 3600

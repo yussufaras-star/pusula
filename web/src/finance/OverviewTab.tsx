@@ -66,7 +66,7 @@ export function OverviewTab({ scope, start, meta, tick }: TabProps) {
         </section>
         <div className="fin-cards">
           {data.companies.map((c) => (
-            <section key={c.id} className="card fin-co" style={{ borderTopColor: companyColor(c.id) }}>
+            <section key={c.id} className="card fin-co" style={{ borderTopColor: companyColor(c.id), ["--fin-co" as string]: companyColor(c.id) }}>
               <div className="label">{c.name}</div>
               <div className="fin-co-value">{usd(c.cash_usd)}</div>
               <div className="muted">
