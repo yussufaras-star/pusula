@@ -2859,6 +2859,10 @@ textarea.f-input {
   padding: 7px 8px;
 }
 
+.fin-table td.neg {
+  color: var(--critical-ink);
+}
+
 .fin-table tr.picked td {
   background: var(--surface-2);
 }

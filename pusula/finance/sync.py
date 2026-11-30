@@ -27,7 +27,7 @@ from typing import Any
 import httpx
 
 from pusula.db.models import FinAccount, FinCompany, FinReceivable
-from pusula.finance import alerts, discover, fx, store
+from pusula.finance import alerts, discover, fx, platforms, store
 from pusula.finance.providers import ADAPTERS, rexven
 from pusula.finance.providers.base import HTTP_TIMEOUT, AdapterResult, ProviderError
 from pusula.metrics import TZ
@@ -215,6 +215,27 @@ def sync_payouts(http: httpx.Client, now: datetime, suppliers: Sequence[rexven.S
     return {"ok": errors == 0, "wallets": len(wallets), "added": added, **({"errors": errors} if errors else {})}
 
 
+def sync_platforms(http: httpx.Client, now: datetime) -> dict[str, Any]:
+    """Platform kârlılığı: son taramadan bu yana cüzdan hareketleri → fin_platform_days."""
+    try:
+        with connect() as conn:
+            platforms.ensure_schema(conn)
+            span = platforms.incremental_range(platforms.scanned(conn), now.date())
+        if span is None:
+            return {"ok": False, "skipped": "ilk_tarama_gerekli"}
+
+        def fetch(a: date, b: date, page: int) -> Any:
+            return rexven.wallet_logs(http, a, b, page)
+
+        rows = platforms.scan(connect, fetch, span[0], span[1], platforms.own_sellers())
+        with connect() as conn:
+            platforms.save_names(conn, platforms.wallet_names(rexven.wallet_list(http)))
+        return {"ok": True, "rows": rows, "until": span[1].isoformat()}
+    except Exception as exc:
+        logger.warning("platform taramasi basarisiz (%s)", type(exc).__name__)
+        return {"ok": False, "error": short_error(exc)}
+
+
 def refresh_alerts(now: datetime, send: Callable[[str, str], Any] | None = None) -> dict[str, Any]:
     """Uyarıları yeniler ve bildirilmemişleri Cliq'e kişisel mesajla gönderir."""
     since: date = now.date() - timedelta(days=alerts.HISTORY_DAYS + alerts.LOOKBACK_DAYS)
@@ -350,6 +371,7 @@ def run_finance_sync(
             wallets_report = sync_wallets(http, now, suppliers) if platform else None
             receivables_report = sync_receivables(http, now) if platform else None
             payouts_report = sync_payouts(http, now, suppliers) if platform and wallets_report and wallets_report["ok"] else None
+            platforms_report = sync_platforms(http, now) if platform else None
         own = categorized = 0
         try:
             # Yeni gelenler eski hareketlerle de eşleşebilir: ilk senkron penceresi + pay
@@ -382,6 +404,7 @@ def run_finance_sync(
         **({"wallets": wallets_report} if wallets_report is not None else {}),
         **({"receivables": receivables_report} if receivables_report is not None else {}),
         **({"payouts": payouts_report} if payouts_report is not None else {}),
+        **({"platforms": platforms_report} if platforms_report is not None else {}),
         **({"alerts": alerts_report} if alerts_report is not None else {}),
         **({"discovered": discovered} if discovered else {}),
     }

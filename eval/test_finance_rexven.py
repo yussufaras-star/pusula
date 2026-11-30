@@ -1,7 +1,7 @@
 """Rexven internal API adaptörü: sahte HTTP yanıtları, token deposu bellekte (ağ / DB yok)."""
 
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -81,13 +81,15 @@ def test_kuveyt_hesabi_bakiye_ve_hareketler(store):
             {"suffix": 1, "date": "2026-11-03T10:00:00", "amount": None, "transactionReference": "bos"},
         ]}})
 
-    result = rexven.fetch(_account("1"), datetime(2026, 10, 1, tzinfo=TZ), _client(routes, calls))
+    # Bugünden 40 gün geri: 29 günlük iki pencere (sabit tarih zamanla pencere sayısını değiştirir)
+    since = datetime.now(TZ) - timedelta(days=40)
+    result = rexven.fetch(_account("1"), since, _client(routes, calls))
     assert result.balance == D("940262.84")
     assert [t.external_id for t in result.transactions] == ["kt:abc=", "kt:abc="]  # iki pencere, aynı sahte yanıt
     tx = result.transactions[0]
     assert tx.booked_at == date(2026, 11, 4) and tx.amount == D("78712.98") and tx.currency == "TRY"
     windows = [c[2] for c in calls if c[1].endswith("/transactions")]
-    assert windows[0] == {"startDate": "2026-10-01", "endDate": "2026-10-29"}
+    assert windows[0] == {"startDate": since.date().isoformat(), "endDate": (since.date() + timedelta(days=28)).isoformat()}
     # access token 60 sn geçerli: tek token isteği, refresh token yenisiyle değişti
     assert [c[1] for c in calls].count("/token") == 1
     assert store["token"] == "rxir_1"

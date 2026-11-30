@@ -1,0 +1,108 @@
+"""Platform kârlılığı: cüzdan hareketlerinden platform, kanal ve üretici kırılımı."""
+
+from datetime import date
+from decimal import Decimal
+
+from pusula.finance import platforms
+
+D = Decimal
+_ids = iter(range(1, 10_000))
+
+
+def log(tx, amount, order, user=1, currency="USD", at="2026-11-20T10:00:00Z", store="4579-SHOP", kind="seller", reverses=None, name="A B"):
+    desc = f"Kullanıcı: {user} - Satıcı: {store} - Sipariş ID: {order} - siparişi için {amount} $ ödeme yapıldı"
+    if reverses:
+        desc = f"İptal edilen sipariş için işlem tersine çevrildi. İşlem: {reverses} {desc}"
+    first, last = name.split(" ", 1)
+    return {
+        "id": next(_ids), "createdAt": at, "userId": user, "firstName": first, "lastName": last, "type": kind,
+        "currency": currency, "transactionType": tx, "amount": str(amount), "description": desc, "platformOrderId": order,
+    }
+
+
+def order(no, sale, cost, cargo="0", supplier=186, seller=1, **kw):
+    out = [log("productPayment", sale, no, seller, **kw), log("productRevenue", cost, no, supplier, kind="supplier", name="Zanaart Taki", **kw)]
+    if D(cargo):
+        out.append(log("cargoPayment", cargo, no, seller, **kw))
+    return out
+
+
+def test_platform_from_order_number_currency_and_store() -> None:
+    assert platforms.platform_of(log("productPayment", 1, "4239280001")) == "etsy"
+    assert platforms.platform_of(log("productPayment", 1, "111-1234567-1234567")) == "amazon"
+    assert platforms.platform_of(log("productPayment", 1, "11848744322-738", currency="TRY")) == "trendyol"
+    assert platforms.platform_of(log("productPayment", 1, "MRG1795", store="3917-Manuel-188147")) == "manuel"
+    assert platforms.platform_of(log("productPayment", 1, "514634559")) == "diger"
+
+
+def test_istanbul_day_boundary() -> None:
+    assert platforms.local_day("2026-11-20T21:30:00Z") == date(2026, 11, 21)
+    assert platforms.local_day("2026-11-20T20:59:00Z") == date(2026, 11, 20)
+
+
+def test_margin_cargo_and_supplier_split() -> None:
+    agg = platforms.aggregate(order("4239280001", "20.00", "16.00", cargo="7.50") + order("4239280002", "10.00", "9.00"))
+    day = date(2026, 11, 20)
+    assert agg.days[(day, "etsy", "girisimci", "USD", "urun_satis")] == D("30.00")
+    assert agg.days[(day, "etsy", "girisimci", "USD", "urun_maliyet")] == D("25.00")
+    assert agg.days[(day, "etsy", "girisimci", "USD", "kargo_gelir")] == D("7.50")
+    assert agg.suppliers[(day, "etsy", "girisimci", "USD", 186)] == [D("30.00"), D("25.00"), 2]
+    assert agg.names[186] == "Zanaart Taki"
+
+
+def test_cancellation_reverses_sale_cost_and_order_count() -> None:
+    logs = order("4239280001", "20.00", "16.00", cargo="7.50")
+    logs += [
+        log("adminCredit", "20.00", "4239280001", reverses="productPayment"),
+        log("adminCredit", "7.50", "4239280001", reverses="cargoPayment"),
+        log("adminDebit", "16.00", "4239280001", 186, kind="supplier", reverses="productRevenue"),
+        log("adminCredit", "50.00", "", reverses=None),  # elle yükleme: sayılmaz
+    ]
+    agg = platforms.aggregate(logs)
+    day = date(2026, 11, 20)
+    assert all(v == 0 for k, v in agg.days.items() if k[0] == day)
+    assert agg.suppliers[(day, "etsy", "girisimci", "USD", 186)][2] == 0
+
+
+def test_own_store_sale_is_internal_cost_stays() -> None:
+    agg = platforms.aggregate(order("11848744322-738", "1000", "800", seller=19, currency="TRY"), own=frozenset({19}))
+    day = date(2026, 11, 20)
+    assert agg.days[(day, "trendyol", "magaza", "TRY", "ic_transfer")] == D("1000")
+    assert agg.days[(day, "trendyol", "magaza", "TRY", "urun_maliyet")] == D("800")
+    assert (day, "trendyol", "magaza", "TRY", "urun_satis") not in agg.days
+    assert agg.suppliers[(day, "trendyol", "magaza", "TRY", 186)][0] == 0
+
+
+def test_duplicate_log_ids_counted_once() -> None:
+    logs = order("4239280001", "20.00", "16.00")
+    agg = platforms.aggregate(logs + logs)
+    assert agg.days[(date(2026, 11, 20), "etsy", "girisimci", "USD", "urun_satis")] == D("20.00")
+
+
+def test_fetch_window_shifts_to_utc_and_pages() -> None:
+    calls = []
+
+    def fetch(a, b, page):
+        calls.append((a, b, page))
+        return {"logs": [{"id": page}] * (1000 if page < 3 else 5), "pagination": {"total": 2005}}
+
+    logs = platforms.fetch_window(fetch, date(2026, 11, 1), date(2026, 11, 15))
+    assert len(logs) == 2005
+    assert calls[0] == (date(2026, 10, 31), date(2026, 11, 14), 1)
+    assert [c[2] for c in calls] == [1, 2, 3]
+
+
+def test_incremental_range_needs_first_scan_and_short_gap() -> None:
+    today = date(2026, 11, 30)
+    assert platforms.incremental_range(None, today) is None
+    assert platforms.incremental_range((date(2025, 4, 20), date(2026, 11, 1)), today) is None
+    assert platforms.incremental_range((date(2025, 4, 20), date(2026, 11, 29)), today) == (date(2026, 11, 27), date(2026, 12, 1))
+
+
+def test_wallet_names_add_email_prefix_for_suppliers_only() -> None:
+    names = platforms.wallet_names([
+        {"userId": 127868, "type": "supplier", "firstName": "Yusuf", "lastName": "A", "email": "aspolapparel@gmail.com"},
+        {"userId": 5, "type": "seller", "firstName": "X", "lastName": "Y", "email": "x@y.com"},
+        {"userId": 186, "type": "supplier", "firstName": "Zanaart", "lastName": "", "email": ""},
+    ])
+    assert names == {127868: "Yusuf A · aspolapparel", 186: "Zanaart"}

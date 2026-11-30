@@ -272,6 +272,22 @@ class Payout:
     description: str
 
 
+def wallet_list(client: httpx.Client) -> list[dict[str, Any]]:
+    data = _get(client, "/wallets")
+    wallets = data.get("wallets") if isinstance(data, dict) else None
+    if not isinstance(wallets, list):
+        raise ProviderError(f"{PROVIDER}: cüzdan listesi okunamadı")
+    return wallets
+
+
+def wallet_logs(client: httpx.Client, start: date, end: date, page: int) -> dict[str, Any]:
+    """Bütün cüzdanların hareketleri, UTC günü [start, end] (bitiş dahil), eskiden yeniye."""
+    data = _get(client, "/wallets/logs", startDate=start.isoformat(), endDate=end.isoformat(), page=page, limit=PAGE_LIMIT)
+    if not isinstance(data, dict) or not isinstance(data.get("logs"), list):
+        raise ProviderError(f"{PROVIDER}: cüzdan hareketleri okunamadı")
+    return data
+
+
 def supplier_payouts(client: httpx.Client, wallet_id: int, start: date, end: date) -> list[Payout]:
     """Bir üretici cüzdanından yapılan ödemeler (supplierPayout).
 

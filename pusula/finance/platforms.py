@@ -1,0 +1,540 @@
+"""Platform kârlılığı: Rexven cüzdan hareketlerinden platform başına ürün ve kargo marjı.
+
+Her siparişte satıcının cüzdanından ürün bedeli (productPayment) ve kargo ücreti
+(cargoPayment) düşer, üreticinin cüzdanına üretici fiyatı (productRevenue) yazılır.
+Ürün marjı = satıcıdan alınan − üreticiye yazılan. Tasarım ve hediye paketi aynı
+mantıkla ayrı izlenir. İptalde adminCredit / adminDebit kaydı işlemi tersine çevirir
+("... tersine çevrildi. İşlem: productPayment ..."): ilgili kalemden düşülür.
+
+Kargo geliri cüzdandan gelir; kargo maliyeti bankadaki Kargo / Lojistik kategorisidir
+(Stamps.com, ShipStation, taşıyıcılar). Banka ödemesi platforma ayrılmadığından
+platformlara kargo gelirleri oranında dağıtılır.
+
+Platform sipariş numarasından: TL siparişleri Trendyol, satıcı adı "-Manuel-" içerenler
+manuel sipariş, 111-1234567-1234567 Amazon, 10 hane Etsy, kalanı diğer.
+
+Kendi mağazalarımız (PLATFORM_OWN_SELLERS, satıcı userId listesi) da cüzdandan alım
+yapar: o siparişlerde satıcı ödemesi iç transferdir, gelir sayılmaz; üretici maliyeti
+"mağaza" kanalında kalır. Mağaza geliri (Trendyol'un ödediği) ve cüzdan öncesi dönem
+gibi cüzdanda olmayan kalemler fin_platform_adjustments'a elle yazılır.
+
+Kayıt ucu (/wallets/logs) gün aralığını UTC'ye göre ve bitiş günü dahil alır, kayıtlar
+artan zamanla gelir; günde ~10 bin kayıt. Günler İstanbul saatine göre sayılır.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from collections import defaultdict
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+import psycopg
+
+from pusula.finance.fx import FxTable
+from pusula.metrics import TZ
+
+PLATFORMS = ("etsy", "amazon", "trendyol", "manuel", "diger")
+NATIVE = {"trendyol": "TRY"}  # kalanı USD
+PLATFORM_LABEL = {"etsy": "Etsy", "amazon": "Amazon", "trendyol": "Trendyol", "manuel": "Manuel sipariş", "diger": "Diğer"}
+# Satıcı cüzdanından çıkan → gelir kalemi; üretici cüzdanına giren → maliyet kalemi
+SELLER_METRIC = {
+    "productPayment": "urun_satis",
+    "designPayment": "tasarim_satis",
+    "giftWrapPayment": "hediye_satis",
+    "cargoPayment": "kargo_gelir",
+}
+SUPPLIER_METRIC = {
+    "productRevenue": "urun_maliyet",
+    "designRevenue": "tasarim_maliyet",
+    "giftWrapRevenue": "hediye_maliyet",
+}
+REVERSAL = re.compile(r"tersine çevrildi\.\s*İşlem:\s*(\w+)")
+AMAZON = re.compile(r"\d{3}-\d{7}-\d{7}")
+ETSY = re.compile(r"\d{10}")
+CHUNK_DAYS = 14
+KARGO_CATEGORY = "kargo"
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS fin_platform_days (
+    day       date NOT NULL,
+    platform  text NOT NULL,
+    kanal     text NOT NULL CHECK (kanal IN ('girisimci', 'magaza')),
+    currency  text NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
+    metric    text NOT NULL,
+    amount    numeric(18, 2) NOT NULL,
+    PRIMARY KEY (day, platform, kanal, currency, metric)
+);
+
+CREATE TABLE IF NOT EXISTS fin_platform_supplier_days (
+    day          date NOT NULL,
+    platform     text NOT NULL,
+    kanal        text NOT NULL,
+    currency     text NOT NULL,
+    supplier_id  bigint NOT NULL,
+    satis        numeric(18, 2) NOT NULL,
+    maliyet      numeric(18, 2) NOT NULL,
+    siparis      integer NOT NULL,
+    PRIMARY KEY (day, platform, kanal, currency, supplier_id)
+);
+
+CREATE TABLE IF NOT EXISTS fin_platform_suppliers (
+    supplier_id bigint PRIMARY KEY,
+    name        text NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS fin_platform_scans (
+    id            text PRIMARY KEY,
+    scanned_from  date NOT NULL,
+    scanned_until date NOT NULL,
+    updated_at    timestamptz NOT NULL DEFAULT now()
+);
+
+-- Cüzdanda olmayan kalemler (mağaza geliri, cüzdan öncesi dönem, personel ...).
+-- monthly: amount her ay için (period_end boşsa bugüne kadar sürer).
+CREATE TABLE IF NOT EXISTS fin_platform_adjustments (
+    id           bigserial PRIMARY KEY,
+    platform     text NOT NULL,
+    kanal        text NOT NULL DEFAULT 'girisimci',
+    label        text NOT NULL,
+    period_start date NOT NULL,
+    period_end   date,
+    amount       numeric(18, 2) NOT NULL,
+    currency     text NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
+    monthly      boolean NOT NULL DEFAULT false,
+    note         text NOT NULL DEFAULT ''
+);
+
+ALTER TABLE fin_platform_days ENABLE ROW LEVEL SECURITY;
+ALTER TABLE fin_platform_supplier_days ENABLE ROW LEVEL SECURITY;
+ALTER TABLE fin_platform_suppliers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE fin_platform_scans ENABLE ROW LEVEL SECURITY;
+ALTER TABLE fin_platform_adjustments ENABLE ROW LEVEL SECURITY;
+"""
+
+
+def ensure_schema(conn: psycopg.Connection) -> None:
+    row = conn.execute("SELECT to_regclass('fin_platform_adjustments')").fetchone()
+    if row is None or row[0] is None:
+        conn.execute(SCHEMA_SQL)
+
+
+def own_sellers() -> frozenset[int]:
+    raw = os.environ.get("PLATFORM_OWN_SELLERS", "")
+    return frozenset(int(x) for x in re.findall(r"\d+", raw))
+
+
+# --- sınıflandırma ve toplama (saf) -------------------------------------------------------
+
+
+def platform_of(log: Mapping[str, Any]) -> str:
+    if str(log.get("currency") or "").upper() == "TRY":
+        return "trendyol"
+    if "-Manuel-" in str(log.get("description") or ""):
+        return "manuel"
+    order = str(log.get("platformOrderId") or "")
+    if AMAZON.fullmatch(order):
+        return "amazon"
+    if ETSY.fullmatch(order):
+        return "etsy"
+    return "diger"
+
+
+def local_day(created_at: str) -> date:
+    return datetime.fromisoformat(created_at.replace("Z", "+00:00")).astimezone(TZ).date()
+
+
+def effect(log: Mapping[str, Any]) -> tuple[str, str, int] | None:
+    """(taraf, kalem, işaret): satıcı ödemesi / üretici geliri ya da bunun iptali."""
+    tx = str(log.get("transactionType") or "")
+    sign = 1
+    if tx in ("adminCredit", "adminDebit"):
+        m = REVERSAL.search(str(log.get("description") or ""))
+        if not m:
+            return None
+        tx, sign = m.group(1), -1
+    if tx in SELLER_METRIC:
+        return "seller", SELLER_METRIC[tx], sign
+    if tx in SUPPLIER_METRIC:
+        return "supplier", SUPPLIER_METRIC[tx], sign
+    return None
+
+
+@dataclass
+class Aggregate:
+    """Gün × platform × kanal × para birimi × kalem toplamları ve üretici kırılımı."""
+
+    days: dict[tuple[date, str, str, str, str], Decimal] = field(default_factory=lambda: defaultdict(Decimal))
+    suppliers: dict[tuple[date, str, str, str, int], list[Any]] = field(default_factory=dict)
+    names: dict[int, str] = field(default_factory=dict)
+
+    def supplier(self, key: tuple[date, str, str, str, int]) -> list[Any]:
+        return self.suppliers.setdefault(key, [Decimal("0"), Decimal("0"), 0])
+
+
+def aggregate(logs: Iterable[Mapping[str, Any]], own: frozenset[int] = frozenset()) -> Aggregate:
+    """Kayıtları siparişe göre gruplar. Satış, siparişin üreticilerine maliyetleri
+    oranında dağıtılır; üreticisi aynı pencerede görünmeyen satış 0 numaralı
+    (bilinmeyen) üreticiye yazılır."""
+    agg = Aggregate()
+    orders: dict[tuple[date, str], list[tuple[Mapping[str, Any], str, str, int]]] = defaultdict(list)
+    seen: set[int] = set()
+    for log in logs:
+        lid = int(log.get("id") or 0)
+        if lid in seen:
+            continue
+        seen.add(lid)
+        eff = effect(log)
+        if eff is None:
+            continue
+        order = str(log.get("platformOrderId") or f"#{lid}")
+        orders[(local_day(str(log["createdAt"])), order)].append((log, *eff))
+
+    for (day, _order), items in orders.items():
+        sellers = {int(log.get("userId") or 0) for log, side, _, _ in items if side == "seller"}
+        kanal = "magaza" if sellers & own else "girisimci"
+        first = items[0][0]
+        platform = platform_of(next((log for log, side, _, _ in items if side == "seller"), first))
+        currency = str(first.get("currency") or "").upper()
+        cost_by: dict[int, Decimal] = defaultdict(Decimal)
+        sale = Decimal("0")
+        count = 0
+        for log, side, metric, sign in items:
+            amount = Decimal(str(log.get("amount") or "0")) * sign
+            internal = side == "seller" and kanal == "magaza"
+            agg.days[(day, platform, kanal, currency, "ic_transfer" if internal else metric)] += amount
+            if metric == "urun_satis":
+                sale += amount
+                count += sign
+            elif metric == "urun_maliyet":
+                sid = int(log.get("userId") or 0)
+                cost_by[sid] += amount
+                agg.names.setdefault(sid, f"{log.get('firstName') or ''} {log.get('lastName') or ''}".strip())
+        if kanal == "magaza":
+            sale = Decimal("0")
+        if not cost_by and not sale and not count:
+            continue
+        total_cost = sum(cost_by.values(), Decimal("0"))
+        shares = cost_by or {0: Decimal("0")}
+        top = max(shares, key=lambda s: abs(shares[s]))
+        for sid, cost in shares.items():
+            row = agg.supplier((day, platform, kanal, currency, sid))
+            row[0] += sale * cost / total_cost if total_cost else (sale if sid == top else Decimal("0"))
+            row[1] += cost
+            row[2] += count if sid == top else 0
+    return agg
+
+
+# --- tarama ----------------------------------------------------------------------------------
+
+
+Fetch = Callable[[date, date, int], Mapping[str, Any]]
+
+
+def fetch_window(fetch: Fetch, start: date, end: date, page_limit: int = 1000) -> list[Mapping[str, Any]]:
+    """İstanbul günleri [start, end) için kayıtlar: UTC'de bir gün önceden başlar
+    (İstanbul gece yarısı UTC'de önceki gün 21:00), bitiş günü dahil."""
+    logs: list[Mapping[str, Any]] = []
+    page = 1
+    while True:
+        data = fetch(start - timedelta(days=1), end - timedelta(days=1), page)
+        batch = data.get("logs") or []
+        logs.extend(batch)
+        total = int((data.get("pagination") or {}).get("total") or 0)
+        if not batch or page * page_limit >= total:
+            return logs
+        page += 1
+
+
+def save_days(conn: psycopg.Connection, agg: Aggregate, start: date, end: date) -> int:
+    """[start, end) günlerini siler ve yeniden yazar (tekrar çalıştırılabilir)."""
+    conn.execute("DELETE FROM fin_platform_days WHERE day >= %s AND day < %s", (start, end))
+    conn.execute("DELETE FROM fin_platform_supplier_days WHERE day >= %s AND day < %s", (start, end))
+    rows = [(k[0], k[1], k[2], k[3], k[4], round(v, 2)) for k, v in agg.days.items() if start <= k[0] < end and v]
+    with conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO fin_platform_days (day, platform, kanal, currency, metric, amount) VALUES (%s, %s, %s, %s, %s, %s)",
+            rows,
+        )
+        cur.executemany(
+            """
+            INSERT INTO fin_platform_supplier_days (day, platform, kanal, currency, supplier_id, satis, maliyet, siparis)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            [(*k, round(v[0], 2), round(v[1], 2), v[2]) for k, v in agg.suppliers.items() if start <= k[0] < end],
+        )
+        # Kayıttaki ad yalnız yeni üretici için; cüzdan listesinden gelen ad (save_names) ezilmez
+        cur.executemany(
+            "INSERT INTO fin_platform_suppliers (supplier_id, name) VALUES (%s, %s) ON CONFLICT (supplier_id) DO NOTHING",
+            [(sid, name) for sid, name in agg.names.items() if name],
+        )
+    return len(rows)
+
+
+def wallet_names(wallets: Iterable[Mapping[str, Any]]) -> dict[int, str]:
+    """Üretici adları cüzdan listesinden: kayıttaki kişi adına e-postanın başı eklenir
+    (ör. Aspol'ün cüzdanı kişi adıyla açılmış; e-posta markayı gösterir)."""
+    out: dict[int, str] = {}
+    for w in wallets:
+        if w.get("type") != "supplier" or not w.get("userId"):
+            continue
+        name = f"{w.get('firstName') or ''} {w.get('lastName') or ''}".strip()
+        mail = str(w.get("email") or "").split("@", 1)[0]
+        out[int(w["userId"])] = " · ".join(x for x in (name, mail) if x)
+    return out
+
+
+def save_names(conn: psycopg.Connection, names: Mapping[int, str]) -> None:
+    with conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO fin_platform_suppliers (supplier_id, name) VALUES (%s, %s)"
+            " ON CONFLICT (supplier_id) DO UPDATE SET name = EXCLUDED.name",
+            [(k, v) for k, v in names.items() if v],
+        )
+
+
+def scanned(conn: psycopg.Connection) -> tuple[date, date] | None:
+    row = conn.execute("SELECT scanned_from, scanned_until FROM fin_platform_scans WHERE id = 'wallets'").fetchone()
+    return (row[0], row[1]) if row else None
+
+
+def mark_scanned(conn: psycopg.Connection, start: date, until: date) -> None:
+    conn.execute(
+        """
+        INSERT INTO fin_platform_scans (id, scanned_from, scanned_until) VALUES ('wallets', %s, %s)
+        ON CONFLICT (id) DO UPDATE SET scanned_from = LEAST(fin_platform_scans.scanned_from, EXCLUDED.scanned_from),
+            scanned_until = GREATEST(fin_platform_scans.scanned_until, EXCLUDED.scanned_until), updated_at = now()
+        """,
+        (start, until),
+    )
+
+
+def scan(
+    connect: Callable[[], Any],
+    fetch: Fetch,
+    start: date,
+    end: date,
+    own: frozenset[int] = frozenset(),
+    progress: Callable[[date, date, int], None] | None = None,
+) -> int:
+    """[start, end) günlerini CHUNK_DAYS'lik parçalarla tarar; her parça ayrı işlemde yazılır."""
+    with connect() as conn:
+        ensure_schema(conn)
+    written = 0
+    a = start
+    while a < end:
+        b = min(a + timedelta(days=CHUNK_DAYS), end)
+        logs = fetch_window(fetch, a, b)
+        agg = aggregate(logs, own)
+        with connect() as conn:
+            written += save_days(conn, agg, a, b)
+            mark_scanned(conn, start, b)
+        if progress:
+            progress(a, b, len(logs))
+        a = b
+    return written
+
+
+MAX_GAP_DAYS = 7
+
+
+def incremental_range(last: tuple[date, date] | None, today: date, overlap: int = 2) -> tuple[date, date] | None:
+    """Senkronda taranacak günler: son taramadan iki gün geri (geç düşen iptaller) → bugün dahil.
+    İlk tarama ya da uzun boşluk scripts/platform_scan.py ile elle yapılır (saatler sürer)."""
+    if last is None or (today - last[1]).days > MAX_GAP_DAYS:
+        return None
+    return last[1] - timedelta(days=overlap), today + timedelta(days=1)
+
+
+# --- ekran -----------------------------------------------------------------------------------
+
+
+def _month(d: date) -> str:
+    return d.strftime("%Y-%m")
+
+
+def _months_between(a: date, b: date) -> list[date]:
+    out, m = [], a.replace(day=1)
+    while m <= b:
+        out.append(m)
+        m = (m + timedelta(days=32)).replace(day=1)
+    return out
+
+
+def kargo_costs(conn: psycopg.Connection, start: date, end: date) -> list[tuple[date, str, str, Decimal]]:
+    rows = conn.execute(
+        """
+        SELECT t.booked_at::date, t.currency, coalesce(nullif(t.counterparty, ''), left(t.description, 40)), -t.amount
+        FROM fin_transactions t
+        WHERE t.category_id = %s AND t.booked_at >= %s AND t.booked_at < %s
+        """,
+        (KARGO_CATEGORY, start, end + timedelta(days=1)),
+    ).fetchall()
+    return [(r[0], r[1], r[2] or "?", Decimal(r[3])) for r in rows]
+
+
+def screen(conn: psycopg.Connection, fx: FxTable, start: date, end: date, platforms: Sequence[str], today: date) -> dict[str, Any]:
+    """Seçili platformların aylık ürün ve kargo kârlılığı. Tutarlar hem kendi para
+    biriminde hem dolar karşılığında (Tümü görünümü için)."""
+    ensure_schema(conn)
+    plats = list(platforms)
+    day_rows = conn.execute(
+        """
+        SELECT day, platform, kanal, currency, metric, amount FROM fin_platform_days
+        WHERE day >= %s AND day <= %s AND platform = ANY(%s)
+        """,
+        (start, end, plats),
+    ).fetchall()
+    sup_rows = conn.execute(
+        """
+        SELECT d.platform, d.kanal, d.currency, d.supplier_id, coalesce(s.name, ''), d.day, d.satis, d.maliyet, d.siparis
+        FROM fin_platform_supplier_days d LEFT JOIN fin_platform_suppliers s ON s.supplier_id = d.supplier_id
+        WHERE d.day >= %s AND d.day <= %s AND d.platform = ANY(%s)
+        """,
+        (start, end, plats),
+    ).fetchall()
+    adj_rows = conn.execute(
+        """
+        SELECT id, platform, kanal, label, period_start, period_end, amount, currency, monthly, note
+        FROM fin_platform_adjustments WHERE platform = ANY(%s) ORDER BY period_start, id
+        """,
+        (plats,),
+    ).fetchall()
+    scan_row = scanned(conn)
+    costs = kargo_costs(conn, start, end)
+
+    def usd(amount: Decimal, cur: str, d: date) -> Decimal:
+        return fx.to_usd(amount, cur, d) if cur != "USD" else amount
+
+    def native(amount: Decimal, cur: str, d: date, platform: str) -> Decimal:
+        target = NATIVE.get(platform, "USD")
+        if cur == target:
+            return amount
+        rate = fx.rate(target, d) if target != "USD" else Decimal("1")
+        if not rate:
+            fx.missing.add(target)
+            return Decimal("0")
+        return usd(amount, cur, d) / rate
+
+    # platform × ay: kalemler (kendi para birimi ve USD)
+    months: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def cell(platform: str, m: str, cur: str) -> dict[str, Any]:
+        return months.setdefault((platform, m), {"platform": platform, "month": m, "currency": cur, "native": defaultdict(Decimal), "usd": defaultdict(Decimal)})
+
+    for d, platform, kanal, cur, metric, amount in day_rows:
+        c = cell(platform, _month(d), cur)
+        key = f"magaza_{metric}" if kanal == "magaza" else metric
+        c["native"][key] += amount
+        c["usd"][key] += usd(amount, cur, d)
+
+    adjustments = []
+    for aid, platform, kanal, label, p0, p1, amount, cur, monthly, note in adj_rows:
+        total_native = Decimal("0")
+        if monthly:
+            last = min(p1 or today, end)
+            for m in _months_between(max(p0, start), last):
+                c = cell(platform, _month(m), NATIVE.get(platform, "USD"))
+                v = native(amount, cur, m, platform)
+                c["native"]["duzeltme"] += v
+                c["usd"]["duzeltme"] += usd(amount, cur, m)
+                total_native += v
+        else:
+            # Dönemli tek tutar: bitiş ayına yazılır, aralığa düşüyorsa sayılır
+            at = p1 or p0
+            if start <= at <= end:
+                c = cell(platform, _month(at), NATIVE.get(platform, "USD"))
+                v = native(amount, cur, at, platform)
+                c["native"]["duzeltme"] += v
+                c["usd"]["duzeltme"] += usd(amount, cur, at)
+                total_native += v
+        adjustments.append(
+            {
+                "id": aid, "platform": platform, "kanal": kanal, "label": label, "start": p0, "end": p1,
+                "amount": amount, "currency": cur, "monthly": monthly, "note": note, "in_range": total_native,
+            }
+        )
+
+    # Kargo maliyeti: ay başına banka toplamı, platformlara kargo geliri oranında
+    kargo_month: dict[str, Decimal] = defaultdict(Decimal)
+    carriers: dict[str, Decimal] = defaultdict(Decimal)
+    for d, cur, cp, amount in costs:
+        v = usd(amount, cur, d)
+        kargo_month[_month(d)] += v
+        carriers[cp] += v
+    all_gelir = {
+        m: v
+        for m, v in _kargo_gelir_all(conn, start, end, fx).items()
+    }
+
+    out_months = []
+    for (platform, m), c in sorted(months.items(), key=lambda kv: (kv[0][1], kv[0][0])):
+        n, u = c["native"], c["usd"]
+        share = (u["kargo_gelir"] / all_gelir[m]) if all_gelir.get(m) else Decimal("0")
+        kargo_cost = kargo_month.get(m, Decimal("0")) * share if platform != "trendyol" else Decimal("0")
+        out_months.append(
+            {
+                "platform": platform,
+                "month": m,
+                "currency": c["currency"],
+                **{k: n[k] for k in _KEYS},
+                **{f"{k}_usd": u[k] for k in _KEYS},
+                "kargo_maliyet_usd": round(kargo_cost, 2),
+            }
+        )
+
+    sup: dict[tuple[str, str, int], dict[str, Any]] = {}
+    for platform, kanal, cur, sid, name, d, satis, maliyet, siparis in sup_rows:
+        r = sup.setdefault(
+            (platform, kanal, sid),
+            {"platform": platform, "kanal": kanal, "currency": cur, "supplier_id": sid, "name": name or ("Bilinmiyor" if not sid else f"#{sid}"),
+             "satis": Decimal("0"), "maliyet": Decimal("0"), "siparis": 0, "satis_usd": Decimal("0"), "maliyet_usd": Decimal("0"),
+             "ilk": d, "son": d},
+        )
+        r["satis"] += satis
+        r["maliyet"] += maliyet
+        r["siparis"] += siparis
+        r["satis_usd"] += usd(satis, cur, d)
+        r["maliyet_usd"] += usd(maliyet, cur, d)
+        r["ilk"] = min(r["ilk"], d)
+        r["son"] = max(r["son"], d)
+
+    return {
+        "start": start,
+        "end": end,
+        "platforms": plats,
+        "scanned_from": scan_row[0] if scan_row else None,
+        "scanned_until": scan_row[1] if scan_row else None,
+        "months": out_months,
+        "suppliers": sorted(sup.values(), key=lambda r: r["maliyet_usd"] - r["satis_usd"]),
+        "adjustments": adjustments,
+        "kargo_bank_usd": round(sum(kargo_month.values(), Decimal("0")), 2),
+        "kargo_gelir_all_usd": round(sum(all_gelir.values(), Decimal("0")), 2),
+        "carriers": sorted(({"name": k, "usd": round(v, 2)} for k, v in carriers.items()), key=lambda r: -r["usd"]),
+        "fx_missing": sorted(fx.missing),
+    }
+
+
+_KEYS = (
+    "urun_satis", "urun_maliyet", "tasarim_satis", "tasarim_maliyet", "hediye_satis", "hediye_maliyet",
+    "kargo_gelir", "magaza_urun_maliyet", "magaza_tasarim_maliyet", "magaza_hediye_maliyet", "magaza_kargo_gelir", "duzeltme",
+)
+
+
+def _kargo_gelir_all(conn: psycopg.Connection, start: date, end: date, fx: FxTable) -> dict[str, Decimal]:
+    """Bütün dolar platformlarının aylık kargo geliri (banka maliyetinin dağıtım tabanı)."""
+    rows = conn.execute(
+        """
+        SELECT date_trunc('month', day)::date, currency, sum(amount) FROM fin_platform_days
+        WHERE day >= %s AND day <= %s AND metric = 'kargo_gelir' AND platform <> 'trendyol' GROUP BY 1, 2
+        """,
+        (start, end),
+    ).fetchall()
+    out: dict[str, Decimal] = defaultdict(Decimal)
+    for m, cur, amount in rows:
+        out[_month(m)] += fx.to_usd(amount, cur, m) if cur != "USD" else amount
+    return out

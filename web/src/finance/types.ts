@@ -632,3 +632,75 @@ export interface Alerts {
   rexven_scanned_until: string | null;
   waiting: WaitingPayment[];
 }
+
+// --- platform kârlılığı ------------------------------------------------------------------
+
+export type PlatformId = "etsy" | "amazon" | "trendyol" | "manuel" | "diger";
+
+export const PLATFORM_KEYS = [
+  "urun_satis",
+  "urun_maliyet",
+  "tasarim_satis",
+  "tasarim_maliyet",
+  "hediye_satis",
+  "hediye_maliyet",
+  "kargo_gelir",
+  "magaza_urun_maliyet",
+  "magaza_tasarim_maliyet",
+  "magaza_hediye_maliyet",
+  "magaza_kargo_gelir",
+  "duzeltme",
+] as const;
+export type PlatformKey = (typeof PLATFORM_KEYS)[number];
+
+export type PlatformMonth = {
+  platform: PlatformId;
+  month: string;
+  currency: string;
+  kargo_maliyet_usd: number;
+} & Record<PlatformKey, number> &
+  Record<`${PlatformKey}_usd`, number>;
+
+export interface PlatformSupplier {
+  platform: PlatformId;
+  kanal: "girisimci" | "magaza";
+  currency: string;
+  supplier_id: number;
+  name: string;
+  satis: number;
+  maliyet: number;
+  siparis: number;
+  satis_usd: number;
+  maliyet_usd: number;
+  ilk: string;
+  son: string;
+}
+
+export interface PlatformAdjustment {
+  id: number;
+  platform: PlatformId;
+  kanal: string;
+  label: string;
+  start: string;
+  end: string | null;
+  amount: number;
+  currency: string;
+  monthly: boolean;
+  note: string;
+  in_range: number;
+}
+
+export interface PlatformScreen {
+  start: string;
+  end: string;
+  platforms: PlatformId[];
+  scanned_from: string | null;
+  scanned_until: string | null;
+  months: PlatformMonth[];
+  suppliers: PlatformSupplier[];
+  adjustments: PlatformAdjustment[];
+  kargo_bank_usd: number;
+  kargo_gelir_all_usd: number;
+  carriers: { name: string; usd: number }[];
+  fx_missing: string[];
+}
