@@ -25,6 +25,7 @@ from decimal import Decimal
 from typing import Any
 
 import httpx
+import psycopg
 
 from pusula.db.models import FinAccount, FinCompany, FinReceivable
 from pusula.finance import alerts, discover, fx, platforms, store
@@ -311,6 +312,21 @@ def _try_lock(conn: Any) -> bool:
     return bool(row and row[0])
 
 
+def _release(conn: Any) -> None:
+    """Kilidi bırakır (işlem biter). Uzun çalışmada (yerel Rexven senkronu, platform taraması)
+    sunucu boşta bekleyen bağlantıyı kapatmış olabilir: kilit onunla zaten düşmüştür,
+    yapılan iş kendi bağlantılarında kaydedildiğinden rapor yine döner."""
+    try:
+        conn.rollback()
+    except psycopg.Error:
+        logger.warning("senkron kilidi bağlantısı kopmuş; kilit kendiliğinden düştü")
+    finally:
+        try:
+            conn.close()
+        except psycopg.Error:
+            pass
+
+
 def run_finance_sync(
     now: datetime | None = None,
     *,
@@ -327,7 +343,8 @@ def run_finance_sync(
     """
     now = now or datetime.now(TZ)
     started = time.monotonic()
-    with connect() as lock_conn:
+    lock_conn = connect()
+    try:
         if not _try_lock(lock_conn):
             return {"skipped": "baska_calisma_suruyor", "at": now.isoformat()}
         if min_gap_sec is not None:
@@ -394,6 +411,9 @@ def run_finance_sync(
                 alerts_report = {"error": short_error(exc)}
         with connect() as conn:
             store.stamp_sync_run(conn, now)
+    finally:
+        _release(lock_conn)
+
     return {
         "at": now.isoformat(),
         "seconds": round(time.monotonic() - started, 1),
