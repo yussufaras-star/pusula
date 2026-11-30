@@ -168,3 +168,23 @@ def test_rapordaki_tutarlar_github_kaydinda_gizlenir() -> None:
     assert out["accounts"][0] == {"name": "Mercury ••1234", "ok": True, "inserted": 3, "balance": "***"}
     assert out["receivables"] == {"ok": False, "lidio": "***", "iyzico": "Rexven: refresh token reddedildi"}
     assert out["wallets"] == {"ok": True, "rows": 4}
+
+
+def test_kopan_kilit_baglantisi_raporu_dusurmez(caplog) -> None:
+    import psycopg
+
+    from pusula.finance import sync
+
+    class Dead:
+        closed = False
+
+        def rollback(self):
+            raise psycopg.OperationalError("server closed the connection unexpectedly")
+
+        def close(self):
+            self.closed = True
+
+    conn = Dead()
+    sync._release(conn)  # hata yükseltmez
+    assert conn.closed
+    assert "kilit kendiliğinden düştü" in caplog.text
