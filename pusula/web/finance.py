@@ -1074,7 +1074,13 @@ def platform_screen(company: str = views.ALL, start: str | None = None, end: str
         plats = PLATFORM_COMPANY[company]
     else:
         raise HTTPException(status_code=400, detail="Bilinmeyen şirket")
+    # Kargo avans / borç bakiyeleri haftalık bilanço tablosundan; her açılışta günlük kaydedilir
+    lines, sheet_error = sheet.load()
+    balances = platforms.kargo_balances(lines)
     with connect() as conn:
+        if balances:
+            platforms.save_balances(conn, today, balances)
         fx = load_fx(conn, first)
-        data = platforms.screen(conn, fx, first, last, plats, today)
+        data = platforms.screen(conn, fx, first, last, plats, today, balances)
+    data["sheet_error"] = sheet_error
     return jsonable_encoder(data)

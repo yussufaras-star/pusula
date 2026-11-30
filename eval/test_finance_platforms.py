@@ -106,3 +106,36 @@ def test_wallet_names_add_email_prefix_for_suppliers_only() -> None:
         {"userId": 186, "type": "supplier", "firstName": "Zanaart", "lastName": "", "email": ""},
     ])
     assert names == {127868: "Yusuf A · aspolapparel", 186: "Zanaart"}
+
+
+def test_carrier_grouping() -> None:
+    assert platforms.carrier_of("STAMPS.COM") == "ShipStation / Stamps.com"
+    assert platforms.carrier_of("Shipstation Almanya") == "ShipStation / Stamps.com"
+    assert platforms.carrier_of("Aspol Nestshipper Komisyon") == "Nestshipper"
+    assert platforms.carrier_of("UNA TX LLC") == "UNA TX"
+    assert platforms.carrier_of("Company Formation (Clemta&Sky)") is None
+    assert platforms.carrier_of("Supplies") is None
+
+
+def test_kargo_balances_only_cargo_blocks_and_carriers() -> None:
+    from pusula.finance.sheet import SheetLine
+
+    lines = [
+        SheetLine("llc", "current_assets", "x", "Shipstation ABD", D("100"), "USD", "KARGO BAKİYELERİ (ALACAK)"),
+        SheetLine("llc", "current_assets", "x", "Clemta Affiliate", D("50"), "USD", "KARGO BAKİYELERİ (ALACAK)"),
+        SheetLine("tr", "current_liabilities", "x", "FedEx", D("2000"), "TRY", "KARGO-ARA DEPO (BORÇ)"),
+        SheetLine("llc", "current_assets", "x", "Shipstation", D("5"), "USD", "BANKA HESAPLARIMIZ"),
+    ]
+    got = platforms.kargo_balances(lines)
+    assert [(b.label, b.kind) for b in got] == [("Shipstation ABD", "avans"), ("FedEx", "borc")]
+
+
+def test_carrier_rows_used_is_paid_minus_prepaid_plus_debt() -> None:
+    from pusula.finance.fx import FxTable
+
+    now = [platforms.KargoBalance("Shipstation ABD", "avans", "USD", D("3000")), platforms.KargoBalance("FedEx", "borc", "USD", D("500"))]
+    opening = [platforms.KargoBalance("Shipstation ABD", "avans", "USD", D("1000"))]
+    rows = platforms.carrier_rows({"ShipStation / Stamps.com": D("10000")}, now, FxTable([]), date(2026, 11, 30), date(2026, 11, 1), opening)
+    by = {r["name"]: r for r in rows}
+    assert by["ShipStation / Stamps.com"]["kullanilan"] == D("8000")  # 2.000 avans artışı harcanmadı
+    assert by["FedEx"]["kullanilan"] == D("500")  # kullanıldı, ödenmedi

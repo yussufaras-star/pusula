@@ -701,6 +701,17 @@ export interface PlatformScreen {
   adjustments: PlatformAdjustment[];
   kargo_bank_usd: number;
   kargo_gelir_all_usd: number;
-  carriers: { name: string; usd: number }[];
+  carriers: {
+    name: string;
+    usd: number;
+    avans: number;
+    borc: number;
+    avans_basi: number;
+    borc_basi: number;
+    kullanilan: number;
+    opening_day: string | null;
+  }[];
+  balances: { label: string; kind: "avans" | "borc"; currency: string; amount: number; usd: number }[];
+  sheet_error: string | null;
   fx_missing: string[];
 }
