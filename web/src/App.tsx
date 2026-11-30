@@ -22,6 +22,7 @@ type SalesRoute = "canli" | "karsilastir" | "pano" | "raporlar" | "gorusmeler" |
 type FinanceRoute =
   | "finans/genel"
   | "finans/akis"
+  | "finans/karlilik"
   | "finans/personel"
   | "finans/projeksiyon"
   | "finans/bilanco"
@@ -51,6 +52,7 @@ const NAV: Record<Area, NavItem[]> = {
     { route: "finans/genel", label: "Genel" },
     { route: "finans/uyarilar", label: "Uyarılar" },
     { route: "finans/akis", label: "Nakit akışı" },
+    { route: "finans/karlilik", label: "Kârlılık" },
     { route: "finans/projeksiyon", label: "Ödeme planı" },
     { route: "finans/bilanco", label: "Bilanço" },
     { route: "finans/vergi", label: "Vergi" },

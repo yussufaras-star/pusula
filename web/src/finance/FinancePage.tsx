@@ -9,6 +9,7 @@ import { FlowsTab } from "./FlowsTab";
 import { addDays, day, istanbulToday, SCOPES } from "./format";
 import { IntercompanyTab } from "./IntercompanyTab";
 import { OverviewTab } from "./OverviewTab";
+import { PlatformTab } from "./PlatformTab";
 import { CompassTab } from "./CompassTab";
 import { ProjectionTab } from "./ProjectionTab";
 import { RecurringTab } from "./RecurringTab";
@@ -18,13 +19,14 @@ import type { Meta, Scope, SyncReport } from "./types";
 import { Loading, type TabProps } from "./ui";
 
 // Sekmeler finans işinin ritmine göre: her gün Genel ve Uyarılar, her hafta Ödeme planı,
-// her ay Nakit akışı, Bilanço ve Vergi. Kararlar ve Cliq kartı Genel'de, düzenli ödemeler
+// her ay Nakit akışı, Kârlılık, Bilanço ve Vergi. Kararlar ve Cliq kartı Genel'de, düzenli ödemeler
 // Ödeme planı'nda (projeksiyonun altında), şirketler arası transferler Nakit akışı'nda.
-export type FinanceTab = "genel" | "akis" | "projeksiyon" | "personel" | "bilanco" | "vergi" | "uyarilar" | "hesaplar";
+export type FinanceTab = "genel" | "akis" | "karlilik" | "projeksiyon" | "personel" | "bilanco" | "vergi" | "uyarilar" | "hesaplar";
 
 const TITLES: Record<FinanceTab, [string, string]> = {
   genel: ["Genel bakış", "Konsolide nakit, şirketler, uyarılar, kararlar ve Cliq'e giden özet"],
   akis: ["Nakit akışı", "Aylık giriş ve çıkış, kategoriler, hareketler ve şirketler arası transferler"],
+  karlilik: ["Platform kârlılığı", "Etsy, Amazon ve Trendyol: ürün ve kargo marjı, üreticiye göre kırılım"],
   personel: ["Maaş ve prim pusulası", "2027 zam önerisi ve gerekçesi, kıdem, prim ve donation geçmişi"],
   projeksiyon: ["Ödeme planı", "Planlı alacak ve borçlarla kasa seyri; geçmişte bulunan düzenli ödemeler ve abonelikler"],
   bilanco: ["Haftalık bilanço", "Şirket başına aktif ve pasif"],
@@ -34,7 +36,7 @@ const TITLES: Record<FinanceTab, [string, string]> = {
 };
 
 // Tarih aralığı yalnız geçmiş veriye bakan bölümleri etkiler (Ödeme planı'nda düzenli ödemeler).
-const RANGED: FinanceTab[] = ["genel", "akis", "projeksiyon", "vergi"];
+const RANGED: FinanceTab[] = ["genel", "akis", "karlilik", "projeksiyon", "vergi"];
 
 type Preset = "3" | "6" | "12" | "yil" | "ozel";
 const PRESETS: { key: Preset; label: string }[] = [
@@ -163,6 +165,8 @@ export function FinancePage({ tab }: { tab: FinanceTab }) {
             <IntercompanyTab {...props} meta={meta.data} />
           </Part>
         </>
+      ) : tab === "karlilik" ? (
+        <PlatformTab {...props} meta={meta.data} />
       ) : tab === "personel" ? (
         <CompassTab {...props} meta={meta.data} />
       ) : tab === "projeksiyon" ? (

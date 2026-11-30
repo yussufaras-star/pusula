@@ -1,0 +1,504 @@
+import { useState } from "react";
+
+import { StatTile } from "../components/StatTile";
+import { day, money, month } from "./format";
+import type { PlatformId, PlatformKey, PlatformMonth, PlatformScreen, PlatformSupplier } from "./types";
+import { FxNote, Loading, useFin, type TabProps } from "./ui";
+
+const LABEL: Record<PlatformId, string> = {
+  etsy: "Etsy",
+  amazon: "Amazon",
+  trendyol: "Trendyol",
+  manuel: "Manuel sipariş",
+  diger: "Diğer",
+};
+const ORDER: PlatformId[] = ["etsy", "amazon", "trendyol", "manuel", "diger"];
+type Pick = PlatformId | "tumu";
+type View = "urun" | "kargo";
+
+function remembered<T extends string>(key: string, fallback: T): T {
+  try {
+    return (window.localStorage.getItem(`fin.platform.${key}`) as T | null) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function keep(key: string, value: string) {
+  try {
+    window.localStorage.setItem(`fin.platform.${key}`, value);
+  } catch {
+    /* gizli pencere vb. */
+  }
+}
+
+const pct = (part: number, whole: number) => (whole ? `%${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 }).format((part / whole) * 100)}` : "—");
+
+/** Bir ayın (ya da toplamın) kalemleri; tek platformda kendi para birimi, Tümü'nde dolar. */
+interface Sums {
+  satis: number;
+  maliyet: number;
+  marj: number;
+  magaza: number;
+  duzeltme: number;
+  net: number;
+  kargoGelir: number;
+  kargoMaliyet: number;
+}
+
+function sums(rows: PlatformMonth[], inUsd: boolean): Sums {
+  const v = (r: PlatformMonth, k: PlatformKey) => (inUsd ? r[`${k}_usd`] : r[k]) ?? 0;
+  const s: Sums = { satis: 0, maliyet: 0, marj: 0, magaza: 0, duzeltme: 0, net: 0, kargoGelir: 0, kargoMaliyet: 0 };
+  for (const r of rows) {
+    s.satis += v(r, "urun_satis") + v(r, "tasarim_satis") + v(r, "hediye_satis");
+    s.maliyet += v(r, "urun_maliyet") + v(r, "tasarim_maliyet") + v(r, "hediye_maliyet");
+    s.magaza += v(r, "magaza_urun_maliyet") + v(r, "magaza_tasarim_maliyet") + v(r, "magaza_hediye_maliyet");
+    s.duzeltme += v(r, "duzeltme");
+    s.kargoGelir += v(r, "kargo_gelir");
+    s.kargoMaliyet += r.kargo_maliyet_usd ?? 0;
+  }
+  s.marj = s.satis - s.maliyet;
+  s.net = s.marj - s.magaza + s.duzeltme;
+  return s;
+}
+
+function byMonth(rows: PlatformMonth[]): [string, PlatformMonth[]][] {
+  const m = new Map<string, PlatformMonth[]>();
+  for (const r of rows) m.set(r.month, [...(m.get(r.month) ?? []), r]);
+  return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+}
+
+export function PlatformTab({ scope, start, end, tick }: TabProps) {
+  const [pick, setPick] = useState<Pick>(() => remembered<Pick>("pick", "tumu"));
+  const [view, setView] = useState<View>(() => remembered<View>("view", "urun"));
+  const { data, error } = useFin<PlatformScreen>(`/api/finance/platforms?company=${scope}&start=${start}&end=${end}`, tick);
+  if (!data) return <Loading error={error} />;
+
+  const available = ORDER.filter((p) => data.platforms.includes(p));
+  const active: Pick = pick === "tumu" || available.includes(pick) ? pick : "tumu";
+  const rows = active === "tumu" ? data.months : data.months.filter((r) => r.platform === active);
+  // Trendyol tek başına TL; Tümü ve dolar platformları USD
+  const inUsd = active === "tumu" || active !== "trendyol";
+  const cur = inUsd ? "USD" : "TRY";
+
+  const choose = (p: Pick) => {
+    setPick(p);
+    keep("pick", p);
+  };
+  const chooseView = (v: View) => {
+    setView(v);
+    keep("view", v);
+  };
+
+  return (
+    <>
+      <div className="controls fin-range">
+        <div className="chips" role="group" aria-label="Platform">
+          {(["tumu", ...available] as Pick[]).map((p) => (
+            <button key={p} className={`chip${active === p ? " on" : ""}`} aria-pressed={active === p} onClick={() => choose(p)}>
+              {p === "tumu" ? "Tümü" : LABEL[p]}
+            </button>
+          ))}
+        </div>
+        <div className="seg" role="tablist" aria-label="Görünüm">
+          <button role="tab" aria-selected={view === "urun"} onClick={() => chooseView("urun")}>
+            Ürün kârlılığı
+          </button>
+          <button role="tab" aria-selected={view === "kargo"} onClick={() => chooseView("kargo")}>
+            Kargo kârlılığı
+          </button>
+        </div>
+      </div>
+
+      {!data.scanned_until ? (
+        <div className="banner">Rexven cüzdan taraması henüz tamamlanmadı; rakamlar tarama ilerledikçe dolar.</div>
+      ) : (
+        <p className="muted fin-note">
+          Rexven cüzdanları {day(data.scanned_from)} – {day(data.scanned_until)} arası tarandı (NetBird'e bağlı bilgisayardaki senkronla, günde
+          iki kez).
+        </p>
+      )}
+      <FxNote missing={data.fx_missing} />
+      {!available.length ? <div className="empty">Bu şirketin Rexven'de platform satışı yok.</div> : null}
+
+      {view === "urun" ? (
+        <ProductView data={data} rows={rows} active={active} inUsd={inUsd} cur={cur} />
+      ) : (
+        <CargoView data={data} rows={rows} active={active} />
+      )}
+    </>
+  );
+}
+
+function ProductView({ data, rows, active, inUsd, cur }: { data: PlatformScreen; rows: PlatformMonth[]; active: Pick; inUsd: boolean; cur: string }) {
+  const t = sums(rows, inUsd);
+  const suppliers = data.suppliers.filter((s) => (active === "tumu" || s.platform === active) && s.kanal === "girisimci");
+  const orders = suppliers.reduce((n, s) => n + s.siparis, 0);
+  const adjustments = data.adjustments.filter((a) => active === "tumu" || a.platform === active);
+  const hasStore = t.magaza !== 0 || t.duzeltme !== 0;
+  const months = byMonth(rows);
+
+  return (
+    <>
+      <div className="tiles fin-tiles">
+        <StatTile label="Satıcılardan alınan" value={money(t.satis, cur)} expected="ürün + tasarım + hediye paketi, iptaller düşülü" />
+        <StatTile label="Üreticiye yazılan" value={money(t.maliyet, cur)} expected="üretici cüzdanlarına giden" />
+        <StatTile
+          label="Ürün marjı"
+          value={money(t.marj, cur)}
+          tone={t.marj >= 0 ? "good" : "critical"}
+          expected={`satışın ${pct(t.marj, t.satis)}'i`}
+        />
+        <StatTile label="Sipariş" value={new Intl.NumberFormat("tr-TR").format(orders)} expected={orders ? `sipariş başı ${money(t.marj / orders, cur, 2)} marj` : "—"} />
+        {hasStore ? (
+          <StatTile
+            label="Net (mağaza + cüzdan dışı kalemlerle)"
+            value={money(t.net, cur)}
+            tone={t.net >= 0 ? "good" : "critical"}
+            expected="kendi mağaza maliyeti ve elle eklenen kalemler dahil"
+          />
+        ) : null}
+      </div>
+
+      {active === "tumu" ? <PlatformCompare data={data} /> : null}
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Aylık ürün kârlılığı{active === "tumu" ? " · dolar" : ` · ${LABEL[active]}`}</h2>
+        </div>
+        <div className="card-body">
+          {months.length ? (
+            <div className="table-wrap">
+              <table className="board fin-table">
+                <thead>
+                  <tr>
+                    <th>Ay</th>
+                    <th className="num">Satış</th>
+                    <th className="num">Üretici</th>
+                    <th className="num">Marj</th>
+                    <th className="num">Marj %</th>
+                    {hasStore ? (
+                      <>
+                        <th className="num" title="Kendi mağazamızın siparişlerinde üreticiye yazılan">
+                          Kendi mağaza maliyeti
+                        </th>
+                        <th className="num" title="Mağaza geliri, cüzdan öncesi dönem, personel gibi elle eklenen kalemler">
+                          Cüzdan dışı
+                        </th>
+                        <th className="num">Net</th>
+                      </>
+                    ) : null}
+                  </tr>
+                </thead>
+                <tbody>
+                  {months.map(([m, rs]) => {
+                    const s = sums(rs, inUsd);
+                    return (
+                      <tr key={m}>
+                        <td>{month(m)}</td>
+                        <td className="num">{money(s.satis, cur)}</td>
+                        <td className="num">{money(s.maliyet, cur)}</td>
+                        <td className={`num ${s.marj < 0 ? "neg" : ""}`}>{money(s.marj, cur)}</td>
+                        <td className="num">{pct(s.marj, s.satis)}</td>
+                        {hasStore ? (
+                          <>
+                            <td className="num">{s.magaza ? money(-s.magaza, cur) : "—"}</td>
+                            <td className="num">{s.duzeltme ? money(s.duzeltme, cur) : "—"}</td>
+                            <td className={`num ${s.net < 0 ? "neg" : ""}`}>
+                              <strong>{money(s.net, cur)}</strong>
+                            </td>
+                          </>
+                        ) : null}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="empty">Bu dönemde sipariş yok.</div>
+          )}
+        </div>
+      </section>
+
+      <SupplierCard rows={suppliers} inUsd={inUsd} cur={cur} showPlatform={active === "tumu"} />
+
+      {adjustments.length ? (
+        <section className="card">
+          <div className="card-head">
+            <h2>Cüzdan dışı kalemler</h2>
+          </div>
+          <div className="card-body">
+            <p className="muted fin-note">
+              Cüzdanda görünmeyen gelir ve giderler: kendi mağazanın platformdan aldığı ödeme, cüzdan öncesi dönem, personel. Tek tutarlar
+              dönemin bitiş ayına, aylık tutarlar her aya yazılır; yalnız seçili döneme düşenler toplamlara girer.
+            </p>
+            <div className="table-wrap">
+              <table className="board fin-table">
+                <thead>
+                  <tr>
+                    <th>Kalem</th>
+                    <th>Platform</th>
+                    <th>Dönem</th>
+                    <th className="num">Tutar</th>
+                    <th className="num">Seçili dönemde</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {adjustments.map((a) => (
+                    <tr key={a.id}>
+                      <td title={a.note}>
+                        {a.label}
+                        {a.note ? <div className="muted">{a.note}</div> : null}
+                      </td>
+                      <td>{LABEL[a.platform]}</td>
+                      <td>
+                        {day(a.start)} – {a.end ? day(a.end) : "sürüyor"}
+                      </td>
+                      <td className="num">
+                        {money(a.amount, a.currency)}
+                        {a.monthly ? " / ay" : ""}
+                      </td>
+                      <td className="num">{a.in_range ? money(a.in_range, a.platform === "trendyol" ? "TRY" : "USD") : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      ) : null}
+    </>
+  );
+}
+
+function PlatformCompare({ data }: { data: PlatformScreen }) {
+  const list = ORDER.map((p) => ({ p, s: sums(data.months.filter((r) => r.platform === p), true) })).filter((x) => x.s.satis || x.s.maliyet || x.s.duzeltme);
+  const orders = (p: PlatformId) => data.suppliers.filter((s) => s.platform === p && s.kanal === "girisimci").reduce((n, s) => n + s.siparis, 0);
+  if (!list.length) return null;
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Platformlar · dolar</h2>
+      </div>
+      <div className="card-body">
+        <div className="table-wrap">
+          <table className="board fin-table">
+            <thead>
+              <tr>
+                <th>Platform</th>
+                <th className="num">Sipariş</th>
+                <th className="num">Satış</th>
+                <th className="num">Ürün marjı</th>
+                <th className="num">Marj %</th>
+                <th className="num">Sipariş başı</th>
+                <th className="num">Net</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map(({ p, s }) => {
+                const n = orders(p);
+                return (
+                  <tr key={p}>
+                    <td>{LABEL[p]}</td>
+                    <td className="num">{new Intl.NumberFormat("tr-TR").format(n)}</td>
+                    <td className="num">{money(s.satis)}</td>
+                    <td className={`num ${s.marj < 0 ? "neg" : ""}`}>{money(s.marj)}</td>
+                    <td className="num">{pct(s.marj, s.satis)}</td>
+                    <td className="num">{n ? money(s.marj / n, "USD", 2) : "—"}</td>
+                    <td className={`num ${s.net < 0 ? "neg" : ""}`}>{money(s.net)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function SupplierCard({ rows, inUsd, cur, showPlatform }: { rows: PlatformSupplier[]; inUsd: boolean; cur: string; showPlatform: boolean }) {
+  const [all, setAll] = useState(false);
+  // Aynı üretici birden fazla platformda: Tümü görünümünde tek satır
+  const merged = new Map<string, PlatformSupplier & { platforms: Set<PlatformId> }>();
+  for (const s of rows) {
+    const key = showPlatform ? String(s.supplier_id) : `${s.platform}:${s.supplier_id}`;
+    const m = merged.get(key);
+    if (!m) merged.set(key, { ...s, platforms: new Set([s.platform]) });
+    else {
+      m.satis += s.satis;
+      m.maliyet += s.maliyet;
+      m.satis_usd += s.satis_usd;
+      m.maliyet_usd += s.maliyet_usd;
+      m.siparis += s.siparis;
+      m.platforms.add(s.platform);
+      m.ilk = m.ilk < s.ilk ? m.ilk : s.ilk;
+      m.son = m.son > s.son ? m.son : s.son;
+    }
+  }
+  const v = (s: PlatformSupplier) => (inUsd ? [s.satis_usd, s.maliyet_usd] : [s.satis, s.maliyet]);
+  const list = [...merged.values()].filter((s) => s.supplier_id).sort((a, b) => v(b)[0] - v(b)[1] - (v(a)[0] - v(a)[1]));
+  const shown = all ? list : list.slice(0, 12);
+  if (!list.length) return null;
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Üreticiye göre · {list.length}</h2>
+      </div>
+      <div className="card-body">
+        <p className="muted fin-note">Girişimci siparişleri; satış, siparişin üreticilerine üretici payları oranında dağıtılır. En çok marj bırakan önce.</p>
+        <div className="table-wrap">
+          <table className="board fin-table">
+            <thead>
+              <tr>
+                <th>Üretici</th>
+                {showPlatform ? <th>Platform</th> : null}
+                <th>İlk – son sipariş</th>
+                <th className="num">Sipariş</th>
+                <th className="num">Satış</th>
+                <th className="num">Üretici</th>
+                <th className="num">Marj</th>
+                <th className="num">Marj %</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((s) => {
+                const [sat, mal] = v(s);
+                return (
+                  <tr key={`${s.platform}:${s.supplier_id}`}>
+                    <td>{s.name}</td>
+                    {showPlatform ? <td>{[...s.platforms].map((p) => LABEL[p]).join(", ")}</td> : null}
+                    <td>
+                      {day(s.ilk)} – {day(s.son)}
+                    </td>
+                    <td className="num">{new Intl.NumberFormat("tr-TR").format(s.siparis)}</td>
+                    <td className="num">{money(sat, cur)}</td>
+                    <td className="num">{money(mal, cur)}</td>
+                    <td className={`num ${sat - mal < 0 ? "neg" : ""}`}>{money(sat - mal, cur)}</td>
+                    <td className="num">{pct(sat - mal, sat)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {list.length > 12 ? (
+          <button className="btn" onClick={() => setAll(!all)}>
+            {all ? "İlk 12" : `Tümünü göster (${list.length})`}
+          </button>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function CargoView({ data, rows, active }: { data: PlatformScreen; rows: PlatformMonth[]; active: Pick }) {
+  if (active === "trendyol")
+    return (
+      <div className="empty">
+        Trendyol siparişlerinde kargoyu Trendyol taşıyor: alıcının ödediği kargo satıcıya geçer, bize maliyet yazılmaz. Kargo kârlılığı Etsy, Amazon
+        ve diğer dolar platformları için.
+      </div>
+    );
+  const usdRows = rows.filter((r) => r.platform !== "trendyol");
+  const t = sums(usdRows, true);
+  const share = data.kargo_gelir_all_usd ? t.kargoGelir / data.kargo_gelir_all_usd : 0;
+  const months = byMonth(usdRows).reverse();
+  let running = 0;
+  const table = months.map(([m, rs]) => {
+    const s = sums(rs, true);
+    running += s.kargoGelir - s.kargoMaliyet;
+    return { m, s, running };
+  });
+
+  return (
+    <>
+      <div className="tiles fin-tiles">
+        <StatTile label="Kargo geliri" value={money(t.kargoGelir)} expected="satıcı cüzdanlarından alınan kargo, iptaller düşülü" />
+        <StatTile
+          label="Kargo maliyeti"
+          value={money(t.kargoMaliyet)}
+          expected={active === "tumu" ? "bankadan kargo firmalarına ödenen" : `banka kargo ödemelerinin ${pct(share, 1)}'i (kargo geliri payı)`}
+        />
+        <StatTile
+          label="Kargo marjı"
+          value={money(t.kargoGelir - t.kargoMaliyet)}
+          tone={t.kargoGelir - t.kargoMaliyet >= 0 ? "good" : "critical"}
+          expected={`gelirin ${pct(t.kargoGelir - t.kargoMaliyet, t.kargoGelir)}'i`}
+        />
+      </div>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Aylık kargo · dolar</h2>
+        </div>
+        <div className="card-body">
+          <p className="muted fin-note">
+            Maliyet bankadaki Kargo / Lojistik kategorisinden gelir. Stamps.com ve ShipStation'a ödemeler peşin bakiye yüklemesi olduğu için ay ay dalgalanır;
+            birikimli fark daha doğru okunur. Banka ödemesi platforma ayrılmadığından platformlara kargo geliri oranında dağıtılır. FedEx'in Kuveyt kartından
+            ödenen kısmı Pusula'da yok (kart ekstresi bağlı değil).
+          </p>
+          {table.length ? (
+            <div className="table-wrap">
+              <table className="board fin-table">
+                <thead>
+                  <tr>
+                    <th>Ay</th>
+                    <th className="num">Kargo geliri</th>
+                    <th className="num">Kargo maliyeti</th>
+                    <th className="num">Fark</th>
+                    <th className="num">Birikimli</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...table].reverse().map(({ m, s, running: r }) => (
+                    <tr key={m}>
+                      <td>{month(m)}</td>
+                      <td className="num">{money(s.kargoGelir)}</td>
+                      <td className="num">{money(s.kargoMaliyet)}</td>
+                      <td className={`num ${s.kargoGelir - s.kargoMaliyet < 0 ? "neg" : ""}`}>{money(s.kargoGelir - s.kargoMaliyet)}</td>
+                      <td className={`num ${r < 0 ? "neg" : ""}`}>{money(r)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="empty">Bu dönemde kargo hareketi yok.</div>
+          )}
+        </div>
+      </section>
+
+      {data.carriers.length ? (
+        <section className="card">
+          <div className="card-head">
+            <h2>Kargo ödemeleri · alıcıya göre (tüm platformlar)</h2>
+          </div>
+          <div className="card-body">
+            <div className="table-wrap">
+              <table className="board fin-table">
+                <thead>
+                  <tr>
+                    <th>Alıcı</th>
+                    <th className="num">Ödenen</th>
+                    <th className="num">Pay</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.carriers.map((c) => (
+                    <tr key={c.name}>
+                      <td>{c.name}</td>
+                      <td className="num">{money(c.usd)}</td>
+                      <td className="num">{pct(c.usd, data.kargo_bank_usd)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      ) : null}
+    </>
+  );
+}

@@ -38,7 +38,7 @@ from pusula.db.models import (
     Money,
     SnapshotSection,
 )
-from pusula.finance import alerts, analytics, compass, payroll, sheet, store, views, weekly
+from pusula.finance import alerts, analytics, compass, payroll, platforms, sheet, store, views, weekly
 from pusula.finance.fx import load_fx
 from pusula.finance.snapshot import (
     SECTION_BY_KEY,
@@ -1057,3 +1057,24 @@ def decide_alert(alert_id: int, body: AlertDecision) -> Any:
         if not alerts.decide(conn, alert_id, body.action, body.remind_days, _now()):
             raise HTTPException(status_code=404, detail="Uyarı bulunamadı")
     return {"id": alert_id}
+
+
+# Dolar platformları LLC'nin (cüzdana LLC hesaplarından para girer), Trendyol AŞ'nin
+PLATFORM_COMPANY = {"llc": ("etsy", "amazon", "manuel", "diger"), "tr": ("trendyol",), "gmbh": ()}
+
+
+@router.get("/platforms")
+def platform_screen(company: str = views.ALL, start: str | None = None, end: str | None = None) -> Any:
+    """Platform kârlılığı: Rexven cüzdanlarından ürün ve kargo marjı, aylık."""
+    today = _now().date()
+    first, last = date_range(start, end, today)
+    if company == views.ALL:
+        plats: tuple[str, ...] = platforms.PLATFORMS
+    elif company in PLATFORM_COMPANY:
+        plats = PLATFORM_COMPANY[company]
+    else:
+        raise HTTPException(status_code=400, detail="Bilinmeyen şirket")
+    with connect() as conn:
+        fx = load_fx(conn, first)
+        data = platforms.screen(conn, fx, first, last, plats, today)
+    return jsonable_encoder(data)
