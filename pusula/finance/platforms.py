@@ -69,6 +69,9 @@ LABEL_CARRIER = {
     "manual_upload": "Elle yüklenen", "shipink": "Shipink", "fedex": "FedEx", "domestic": "Yurt içi",
 }
 
+# Etiket dökümünde para birimi yok: Türkiye'deki manuel siparişlerin etiketi (Shipink) TL
+LABEL_CURRENCY = {"shipink": "TRY"}
+
 ORDER_SQL = """
 CREATE TABLE IF NOT EXISTS fin_platform_orders (
     order_id    text NOT NULL,
@@ -97,11 +100,11 @@ CARRIERS = (
     (("shipstation", "stamps", "auctane"), "ShipStation / Stamps.com"),
     (("nestshipper", "una tx"), "Nestshipper"),
     (("amazon shipping", "parknes", "parkbey", "dhl"), "Parknes (DHL)"),  # Amazon Shipping: tablodaki eski ad
-    (("shiphunt", "lorenda"), "ShipHunt"),
+    (("shiphunt", "lorenda", "primeway"), "ShipHunt"),  # Primeway: Kasım 2026 sonrası ödeme hesabı
     (("mysys", "yelmer"), "Mysys Shipping"),
     (("fedex",), "FedEx"),
     (("shipentegra",), "Shipentegra"),
-    (("inkteo",), "InkTeo"),
+    (("inkteo", "mura llc", " mura "), "InkTeo"),  # Mura LLC / MURA: ödeme hesabı
     (("shipink",), "Shipink"),
     (("17track", "17returns"), "17track"),
     ((" ups ",), "UPS"),
@@ -762,10 +765,10 @@ def label_profit(conn: psycopg.Connection, start: date, end: date, plats: Sequen
             WHERE day >= %(a)s AND day <= %(b)s AND platform = ANY(%(p)s) GROUP BY order_id
         ), l AS (
             SELECT order_id, carrier, cost FROM fin_shipping_labels
-            WHERE (ordered_at AT TIME ZONE 'Europe/Istanbul')::date BETWEEN %(a)s AND %(b)s
+            WHERE (ordered_at AT TIME ZONE 'Europe/Istanbul')::date BETWEEN %(a)s AND %(b)s AND carrier <> ALL(%(tl)s)
         )
     """
-    args = {"a": a, "b": b, "p": list(plats)}
+    args = {"a": a, "b": b, "p": list(plats), "tl": list(LABEL_CURRENCY)}
     rows = conn.execute(
         base + """
         SELECT l.carrier, o.platform, count(*), sum(o.gelir), sum(l.cost)
@@ -874,14 +877,14 @@ def reconciliation(
         return fx.to_usd(amount, cur, d) if cur != "USD" else amount
 
     used: dict[str, Decimal] = defaultdict(Decimal)
-    for carrier, cost in conn.execute(
+    for carrier, d, cost in conn.execute(
         """
-        SELECT carrier, sum(cost) FROM fin_shipping_labels
-        WHERE (ordered_at AT TIME ZONE 'Europe/Istanbul')::date BETWEEN %s AND %s GROUP BY 1
+        SELECT carrier, (ordered_at AT TIME ZONE 'Europe/Istanbul')::date AS d, sum(cost) FROM fin_shipping_labels
+        WHERE (ordered_at AT TIME ZONE 'Europe/Istanbul')::date BETWEEN %s AND %s GROUP BY 1, 2
         """,
         (a, b),
     ).fetchall():
-        used[LABEL_CARRIER.get(carrier, carrier)] += Decimal(cost)
+        used[LABEL_CARRIER.get(carrier, carrier)] += usd(Decimal(cost), LABEL_CURRENCY.get(carrier, "USD"), d)
     paid: dict[str, Decimal] = defaultdict(Decimal)
     for d, cur, cp, amount in kargo_costs(conn, a, b):
         name = carrier_of(cp)
