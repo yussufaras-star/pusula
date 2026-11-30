@@ -122,6 +122,11 @@ export function App() {
   useEffect(() => {
     if (me?.must_change) setPwOpen(true);
   }, [me?.must_change]);
+  // Finans bölümünün kendi teması var (finance/finance.css): kökte bölüm işareti
+  const financeArea = areaOf(hashRoute) === "finans" && me?.finance === true;
+  useEffect(() => {
+    document.documentElement.dataset.area = financeArea ? "finans" : "satis";
+  }, [financeArea]);
   useEffect(() => {
     const onHash = () => setRoute(readRoute());
     window.addEventListener("hashchange", onHash);

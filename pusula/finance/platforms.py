@@ -58,6 +58,36 @@ AMAZON = re.compile(r"\d{3}-\d{7}-\d{7}")
 ETSY = re.compile(r"\d{10}")
 CHUNK_DAYS = 14
 KARGO_CATEGORY = "kargo"
+# Sipariş bazında kargo geliri bu günden itibaren tutulur (Rexven etiket dökümü buradan başlar)
+ORDER_DETAIL_FROM = date(2026, 7, 1)
+# Etiket dökümündeki sold_platform → kargo firması adı
+LABEL_CARRIER = {
+    "nestshipper": "Nestshipper", "parkbey": "Parkbey", "shiphunt": "ShipHunt", "mysys": "Mysys Shipping",
+    "shipstation": "ShipStation / Stamps.com", "dhl": "DHL", "inkteo": "InkTeo", "shipentegra": "Shipentegra",
+    "manual_upload": "Elle yüklenen", "shipink": "Shipink", "fedex": "FedEx", "domestic": "Yurt içi",
+}
+
+ORDER_SQL = """
+CREATE TABLE IF NOT EXISTS fin_platform_orders (
+    order_id    text NOT NULL,
+    day         date NOT NULL,
+    platform    text NOT NULL,
+    kargo_gelir numeric(12, 2) NOT NULL,
+    PRIMARY KEY (order_id, day)
+);
+CREATE INDEX IF NOT EXISTS fin_platform_orders_day ON fin_platform_orders (day);
+
+-- Rexven'in satın aldığı kargo etiketleri (sipariş başı gerçek maliyet, dolar)
+CREATE TABLE IF NOT EXISTS fin_shipping_labels (
+    order_id   text PRIMARY KEY,
+    carrier    text NOT NULL,
+    cost       numeric(12, 2) NOT NULL,
+    ordered_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS fin_shipping_labels_at ON fin_shipping_labels (ordered_at);
+ALTER TABLE fin_platform_orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE fin_shipping_labels ENABLE ROW LEVEL SECURITY;
+"""
 # Banka karşı tarafı / tablo kalemi → kargo firması (anahtar küçük harfle adda geçerse)
 CARRIERS = (
     (("shipstation", "stamps", "auctane"), "ShipStation / Stamps.com"),
@@ -254,6 +284,8 @@ class Aggregate:
     days: dict[tuple[date, str, str, str, str], Decimal] = field(default_factory=lambda: defaultdict(Decimal))
     suppliers: dict[tuple[date, str, str, str, int], list[Any]] = field(default_factory=dict)
     names: dict[int, str] = field(default_factory=dict)
+    # (gün, sipariş, platform) → dolar kargo geliri; etiket maliyetiyle eşleştirmek için
+    orders: dict[tuple[date, str, str], Decimal] = field(default_factory=lambda: defaultdict(Decimal))
 
     def supplier(self, key: tuple[date, str, str, str, int]) -> list[Any]:
         return self.suppliers.setdefault(key, [Decimal("0"), Decimal("0"), 0])
@@ -277,7 +309,7 @@ def aggregate(logs: Iterable[Mapping[str, Any]], own: frozenset[int] = frozenset
         order = str(log.get("platformOrderId") or f"#{lid}")
         orders[(local_day(str(log["createdAt"])), order)].append((log, *eff))
 
-    for (day, _order), items in orders.items():
+    for (day, order_id), items in orders.items():
         sellers = {int(log.get("userId") or 0) for log, side, _, _ in items if side == "seller"}
         kanal = "magaza" if sellers & own else "girisimci"
         first = items[0][0]
@@ -290,6 +322,8 @@ def aggregate(logs: Iterable[Mapping[str, Any]], own: frozenset[int] = frozenset
             amount = Decimal(str(log.get("amount") or "0")) * sign
             internal = side == "seller" and kanal == "magaza"
             agg.days[(day, platform, kanal, currency, "ic_transfer" if internal else metric)] += amount
+            if metric == "kargo_gelir" and currency == "USD" and not internal and not order_id.startswith("#"):
+                agg.orders[(day, order_id, platform)] += amount
             if metric == "urun_satis":
                 sale += amount
                 count += sign
@@ -337,6 +371,8 @@ def save_days(conn: psycopg.Connection, agg: Aggregate, start: date, end: date) 
     """[start, end) günlerini siler ve yeniden yazar (tekrar çalıştırılabilir)."""
     conn.execute("DELETE FROM fin_platform_days WHERE day >= %s AND day < %s", (start, end))
     conn.execute("DELETE FROM fin_platform_supplier_days WHERE day >= %s AND day < %s", (start, end))
+    conn.execute(ORDER_SQL)
+    conn.execute("DELETE FROM fin_platform_orders WHERE day >= %s AND day < %s", (start, end))
     rows = [(k[0], k[1], k[2], k[3], k[4], round(v, 2)) for k, v in agg.days.items() if start <= k[0] < end and v]
     with conn.cursor() as cur:
         cur.executemany(
@@ -355,6 +391,10 @@ def save_days(conn: psycopg.Connection, agg: Aggregate, start: date, end: date) 
             "INSERT INTO fin_platform_suppliers (supplier_id, name) VALUES (%s, %s) ON CONFLICT (supplier_id) DO NOTHING",
             [(sid, name) for sid, name in agg.names.items() if name],
         )
+        with cur.copy("COPY fin_platform_orders (order_id, day, platform, kargo_gelir) FROM STDIN") as copy:
+            for (day, order_id, platform), v in agg.orders.items():
+                if start <= day < end and day >= ORDER_DETAIL_FROM and v:
+                    copy.write_row((order_id, day, platform, round(v, 2)))
     return len(rows)
 
 
@@ -605,6 +645,7 @@ def screen(
         "adjustments": adjustments,
         "kargo_bank_usd": round(sum(kargo_month.values(), Decimal("0")), 2),
         "kargo_gelir_all_usd": round(sum(all_gelir.values(), Decimal("0")), 2),
+        "labels": label_profit(conn, start, end, platforms),
         "carriers": carrier_rows(carriers, balances, fx, today, *balances_on(conn, start - timedelta(days=1))),
         "balances": [
             {"label": r.label, "kind": r.kind, "currency": r.currency, "amount": r.amount, "usd": round(usd(r.amount, r.currency, today), 2)}
@@ -667,3 +708,79 @@ def carrier_rows(
         for k in ("usd", "avans", "borc", "avans_basi", "borc_basi", "kullanilan"):
             r[k] = round(r[k], 2)
     return sorted(out.values(), key=lambda r: -r["kullanilan"])
+
+
+# --- etiket dökümü (sipariş başı kargo maliyeti) ---------------------------------------------
+
+
+def parse_labels(rows: Iterable[Mapping[str, str]]) -> list[tuple[str, str, Decimal, datetime]]:
+    """Rexven etiket dökümü (CSV): id, platform_order_id, sold_platform, purchased_shipping_cost, order_date."""
+    out = []
+    for r in rows:
+        order = (r.get("platform_order_id") or "").strip()
+        raw = (r.get("purchased_shipping_cost") or "").strip()
+        if not order or not raw:
+            continue
+        at = datetime.fromisoformat(r["order_date"].strip())  # "2026-11-30 12:13:16.041+01"
+        out.append((order, (r.get("sold_platform") or "").strip().lower(), Decimal(raw), at))
+    return out
+
+
+def save_labels(conn: psycopg.Connection, labels: Sequence[tuple[str, str, Decimal, datetime]]) -> int:
+    """Upsert (aynı dökümü yeniden yüklemek güvenli)."""
+    conn.execute(ORDER_SQL)
+    conn.execute("CREATE TEMP TABLE _labels (LIKE fin_shipping_labels) ON COMMIT DROP")
+    with conn.cursor() as cur:
+        with cur.copy("COPY _labels (order_id, carrier, cost, ordered_at) FROM STDIN") as copy:
+            for row in {r[0]: r for r in labels}.values():
+                copy.write_row(row)
+        cur.execute(
+            """
+            INSERT INTO fin_shipping_labels SELECT * FROM _labels
+            ON CONFLICT (order_id) DO UPDATE SET carrier = EXCLUDED.carrier, cost = EXCLUDED.cost, ordered_at = EXCLUDED.ordered_at
+            """
+        )
+        return cur.rowcount
+
+
+def label_profit(conn: psycopg.Connection, start: date, end: date, plats: Sequence[str]) -> dict[str, Any]:
+    """Kargo firması × platform: cüzdandan alınan kargo − etiket maliyeti (sipariş eşleşmesiyle).
+    Eşleşmeyenler ayrıca sayılır: geliri olup etiketi bulunmayan, etiketi olup cüzdanda kargo
+    ödemesi olmayan siparişler."""
+    conn.execute(ORDER_SQL)
+    rng = conn.execute("SELECT min(ordered_at)::date, max(ordered_at)::date FROM fin_shipping_labels").fetchone()
+    if not rng or not rng[0]:
+        return {"from": None, "until": None, "rows": [], "no_label": None, "no_wallet": None}
+    a, b = max(start, rng[0]), min(end, rng[1])
+    base = """
+        WITH o AS (
+            SELECT order_id, min(platform) AS platform, sum(kargo_gelir) AS gelir FROM fin_platform_orders
+            WHERE day >= %(a)s AND day <= %(b)s AND platform = ANY(%(p)s) GROUP BY order_id
+        ), l AS (
+            SELECT order_id, carrier, cost FROM fin_shipping_labels
+            WHERE (ordered_at AT TIME ZONE 'Europe/Istanbul')::date BETWEEN %(a)s AND %(b)s
+        )
+    """
+    args = {"a": a, "b": b, "p": list(plats)}
+    rows = conn.execute(
+        base + """
+        SELECT l.carrier, o.platform, count(*), sum(o.gelir), sum(l.cost)
+        FROM o JOIN l USING (order_id) WHERE o.gelir > 0 GROUP BY 1, 2
+        """,
+        args,
+    ).fetchall()
+    no_label = conn.execute(base + "SELECT count(*), coalesce(sum(o.gelir), 0) FROM o LEFT JOIN l USING (order_id) WHERE l.order_id IS NULL AND o.gelir > 0", args).fetchone()
+    no_wallet = conn.execute(
+        base + "SELECT count(*), coalesce(sum(l.cost), 0) FROM l LEFT JOIN fin_platform_orders x USING (order_id) WHERE x.order_id IS NULL",
+        args,
+    ).fetchone()
+    return {
+        "from": a,
+        "until": b,
+        "rows": [
+            {"carrier": LABEL_CARRIER.get(r[0], r[0]), "platform": r[1], "siparis": r[2], "gelir": round(r[3], 2), "maliyet": round(r[4], 2)}
+            for r in rows
+        ],
+        "no_label": {"siparis": no_label[0], "gelir": round(no_label[1], 2)} if no_label else None,
+        "no_wallet": {"siparis": no_wallet[0], "maliyet": round(no_wallet[1], 2)} if no_wallet else None,
+    }

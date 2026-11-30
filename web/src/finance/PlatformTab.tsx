@@ -489,6 +489,8 @@ function CargoView({ data, rows, active }: { data: PlatformScreen; rows: Platfor
         </div>
       </section>
 
+      <LabelCard data={data} active={active} />
+
       {data.carriers.length ? (
         <section className="card">
           <div className="card-head">
@@ -533,5 +535,81 @@ function CargoView({ data, rows, active }: { data: PlatformScreen; rows: Platfor
         </section>
       ) : null}
     </>
+  );
+}
+
+/** Sipariş başı: cüzdandan alınan kargo − Rexven'in satın aldığı etiket (firma bazında kâr). */
+function LabelCard({ data, active }: { data: PlatformScreen; active: Pick }) {
+  const lb = data.labels;
+  if (!lb.from) return null;
+  const by = new Map<string, { carrier: string; siparis: number; gelir: number; maliyet: number }>();
+  for (const r of lb.rows) {
+    if (active !== "tumu" && r.platform !== active) continue;
+    const m = by.get(r.carrier) ?? { carrier: r.carrier, siparis: 0, gelir: 0, maliyet: 0 };
+    m.siparis += r.siparis;
+    m.gelir += r.gelir;
+    m.maliyet += r.maliyet;
+    by.set(r.carrier, m);
+  }
+  const list = [...by.values()].sort((a, b) => b.gelir - b.maliyet - (a.gelir - a.maliyet));
+  const tot = list.reduce((t, r) => ({ siparis: t.siparis + r.siparis, gelir: t.gelir + r.gelir, maliyet: t.maliyet + r.maliyet }), { siparis: 0, gelir: 0, maliyet: 0 });
+  const n = (v: number) => new Intl.NumberFormat("tr-TR").format(v);
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Kargo firmasına göre kâr · sipariş eşleşmeli</h2>
+      </div>
+      <div className="card-body">
+        <p className="muted fin-note">
+          Her sipariş için satıcının cüzdanından alınan kargo ücreti, Rexven'in o sipariş için satın aldığı etiketin maliyetiyle eşleştirilir ({day(lb.from)} –{" "}
+          {day(lb.until)}, Rexven etiket dökümü). Bankaya giden avans yüklemelerinden bağımsız, gerçekleşen kullanım.
+          {lb.no_label?.siparis ? ` Etiketi dökümde bulunmayan ${n(lb.no_label.siparis)} sipariş (${money(lb.no_label.gelir)} kargo geliri) hesaba girmedi.` : ""}
+          {lb.no_wallet?.siparis ? ` Cüzdanda kargo ödemesi görünmeyen ${n(lb.no_wallet.siparis)} etiket (${money(lb.no_wallet.maliyet)}) var.` : ""}
+        </p>
+        {list.length ? (
+          <div className="table-wrap">
+            <table className="board fin-table">
+              <thead>
+                <tr>
+                  <th>Firma</th>
+                  <th className="num">Sipariş</th>
+                  <th className="num">Kargo geliri</th>
+                  <th className="num">Etiket maliyeti</th>
+                  <th className="num">Kâr</th>
+                  <th className="num">Sipariş başı</th>
+                  <th className="num">Marj %</th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.map((r) => (
+                  <tr key={r.carrier}>
+                    <td>{r.carrier}</td>
+                    <td className="num">{n(r.siparis)}</td>
+                    <td className="num">{money(r.gelir)}</td>
+                    <td className="num">{money(r.maliyet)}</td>
+                    <td className={`num ${r.gelir - r.maliyet < 0 ? "neg" : ""}`}>
+                      <strong>{money(r.gelir - r.maliyet)}</strong>
+                    </td>
+                    <td className="num">{money((r.gelir - r.maliyet) / r.siparis, "USD", 2)}</td>
+                    <td className="num">{pct(r.gelir - r.maliyet, r.gelir)}</td>
+                  </tr>
+                ))}
+                <tr className="pay-total">
+                  <td>Toplam</td>
+                  <td className="num">{n(tot.siparis)}</td>
+                  <td className="num">{money(tot.gelir)}</td>
+                  <td className="num">{money(tot.maliyet)}</td>
+                  <td className="num">{money(tot.gelir - tot.maliyet)}</td>
+                  <td className="num">{tot.siparis ? money((tot.gelir - tot.maliyet) / tot.siparis, "USD", 2) : "—"}</td>
+                  <td className="num">{pct(tot.gelir - tot.maliyet, tot.gelir)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="empty">Bu dönemde eşleşen sipariş yok (cüzdan sipariş ayrıntısı 1 Temmuz 2026'dan itibaren tutulur).</div>
+        )}
+      </div>
+    </section>
   );
 }

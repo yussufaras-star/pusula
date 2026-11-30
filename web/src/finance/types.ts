@@ -713,5 +713,12 @@ export interface PlatformScreen {
   }[];
   balances: { label: string; kind: "avans" | "borc"; currency: string; amount: number; usd: number }[];
   sheet_error: string | null;
+  labels: {
+    from: string | null;
+    until: string | null;
+    rows: { carrier: string; platform: PlatformId; siparis: number; gelir: number; maliyet: number }[];
+    no_label: { siparis: number; gelir: number } | null;
+    no_wallet: { siparis: number; maliyet: number } | null;
+  };
   fx_missing: string[];
 }
