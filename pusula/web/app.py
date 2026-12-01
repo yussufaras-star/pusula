@@ -28,6 +28,7 @@ from pusula.compare import (
 )
 from pusula import llm
 from pusula.commentary import commentary
+from pusula import praise
 from pusula.card_share import post_channel_image, validate_png
 from pusula.commission import deals_sync_state, load_commission, load_rep_deals
 from pusula.churn import load_churn
@@ -130,6 +131,8 @@ class ShareCardBody(BaseModel):
     kart: str
     baslik: str
     png: str  # base64
+    # Haftalık kartın dönemi (YYYY-AA-GG); verilirse gönderim kaydedilir, otomatik iş tekrar göndermez.
+    donem: str | None = None
 
 
 class ExcusedBody(BaseModel):
@@ -604,6 +607,11 @@ def share_card(body: ShareCardBody, user: AuthUser = Depends(admin_user)) -> dic
     except Exception as exc:  # noqa: BLE001 — Cliq hatası kullanıcıya dönsün
         logger.exception("Kart paylaşımı başarısız")
         raise HTTPException(status_code=502, detail=f"Cliq'e gönderilemedi: {exc}") from exc
+    if body.kart == praise.KART and body.donem:
+        try:
+            praise.mark_shared(date.fromisoformat(body.donem), user.email)
+        except Exception:  # noqa: BLE001 — görsel gitti; kayıt hatası kullanıcıya dönmesin
+            logger.exception("tebrik gönderimi kaydedilemedi")
     return {"ok": True, "message_ids": ids}
 
 

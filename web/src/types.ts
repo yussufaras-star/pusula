@@ -1008,3 +1008,22 @@ export interface LeadChannelsPayload {
   toplam?: LeadChannelRow;
   utm_payi?: number | null;
 }
+
+// pusula/praise.py build çıktısı (yalnız yönetici).
+export interface PraiseRow {
+  rep_id: string;
+  name: string;
+  is_gunu: number;
+  girdigi_gun: number;
+  analiz_dk: number;
+  tebrik: boolean;
+  maddeler: string[];
+  puan_ort: number | null;
+}
+
+export interface Praise {
+  week_start: string;
+  kiyas_hafta: number;
+  temsilciler: PraiseRow[];
+  tebrik_sayisi: number;
+}

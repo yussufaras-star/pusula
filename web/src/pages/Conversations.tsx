@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 
 import { api, ApiError, usePolling } from "../api";
+import { PraiseCard } from "../components/PraiseCard";
 import { Scoreboard } from "../components/Scoreboard";
 import { ShareButton } from "../components/ShareButton";
 import { SonarTrend } from "../components/SonarTrend";
@@ -360,6 +361,10 @@ export function ConversationsPage({ me }: { me: Me }) {
           <SonarValidity isAdmin={isAdmin} />
 
           {isAdmin && !repFilter && data.durum.analiz_edildi ? <Scoreboard week={data.week_start} /> : null}
+
+          {isAdmin && !repFilter && data.durum.analiz_edildi ? (
+            <PraiseCard week={data.week_start} weekText={weekTitle(data.week_start)} />
+          ) : null}
 
           {isAdmin && !repFilter && data.team?.narrative ? (
             <TeamCard

@@ -4670,3 +4670,37 @@ details.cp-details > summary h2::before {
 details.cp-details[open] > summary h2::before {
   content: "▾ ";
 }
+
+/* Haftanın tebrikleri (PraiseCard) */
+.pr-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.pr-item {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--good-wash);
+  font-size: 13px;
+}
+
+.pr-name {
+  font-size: 16px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.pr-list {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.pr-list li + li {
+  margin-top: 4px;
+}
+
+.pr-empty {
+  margin-top: 8px;
+}
