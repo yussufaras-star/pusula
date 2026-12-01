@@ -85,6 +85,7 @@ jobs:
           REVOLUT_REFRESH_TOKEN_GMBH: ${{ secrets.REVOLUT_REFRESH_TOKEN_GMBH }}
           REVOLUT_ISS_GMBH: ${{ secrets.REVOLUT_ISS_GMBH }}
           REXVEN_API_REFRESH_TOKEN: ${{ secrets.REXVEN_API_REFRESH_TOKEN }}
+          LEXWARE_API_KEY: ${{ secrets.LEXWARE_API_KEY }}
           DAYS: ${{ inputs.days }}
         run: python scripts/finance_sync.py ${DAYS:+--days "$DAYS"}
       - name: NetBird'den ayrıl

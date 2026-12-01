@@ -29,7 +29,7 @@ import psycopg
 
 from pusula.db.models import FinAccount, FinCompany, FinReceivable
 from pusula.finance import alerts, discover, fx, platforms, store
-from pusula.finance.providers import ADAPTERS, rexven
+from pusula.finance.providers import ADAPTERS, lexware, rexven
 from pusula.finance.providers.base import HTTP_TIMEOUT, AdapterResult, ProviderError
 from pusula.metrics import TZ
 from pusula.panel_data import connect
@@ -237,6 +237,18 @@ def sync_platforms(http: httpx.Client, now: datetime) -> dict[str, Any]:
         return {"ok": False, "error": short_error(exc)}
 
 
+def sync_lexware(http: httpx.Client) -> dict[str, Any]:
+    """GmbH muhasebesindeki ödenmiş kargo faturaları (DHL Almanya) → kargo mutabakatında ödeme."""
+    try:
+        vouchers = lexware.purchase_vouchers(http)
+        with connect() as conn:
+            saved = platforms.save_lexware(conn, vouchers)
+        return {"ok": True, "vouchers": len(vouchers), "kargo": saved}
+    except Exception as exc:
+        logger.warning("lexware taramasi basarisiz (%s)", type(exc).__name__)
+        return {"ok": False, "error": short_error(exc)}
+
+
 def refresh_alerts(now: datetime, send: Callable[[str, str], Any] | None = None) -> dict[str, Any]:
     """Uyarıları yeniler ve bildirilmemişleri Cliq'e kişisel mesajla gönderir."""
     since: date = now.date() - timedelta(days=alerts.HISTORY_DAYS + alerts.LOOKBACK_DAYS)
@@ -391,6 +403,7 @@ def run_finance_sync(
             receivables_report = sync_receivables(http, now) if platform else None
             payouts_report = sync_payouts(http, now, suppliers) if platform and wallets_report and wallets_report["ok"] else None
             platforms_report = sync_platforms(http, now) if platform else None
+            lexware_report = sync_lexware(http) if lexware.configured() and account_id is None and provider is None else None
         own = categorized = 0
         try:
             # Yeni gelenler eski hareketlerle de eşleşebilir: ilk senkron penceresi + pay
@@ -427,6 +440,7 @@ def run_finance_sync(
         **({"receivables": receivables_report} if receivables_report is not None else {}),
         **({"payouts": payouts_report} if payouts_report is not None else {}),
         **({"platforms": platforms_report} if platforms_report is not None else {}),
+        **({"lexware": lexware_report} if lexware_report is not None else {}),
         **({"alerts": alerts_report} if alerts_report is not None else {}),
         **({"discovered": discovered} if discovered else {}),
     }

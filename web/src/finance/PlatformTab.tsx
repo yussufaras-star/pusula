@@ -4,7 +4,13 @@ import { api, ApiError } from "../api";
 
 import { StatTile } from "../components/StatTile";
 import { day, dayS, money, month } from "./format";
-import type { PlatformId, PlatformKey, PlatformMonth, PlatformScreen, PlatformSupplier } from "./types";
+import type {
+  PlatformId,
+  PlatformKey,
+  PlatformMonth,
+  PlatformScreen,
+  PlatformSupplier,
+} from "./types";
 import { FxNote, Loading, useFin, type TabProps } from "./ui";
 
 const LABEL: Record<PlatformId, string> = {
@@ -20,7 +26,10 @@ type View = "urun" | "kargo";
 
 function remembered<T extends string>(key: string, fallback: T): T {
   try {
-    return (window.localStorage.getItem(`fin.platform.${key}`) as T | null) ?? fallback;
+    return (
+      (window.localStorage.getItem(`fin.platform.${key}`) as T | null) ??
+      fallback
+    );
   } catch {
     return fallback;
   }
@@ -34,7 +43,10 @@ function keep(key: string, value: string) {
   }
 }
 
-const pct = (part: number, whole: number) => (whole ? `%${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 }).format((part / whole) * 100)}` : "—");
+const pct = (part: number, whole: number) =>
+  whole
+    ? `%${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 }).format((part / whole) * 100)}`
+    : "—";
 
 /** Bir ayın (ya da toplamın) kalemleri; tek platformda kendi para birimi, Tümü'nde dolar. */
 interface Sums {
@@ -49,12 +61,27 @@ interface Sums {
 }
 
 function sums(rows: PlatformMonth[], inUsd: boolean): Sums {
-  const v = (r: PlatformMonth, k: PlatformKey) => (inUsd ? r[`${k}_usd`] : r[k]) ?? 0;
-  const s: Sums = { satis: 0, maliyet: 0, marj: 0, magaza: 0, duzeltme: 0, net: 0, kargoGelir: 0, kargoMaliyet: 0 };
+  const v = (r: PlatformMonth, k: PlatformKey) =>
+    (inUsd ? r[`${k}_usd`] : r[k]) ?? 0;
+  const s: Sums = {
+    satis: 0,
+    maliyet: 0,
+    marj: 0,
+    magaza: 0,
+    duzeltme: 0,
+    net: 0,
+    kargoGelir: 0,
+    kargoMaliyet: 0,
+  };
   for (const r of rows) {
-    s.satis += v(r, "urun_satis") + v(r, "tasarim_satis") + v(r, "hediye_satis");
-    s.maliyet += v(r, "urun_maliyet") + v(r, "tasarim_maliyet") + v(r, "hediye_maliyet");
-    s.magaza += v(r, "magaza_urun_maliyet") + v(r, "magaza_tasarim_maliyet") + v(r, "magaza_hediye_maliyet");
+    s.satis +=
+      v(r, "urun_satis") + v(r, "tasarim_satis") + v(r, "hediye_satis");
+    s.maliyet +=
+      v(r, "urun_maliyet") + v(r, "tasarim_maliyet") + v(r, "hediye_maliyet");
+    s.magaza +=
+      v(r, "magaza_urun_maliyet") +
+      v(r, "magaza_tasarim_maliyet") +
+      v(r, "magaza_hediye_maliyet");
     s.duzeltme += v(r, "duzeltme");
     s.kargoGelir += v(r, "kargo_gelir");
     s.kargoMaliyet += r.kargo_maliyet_usd ?? 0;
@@ -71,14 +98,25 @@ function byMonth(rows: PlatformMonth[]): [string, PlatformMonth[]][] {
 }
 
 export function PlatformTab({ scope, start, end, tick, reload }: TabProps) {
-  const [pick, setPick] = useState<Pick>(() => remembered<Pick>("pick", "tumu"));
-  const [view, setView] = useState<View>(() => remembered<View>("view", "urun"));
-  const { data, error } = useFin<PlatformScreen>(`/api/finance/platforms?company=${scope}&start=${start}&end=${end}`, tick);
+  const [pick, setPick] = useState<Pick>(() =>
+    remembered<Pick>("pick", "tumu"),
+  );
+  const [view, setView] = useState<View>(() =>
+    remembered<View>("view", "urun"),
+  );
+  const { data, error } = useFin<PlatformScreen>(
+    `/api/finance/platforms?company=${scope}&start=${start}&end=${end}`,
+    tick,
+  );
   if (!data) return <Loading error={error} />;
 
   const available = ORDER.filter((p) => data.platforms.includes(p));
-  const active: Pick = pick === "tumu" || available.includes(pick) ? pick : "tumu";
-  const rows = active === "tumu" ? data.months : data.months.filter((r) => r.platform === active);
+  const active: Pick =
+    pick === "tumu" || available.includes(pick) ? pick : "tumu";
+  const rows =
+    active === "tumu"
+      ? data.months
+      : data.months.filter((r) => r.platform === active);
   // Trendyol tek başına TL; Tümü ve dolar platformları USD
   const inUsd = active === "tumu" || active !== "trendyol";
   const cur = inUsd ? "USD" : "TRY";
@@ -97,61 +135,124 @@ export function PlatformTab({ scope, start, end, tick, reload }: TabProps) {
       <div className="controls fin-range">
         <div className="chips" role="group" aria-label="Platform">
           {(["tumu", ...available] as Pick[]).map((p) => (
-            <button key={p} className={`chip${active === p ? " on" : ""}`} aria-pressed={active === p} onClick={() => choose(p)}>
+            <button
+              key={p}
+              className={`chip${active === p ? " on" : ""}`}
+              aria-pressed={active === p}
+              onClick={() => choose(p)}
+            >
               {p === "tumu" ? "Tümü" : LABEL[p]}
             </button>
           ))}
         </div>
         <div className="seg" role="tablist" aria-label="Görünüm">
-          <button role="tab" aria-selected={view === "urun"} onClick={() => chooseView("urun")}>
+          <button
+            role="tab"
+            aria-selected={view === "urun"}
+            onClick={() => chooseView("urun")}
+          >
             Ürün kârlılığı
           </button>
-          <button role="tab" aria-selected={view === "kargo"} onClick={() => chooseView("kargo")}>
+          <button
+            role="tab"
+            aria-selected={view === "kargo"}
+            onClick={() => chooseView("kargo")}
+          >
             Kargo kârlılığı
           </button>
         </div>
       </div>
 
       {!data.scanned_until ? (
-        <div className="banner">Rexven cüzdan taraması henüz tamamlanmadı; rakamlar tarama ilerledikçe dolar.</div>
+        <div className="banner">
+          Rexven cüzdan taraması henüz tamamlanmadı; rakamlar tarama ilerledikçe
+          dolar.
+        </div>
       ) : (
         <p className="muted fin-note">
-          Rexven cüzdanları {day(data.scanned_from)} – {day(data.scanned_until)} arası tarandı (NetBird'e bağlı bilgisayardaki senkronla, günde
-          iki kez).
+          Rexven cüzdanları {day(data.scanned_from)} – {day(data.scanned_until)}{" "}
+          arası tarandı (NetBird'e bağlı bilgisayardaki senkronla, günde iki
+          kez).
         </p>
       )}
       <FxNote missing={data.fx_missing} />
-      {!available.length ? <div className="empty">Bu şirketin Rexven'de platform satışı yok.</div> : null}
+      {!available.length ? (
+        <div className="empty">Bu şirketin Rexven'de platform satışı yok.</div>
+      ) : null}
 
       {view === "urun" ? (
-        <ProductView data={data} rows={rows} active={active} inUsd={inUsd} cur={cur} />
+        <ProductView
+          data={data}
+          rows={rows}
+          active={active}
+          inUsd={inUsd}
+          cur={cur}
+        />
       ) : (
-        <CargoView data={data} rows={rows} active={active} reload={reload} range={[start, end]} tick={tick} />
+        <CargoView
+          data={data}
+          rows={rows}
+          active={active}
+          reload={reload}
+          range={[start, end]}
+          tick={tick}
+        />
       )}
     </>
   );
 }
 
-function ProductView({ data, rows, active, inUsd, cur }: { data: PlatformScreen; rows: PlatformMonth[]; active: Pick; inUsd: boolean; cur: string }) {
+function ProductView({
+  data,
+  rows,
+  active,
+  inUsd,
+  cur,
+}: {
+  data: PlatformScreen;
+  rows: PlatformMonth[];
+  active: Pick;
+  inUsd: boolean;
+  cur: string;
+}) {
   const t = sums(rows, inUsd);
-  const suppliers = data.suppliers.filter((s) => (active === "tumu" || s.platform === active) && s.kanal === "girisimci");
+  const suppliers = data.suppliers.filter(
+    (s) =>
+      (active === "tumu" || s.platform === active) && s.kanal === "girisimci",
+  );
   const orders = suppliers.reduce((n, s) => n + s.siparis, 0);
-  const adjustments = data.adjustments.filter((a) => active === "tumu" || a.platform === active);
+  const adjustments = data.adjustments.filter(
+    (a) => active === "tumu" || a.platform === active,
+  );
   const hasStore = t.magaza !== 0 || t.duzeltme !== 0;
   const months = byMonth(rows);
 
   return (
     <>
       <div className="tiles fin-tiles">
-        <StatTile label="Satıcılardan alınan" value={money(t.satis, cur)} expected="ürün + tasarım + hediye paketi, iptaller düşülü" />
-        <StatTile label="Üreticiye yazılan" value={money(t.maliyet, cur)} expected="üretici cüzdanlarına giden" />
+        <StatTile
+          label="Satıcılardan alınan"
+          value={money(t.satis, cur)}
+          expected="ürün + tasarım + hediye paketi, iptaller düşülü"
+        />
+        <StatTile
+          label="Üreticiye yazılan"
+          value={money(t.maliyet, cur)}
+          expected="üretici cüzdanlarına giden"
+        />
         <StatTile
           label="Ürün marjı"
           value={money(t.marj, cur)}
           tone={t.marj >= 0 ? "good" : "critical"}
           expected={`satışın ${pct(t.marj, t.satis)}'i`}
         />
-        <StatTile label="Sipariş" value={new Intl.NumberFormat("tr-TR").format(orders)} expected={orders ? `sipariş başı ${money(t.marj / orders, cur, 2)} marj` : "—"} />
+        <StatTile
+          label="Sipariş"
+          value={new Intl.NumberFormat("tr-TR").format(orders)}
+          expected={
+            orders ? `sipariş başı ${money(t.marj / orders, cur, 2)} marj` : "—"
+          }
+        />
         {hasStore ? (
           <StatTile
             label="Net (mağaza + cüzdan dışı kalemlerle)"
@@ -166,7 +267,10 @@ function ProductView({ data, rows, active, inUsd, cur }: { data: PlatformScreen;
 
       <section className="card">
         <div className="card-head">
-          <h2>Aylık ürün kârlılığı{active === "tumu" ? " · dolar" : ` · ${LABEL[active]}`}</h2>
+          <h2>
+            Aylık ürün kârlılığı
+            {active === "tumu" ? " · dolar" : ` · ${LABEL[active]}`}
+          </h2>
         </div>
         <div className="card-body">
           {months.length ? (
@@ -181,10 +285,16 @@ function ProductView({ data, rows, active, inUsd, cur }: { data: PlatformScreen;
                     <th className="num">Marj %</th>
                     {hasStore ? (
                       <>
-                        <th className="num" title="Kendi mağazamızın siparişlerinde üreticiye yazılan">
+                        <th
+                          className="num"
+                          title="Kendi mağazamızın siparişlerinde üreticiye yazılan"
+                        >
                           Kendi mağaza maliyeti
                         </th>
-                        <th className="num" title="Mağaza geliri, cüzdan öncesi dönem, personel gibi elle eklenen kalemler">
+                        <th
+                          className="num"
+                          title="Mağaza geliri, cüzdan öncesi dönem, personel gibi elle eklenen kalemler"
+                        >
                           Cüzdan dışı
                         </th>
                         <th className="num">Net</th>
@@ -200,12 +310,18 @@ function ProductView({ data, rows, active, inUsd, cur }: { data: PlatformScreen;
                         <td>{month(m)}</td>
                         <td className="num">{money(s.satis, cur)}</td>
                         <td className="num">{money(s.maliyet, cur)}</td>
-                        <td className={`num ${s.marj < 0 ? "neg" : ""}`}>{money(s.marj, cur)}</td>
+                        <td className={`num ${s.marj < 0 ? "neg" : ""}`}>
+                          {money(s.marj, cur)}
+                        </td>
                         <td className="num">{pct(s.marj, s.satis)}</td>
                         {hasStore ? (
                           <>
-                            <td className="num">{s.magaza ? money(-s.magaza, cur) : "—"}</td>
-                            <td className="num">{s.duzeltme ? money(s.duzeltme, cur) : "—"}</td>
+                            <td className="num">
+                              {s.magaza ? money(-s.magaza, cur) : "—"}
+                            </td>
+                            <td className="num">
+                              {s.duzeltme ? money(s.duzeltme, cur) : "—"}
+                            </td>
                             <td className={`num ${s.net < 0 ? "neg" : ""}`}>
                               <strong>{money(s.net, cur)}</strong>
                             </td>
@@ -223,7 +339,12 @@ function ProductView({ data, rows, active, inUsd, cur }: { data: PlatformScreen;
         </div>
       </section>
 
-      <SupplierCard rows={suppliers} inUsd={inUsd} cur={cur} showPlatform={active === "tumu"} />
+      <SupplierCard
+        rows={suppliers}
+        inUsd={inUsd}
+        cur={cur}
+        showPlatform={active === "tumu"}
+      />
 
       {adjustments.length ? (
         <section className="card">
@@ -232,8 +353,10 @@ function ProductView({ data, rows, active, inUsd, cur }: { data: PlatformScreen;
           </div>
           <div className="card-body">
             <p className="muted fin-note">
-              Cüzdanda görünmeyen gelir ve giderler: kendi mağazanın platformdan aldığı ödeme, cüzdan öncesi dönem, personel. Tek tutarlar
-              dönemin bitiş ayına, aylık tutarlar her aya yazılır; yalnız seçili döneme düşenler toplamlara girer.
+              Cüzdanda görünmeyen gelir ve giderler: kendi mağazanın platformdan
+              aldığı ödeme, cüzdan öncesi dönem, personel. Tek tutarlar dönemin
+              bitiş ayına, aylık tutarlar her aya yazılır; yalnız seçili döneme
+              düşenler toplamlara girer.
             </p>
             <div className="table-wrap">
               <table className="board fin-table">
@@ -261,7 +384,14 @@ function ProductView({ data, rows, active, inUsd, cur }: { data: PlatformScreen;
                         {money(a.amount, a.currency)}
                         {a.monthly ? " / ay" : ""}
                       </td>
-                      <td className="num">{a.in_range ? money(a.in_range, a.platform === "trendyol" ? "TRY" : "USD") : "—"}</td>
+                      <td className="num">
+                        {a.in_range
+                          ? money(
+                              a.in_range,
+                              a.platform === "trendyol" ? "TRY" : "USD",
+                            )
+                          : "—"}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -275,8 +405,17 @@ function ProductView({ data, rows, active, inUsd, cur }: { data: PlatformScreen;
 }
 
 function PlatformCompare({ data }: { data: PlatformScreen }) {
-  const list = ORDER.map((p) => ({ p, s: sums(data.months.filter((r) => r.platform === p), true) })).filter((x) => x.s.satis || x.s.maliyet || x.s.duzeltme);
-  const orders = (p: PlatformId) => data.suppliers.filter((s) => s.platform === p && s.kanal === "girisimci").reduce((n, s) => n + s.siparis, 0);
+  const list = ORDER.map((p) => ({
+    p,
+    s: sums(
+      data.months.filter((r) => r.platform === p),
+      true,
+    ),
+  })).filter((x) => x.s.satis || x.s.maliyet || x.s.duzeltme);
+  const orders = (p: PlatformId) =>
+    data.suppliers
+      .filter((s) => s.platform === p && s.kanal === "girisimci")
+      .reduce((n, s) => n + s.siparis, 0);
   if (!list.length) return null;
   return (
     <section className="card">
@@ -303,12 +442,20 @@ function PlatformCompare({ data }: { data: PlatformScreen }) {
                 return (
                   <tr key={p}>
                     <td>{LABEL[p]}</td>
-                    <td className="num">{new Intl.NumberFormat("tr-TR").format(n)}</td>
+                    <td className="num">
+                      {new Intl.NumberFormat("tr-TR").format(n)}
+                    </td>
                     <td className="num">{money(s.satis)}</td>
-                    <td className={`num ${s.marj < 0 ? "neg" : ""}`}>{money(s.marj)}</td>
+                    <td className={`num ${s.marj < 0 ? "neg" : ""}`}>
+                      {money(s.marj)}
+                    </td>
                     <td className="num">{pct(s.marj, s.satis)}</td>
-                    <td className="num">{n ? money(s.marj / n, "USD", 2) : "—"}</td>
-                    <td className={`num ${s.net < 0 ? "neg" : ""}`}>{money(s.net)}</td>
+                    <td className="num">
+                      {n ? money(s.marj / n, "USD", 2) : "—"}
+                    </td>
+                    <td className={`num ${s.net < 0 ? "neg" : ""}`}>
+                      {money(s.net)}
+                    </td>
                   </tr>
                 );
               })}
@@ -320,12 +467,27 @@ function PlatformCompare({ data }: { data: PlatformScreen }) {
   );
 }
 
-function SupplierCard({ rows, inUsd, cur, showPlatform }: { rows: PlatformSupplier[]; inUsd: boolean; cur: string; showPlatform: boolean }) {
+function SupplierCard({
+  rows,
+  inUsd,
+  cur,
+  showPlatform,
+}: {
+  rows: PlatformSupplier[];
+  inUsd: boolean;
+  cur: string;
+  showPlatform: boolean;
+}) {
   const [all, setAll] = useState(false);
   // Aynı üretici birden fazla platformda: Tümü görünümünde tek satır
-  const merged = new Map<string, PlatformSupplier & { platforms: Set<PlatformId> }>();
+  const merged = new Map<
+    string,
+    PlatformSupplier & { platforms: Set<PlatformId> }
+  >();
   for (const s of rows) {
-    const key = showPlatform ? String(s.supplier_id) : `${s.platform}:${s.supplier_id}`;
+    const key = showPlatform
+      ? String(s.supplier_id)
+      : `${s.platform}:${s.supplier_id}`;
     const m = merged.get(key);
     if (!m) merged.set(key, { ...s, platforms: new Set([s.platform]) });
     else {
@@ -339,8 +501,11 @@ function SupplierCard({ rows, inUsd, cur, showPlatform }: { rows: PlatformSuppli
       m.son = m.son > s.son ? m.son : s.son;
     }
   }
-  const v = (s: PlatformSupplier) => (inUsd ? [s.satis_usd, s.maliyet_usd] : [s.satis, s.maliyet]);
-  const list = [...merged.values()].filter((s) => s.supplier_id).sort((a, b) => v(b)[0] - v(b)[1] - (v(a)[0] - v(a)[1]));
+  const v = (s: PlatformSupplier) =>
+    inUsd ? [s.satis_usd, s.maliyet_usd] : [s.satis, s.maliyet];
+  const list = [...merged.values()]
+    .filter((s) => s.supplier_id)
+    .sort((a, b) => v(b)[0] - v(b)[1] - (v(a)[0] - v(a)[1]));
   const shown = all ? list : list.slice(0, 12);
   if (!list.length) return null;
   return (
@@ -349,7 +514,10 @@ function SupplierCard({ rows, inUsd, cur, showPlatform }: { rows: PlatformSuppli
         <h2>Üreticiye göre · {list.length}</h2>
       </div>
       <div className="card-body">
-        <p className="muted fin-note">Girişimci siparişleri; satış, siparişin üreticilerine üretici payları oranında dağıtılır. En çok marj bırakan önce.</p>
+        <p className="muted fin-note">
+          Girişimci siparişleri; satış, siparişin üreticilerine üretici payları
+          oranında dağıtılır. En çok marj bırakan önce.
+        </p>
         <div className="table-wrap">
           <table className="board fin-table">
             <thead>
@@ -370,14 +538,22 @@ function SupplierCard({ rows, inUsd, cur, showPlatform }: { rows: PlatformSuppli
                 return (
                   <tr key={`${s.platform}:${s.supplier_id}`}>
                     <td>{s.name}</td>
-                    {showPlatform ? <td>{[...s.platforms].map((p) => LABEL[p]).join(", ")}</td> : null}
+                    {showPlatform ? (
+                      <td>
+                        {[...s.platforms].map((p) => LABEL[p]).join(", ")}
+                      </td>
+                    ) : null}
                     <td>
                       {day(s.ilk)} – {day(s.son)}
                     </td>
-                    <td className="num">{new Intl.NumberFormat("tr-TR").format(s.siparis)}</td>
+                    <td className="num">
+                      {new Intl.NumberFormat("tr-TR").format(s.siparis)}
+                    </td>
                     <td className="num">{money(sat, cur)}</td>
                     <td className="num">{money(mal, cur)}</td>
-                    <td className={`num ${sat - mal < 0 ? "neg" : ""}`}>{money(sat - mal, cur)}</td>
+                    <td className={`num ${sat - mal < 0 ? "neg" : ""}`}>
+                      {money(sat - mal, cur)}
+                    </td>
                     <td className="num">{pct(sat - mal, sat)}</td>
                   </tr>
                 );
@@ -413,18 +589,22 @@ function CargoView({
   if (active === "trendyol")
     return (
       <div className="empty">
-        Trendyol siparişlerinde kargoyu Trendyol taşıyor: alıcının ödediği kargo satıcıya geçer, bize maliyet yazılmaz. Kargo kârlılığı Etsy, Amazon
-        ve diğer dolar platformları için.
+        Trendyol siparişlerinde kargoyu Trendyol taşıyor: alıcının ödediği kargo
+        satıcıya geçer, bize maliyet yazılmaz. Kargo kârlılığı Etsy, Amazon ve
+        diğer dolar platformları için.
       </div>
     );
   const usdRows = rows.filter((r) => r.platform !== "trendyol");
   const t = sums(usdRows, true);
-  const share = data.kargo_gelir_all_usd ? t.kargoGelir / data.kargo_gelir_all_usd : 0;
+  const share = data.kargo_gelir_all_usd
+    ? t.kargoGelir / data.kargo_gelir_all_usd
+    : 0;
   const k = active === "tumu" ? 1 : share;
   // Bankaya çıkan ≠ kullanılan: yüklenip harcanmayan avans düşülür, kullanılıp ödenmeyen borç eklenir
   const avans = data.carriers.reduce((n, c) => n + c.avans, 0);
   const borc = data.carriers.reduce((n, c) => n + c.borc, 0);
-  const fark = data.carriers.reduce((n, c) => n + (c.kullanilan - c.usd), 0) * k;
+  const fark =
+    data.carriers.reduce((n, c) => n + (c.kullanilan - c.usd), 0) * k;
   const used = t.kargoMaliyet + fark;
   const opening = data.carriers.find((c) => c.opening_day)?.opening_day ?? null;
   const months = byMonth(usdRows).reverse();
@@ -438,11 +618,19 @@ function CargoView({
   return (
     <>
       <div className="tiles fin-tiles">
-        <StatTile label="Kargo geliri" value={money(t.kargoGelir)} expected="satıcı cüzdanlarından alınan kargo, iptaller düşülü" />
+        <StatTile
+          label="Kargo geliri"
+          value={money(t.kargoGelir)}
+          expected="satıcı cüzdanlarından alınan kargo, iptaller düşülü"
+        />
         <StatTile
           label="Bankadan ödenen"
           value={money(t.kargoMaliyet)}
-          expected={active === "tumu" ? "kargo firmalarına giden" : `banka kargo ödemelerinin ${pct(share, 1)}'i (kargo geliri payı)`}
+          expected={
+            active === "tumu"
+              ? "kargo firmalarına giden"
+              : `banka kargo ödemelerinin ${pct(share, 1)}'i (kargo geliri payı)`
+          }
         />
         <StatTile
           label="Kullanılmamış avans"
@@ -459,8 +647,10 @@ function CargoView({
       </div>
       {!opening && data.carriers.length ? (
         <div className="banner">
-          Dönem başındaki avans ve borç bakiyesi kayıtlı değil; bugünkü bakiyelerin tamamı bu döneme yazıldı. Bu yalnız başlangıçtan bugüne bakışta
-          tam doğrudur. Bakiyeler bugünden itibaren her gün kaydediliyor, sonraki dönemlerde başlangıç bakiyesi kullanılacak.
+          Dönem başındaki avans ve borç bakiyesi kayıtlı değil; bugünkü
+          bakiyelerin tamamı bu döneme yazıldı. Bu yalnız başlangıçtan bugüne
+          bakışta tam doğrudur. Bakiyeler bugünden itibaren her gün
+          kaydediliyor, sonraki dönemlerde başlangıç bakiyesi kullanılacak.
         </div>
       ) : null}
 
@@ -470,9 +660,13 @@ function CargoView({
         </div>
         <div className="card-body">
           <p className="muted fin-note">
-            Aylık tabloda maliyet bankadan ödenendir (Kargo / Lojistik kategorisi); avans ve borç düzeltmesi yukarıdaki kutularda. Stamps.com ve ShipStation'a ödemeler peşin bakiye yüklemesi olduğu için ay ay dalgalanır;
-            birikimli fark daha doğru okunur. Banka ödemesi platforma ayrılmadığından platformlara kargo geliri oranında dağıtılır. FedEx'in Kuveyt kartından
-            ödenen kısmı Pusula'da yok (kart ekstresi bağlı değil).
+            Aylık tabloda maliyet bankadan ödenendir (Kargo / Lojistik
+            kategorisi); avans ve borç düzeltmesi yukarıdaki kutularda.
+            Stamps.com ve ShipStation'a ödemeler peşin bakiye yüklemesi olduğu
+            için ay ay dalgalanır; birikimli fark daha doğru okunur. Banka
+            ödemesi platforma ayrılmadığından platformlara kargo geliri oranında
+            dağıtılır. FedEx'in Kuveyt kartından ödenen kısmı Pusula'da yok
+            (kart ekstresi bağlı değil).
           </p>
           {table.length ? (
             <div className="table-wrap">
@@ -492,8 +686,14 @@ function CargoView({
                       <td>{month(m)}</td>
                       <td className="num">{money(s.kargoGelir)}</td>
                       <td className="num">{money(s.kargoMaliyet)}</td>
-                      <td className={`num ${s.kargoGelir - s.kargoMaliyet < 0 ? "neg" : ""}`}>{money(s.kargoGelir - s.kargoMaliyet)}</td>
-                      <td className={`num ${r < 0 ? "neg" : ""}`}>{money(r)}</td>
+                      <td
+                        className={`num ${s.kargoGelir - s.kargoMaliyet < 0 ? "neg" : ""}`}
+                      >
+                        {money(s.kargoGelir - s.kargoMaliyet)}
+                      </td>
+                      <td className={`num ${r < 0 ? "neg" : ""}`}>
+                        {money(r)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -518,9 +718,14 @@ function CargoView({
           </div>
           <div className="card-body">
             <p className="muted fin-note">
-              Kullanılan = dönemde ödenen − avans artışı + borç artışı. Avans ve borç haftalık bilanço tablosundan
-              {opening ? ` (dönem başı ${day(opening)} kaydı)` : " (dönem başı kaydı yok, sıfır sayıldı)"}. Kargo geliri cüzdanda firmaya göre
-              ayrılmıyor: Rexven sipariş kaydında taşıyıcı yok, bu yüzden firma başına kâr değil, firma başına maliyet gösterilir.
+              Kullanılan = dönemde ödenen − avans artışı + borç artışı. Avans ve
+              borç haftalık bilanço tablosundan
+              {opening
+                ? ` (dönem başı ${day(opening)} kaydı)`
+                : " (dönem başı kaydı yok, sıfır sayıldı)"}
+              . Kargo geliri cüzdanda firmaya göre ayrılmıyor: Rexven sipariş
+              kaydında taşıyıcı yok, bu yüzden firma başına kâr değil, firma
+              başına maliyet gösterilir.
             </p>
             <div className="table-wrap">
               <table className="board fin-table">
@@ -544,13 +749,22 @@ function CargoView({
                       <td className="num">
                         <strong>{money(c.kullanilan)}</strong>
                       </td>
-                      <td className="num">{pct(c.kullanilan, data.carriers.reduce((n, x) => n + x.kullanilan, 0))}</td>
+                      <td className="num">
+                        {pct(
+                          c.kullanilan,
+                          data.carriers.reduce((n, x) => n + x.kullanilan, 0),
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            {data.sheet_error ? <div className="banner error">Bilanço tablosu okunamadı: {data.sheet_error}</div> : null}
+            {data.sheet_error ? (
+              <div className="banner error">
+                Bilanço tablosu okunamadı: {data.sheet_error}
+              </div>
+            ) : null}
           </div>
         </section>
       ) : null}
@@ -562,17 +776,34 @@ function CargoView({
 function LabelCard({ data, active }: { data: PlatformScreen; active: Pick }) {
   const lb = data.labels;
   if (!lb.from) return null;
-  const by = new Map<string, { carrier: string; siparis: number; gelir: number; maliyet: number }>();
+  const by = new Map<
+    string,
+    { carrier: string; siparis: number; gelir: number; maliyet: number }
+  >();
   for (const r of lb.rows) {
     if (active !== "tumu" && r.platform !== active) continue;
-    const m = by.get(r.carrier) ?? { carrier: r.carrier, siparis: 0, gelir: 0, maliyet: 0 };
+    const m = by.get(r.carrier) ?? {
+      carrier: r.carrier,
+      siparis: 0,
+      gelir: 0,
+      maliyet: 0,
+    };
     m.siparis += r.siparis;
     m.gelir += r.gelir;
     m.maliyet += r.maliyet;
     by.set(r.carrier, m);
   }
-  const list = [...by.values()].sort((a, b) => b.gelir - b.maliyet - (a.gelir - a.maliyet));
-  const tot = list.reduce((t, r) => ({ siparis: t.siparis + r.siparis, gelir: t.gelir + r.gelir, maliyet: t.maliyet + r.maliyet }), { siparis: 0, gelir: 0, maliyet: 0 });
+  const list = [...by.values()].sort(
+    (a, b) => b.gelir - b.maliyet - (a.gelir - a.maliyet),
+  );
+  const tot = list.reduce(
+    (t, r) => ({
+      siparis: t.siparis + r.siparis,
+      gelir: t.gelir + r.gelir,
+      maliyet: t.maliyet + r.maliyet,
+    }),
+    { siparis: 0, gelir: 0, maliyet: 0 },
+  );
   const n = (v: number) => new Intl.NumberFormat("tr-TR").format(v);
   return (
     <section className="card">
@@ -581,10 +812,16 @@ function LabelCard({ data, active }: { data: PlatformScreen; active: Pick }) {
       </div>
       <div className="card-body">
         <p className="muted fin-note">
-          Her sipariş için satıcının cüzdanından alınan kargo ücreti, Rexven'in o sipariş için satın aldığı etiketin maliyetiyle eşleştirilir ({day(lb.from)} –{" "}
-          {day(lb.until)}, Rexven etiket dökümü). Bankaya giden avans yüklemelerinden bağımsız, gerçekleşen kullanım.
-          {lb.no_label?.siparis ? ` Etiketi dökümde bulunmayan ${n(lb.no_label.siparis)} sipariş (${money(lb.no_label.gelir)} kargo geliri) hesaba girmedi.` : ""}
-          {lb.no_wallet?.siparis ? ` Cüzdanda kargo ödemesi görünmeyen ${n(lb.no_wallet.siparis)} etiket (${money(lb.no_wallet.maliyet)}) var.` : ""}
+          Her sipariş için satıcının cüzdanından alınan kargo ücreti, Rexven'in
+          o sipariş için satın aldığı etiketin maliyetiyle eşleştirilir (
+          {day(lb.from)} – {day(lb.until)}, Rexven etiket dökümü). Bankaya giden
+          avans yüklemelerinden bağımsız, gerçekleşen kullanım.
+          {lb.no_label?.siparis
+            ? ` Etiketi dökümde bulunmayan ${n(lb.no_label.siparis)} sipariş (${money(lb.no_label.gelir)} kargo geliri) hesaba girmedi.`
+            : ""}
+          {lb.no_wallet?.siparis
+            ? ` Cüzdanda kargo ödemesi görünmeyen ${n(lb.no_wallet.siparis)} etiket (${money(lb.no_wallet.maliyet)}) var.`
+            : ""}
         </p>
         {list.length ? (
           <div className="table-wrap">
@@ -607,10 +844,14 @@ function LabelCard({ data, active }: { data: PlatformScreen; active: Pick }) {
                     <td className="num">{n(r.siparis)}</td>
                     <td className="num">{money(r.gelir)}</td>
                     <td className="num">{money(r.maliyet)}</td>
-                    <td className={`num ${r.gelir - r.maliyet < 0 ? "neg" : ""}`}>
+                    <td
+                      className={`num ${r.gelir - r.maliyet < 0 ? "neg" : ""}`}
+                    >
                       <strong>{money(r.gelir - r.maliyet)}</strong>
                     </td>
-                    <td className="num">{money((r.gelir - r.maliyet) / r.siparis, "USD", 2)}</td>
+                    <td className="num">
+                      {money((r.gelir - r.maliyet) / r.siparis, "USD", 2)}
+                    </td>
                     <td className="num">{pct(r.gelir - r.maliyet, r.gelir)}</td>
                   </tr>
                 ))}
@@ -620,14 +861,23 @@ function LabelCard({ data, active }: { data: PlatformScreen; active: Pick }) {
                   <td className="num">{money(tot.gelir)}</td>
                   <td className="num">{money(tot.maliyet)}</td>
                   <td className="num">{money(tot.gelir - tot.maliyet)}</td>
-                  <td className="num">{tot.siparis ? money((tot.gelir - tot.maliyet) / tot.siparis, "USD", 2) : "—"}</td>
-                  <td className="num">{pct(tot.gelir - tot.maliyet, tot.gelir)}</td>
+                  <td className="num">
+                    {tot.siparis
+                      ? money((tot.gelir - tot.maliyet) / tot.siparis, "USD", 2)
+                      : "—"}
+                  </td>
+                  <td className="num">
+                    {pct(tot.gelir - tot.maliyet, tot.gelir)}
+                  </td>
                 </tr>
               </tbody>
             </table>
           </div>
         ) : (
-          <div className="empty">Bu dönemde eşleşen sipariş yok (cüzdan sipariş ayrıntısı 1 Temmuz 2026'dan itibaren tutulur).</div>
+          <div className="empty">
+            Bu dönemde eşleşen sipariş yok (cüzdan sipariş ayrıntısı 1 Temmuz
+            2026'dan itibaren tutulur).
+          </div>
         )}
       </div>
     </section>
@@ -635,17 +885,41 @@ function LabelCard({ data, active }: { data: PlatformScreen; active: Pick }) {
 }
 
 /** Kargo mutabakatı: bankadan giden para, Rexven etiket kullanımı ve firmadaki bakiye birbirini tutuyor mu. */
-function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void }) {
+function ReconCard({
+  data,
+  reload,
+}: {
+  data: PlatformScreen;
+  reload: () => void;
+}) {
   const mt = data.mutabakat;
-  const [form, setForm] = useState({ carrier: "FedEx", kind: "odeme", day: mt.until ?? "", amount: "", currency: "USD", note: "" });
+  const [form, setForm] = useState({
+    carrier: "FedEx",
+    kind: "odeme",
+    day: mt.until ?? "",
+    amount: "",
+    currency: "USD",
+    note: "",
+  });
   const [err, setErr] = useState<string | null>(null);
   if (!mt.from) return null;
-  const names = Array.from(new Set([...mt.rows.map((r) => r.carrier), "FedEx"])).sort();
+  const names = Array.from(
+    new Set([...mt.rows.map((r) => r.carrier), "FedEx"]),
+  ).sort();
+  // Lexware'den otomatik gelen faturalar listede tek tek durmaz (silinse de senkronda geri gelir)
+  const lexware = mt.manual.filter((m) => m.note.startsWith("Lexware "));
+  const own = mt.manual.filter((m) => !m.note.startsWith("Lexware "));
 
   async function save() {
     setErr(null);
     try {
-      await api("/api/finance/platforms/kargo-manual", { method: "POST", body: JSON.stringify({ ...form, amount: form.amount.replace(",", ".") }) });
+      await api("/api/finance/platforms/kargo-manual", {
+        method: "POST",
+        body: JSON.stringify({
+          ...form,
+          amount: form.amount.replace(",", "."),
+        }),
+      });
       setForm({ ...form, amount: "", note: "" });
       reload();
     } catch (e) {
@@ -655,7 +929,9 @@ function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void 
 
   async function remove(id: number) {
     try {
-      await api(`/api/finance/platforms/kargo-manual/${id}`, { method: "DELETE" });
+      await api(`/api/finance/platforms/kargo-manual/${id}`, {
+        method: "DELETE",
+      });
       reload();
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "Silinemedi");
@@ -663,7 +939,8 @@ function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void 
   }
 
   // Açılış: dönem başında hesapta olması gereken avans; dönem içinde başlayan firmada ~0 olmalı
-  const ok = (r: (typeof mt.rows)[number]) => Math.abs(r.acilis) / Math.max(r.kullanilan, r.odenen, 1) <= 0.15;
+  const ok = (r: (typeof mt.rows)[number]) =>
+    Math.abs(r.acilis) / Math.max(r.kullanilan, r.odenen, 1) <= 0.15;
 
   return (
     <section className="card">
@@ -672,10 +949,14 @@ function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void 
       </div>
       <div className="card-body">
         <p className="muted fin-note">
-          {day(mt.from)} – {day(mt.until)}. Kullanılan: Rexven etiket dökümü. Ödenen: bankadaki kargo ödemeleri (aracı şirketler firmasına bağlı: UNA TX →
-          Nestshipper, Yelmer → Mysys, Lorenda → ShipHunt) ve elle girilenler. Bakiye: elle girilen son değer, yoksa haftalık bilanço tablosu. Açılış = bakiye
-          − ödenen + kullanılan, yani dönem başında hesapta olması gereken avans. Dönem içinde başlayan bir firmada sıfıra yakın olmalı: büyük artı bulunamayan
-          bir ödemeye, eksi etiket dökümünde olmayan bir kullanıma işaret eder.
+          {day(mt.from)} – {day(mt.until)}. Kullanılan: Rexven etiket dökümü.
+          Ödenen: bankadaki kargo ödemeleri (aracı şirketler firmasına bağlı:
+          UNA TX → Nestshipper, Yelmer → Mysys, Lorenda → ShipHunt) ve elle
+          girilenler. Bakiye: elle girilen son değer, yoksa haftalık bilanço
+          tablosu. Açılış = bakiye − ödenen + kullanılan, yani dönem başında
+          hesapta olması gereken avans. Dönem içinde başlayan bir firmada sıfıra
+          yakın olmalı: büyük artı bulunamayan bir ödemeye, eksi etiket
+          dökümünde olmayan bir kullanıma işaret eder.
         </p>
         <div className="table-wrap">
           <table className="board fin-table">
@@ -696,16 +977,34 @@ function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void 
                   <td>{r.carrier}</td>
                   <td className="num">{money(r.kullanilan)}</td>
                   <td className="num">{r.odenen ? money(r.odenen) : "—"}</td>
-                  <td className={`num ${r.odenen - r.kullanilan < 0 ? "neg" : ""}`}>{money(r.odenen - r.kullanilan)}</td>
-                  <td className="num" title={r.bakiye_kaynak ? `${r.bakiye_kaynak === "elle" ? "Elle" : "Bilanço tablosu"} · ${day(r.bakiye_gun)}` : "Bakiye yok"}>
+                  <td
+                    className={`num ${r.odenen - r.kullanilan < 0 ? "neg" : ""}`}
+                  >
+                    {money(r.odenen - r.kullanilan)}
+                  </td>
+                  <td
+                    className="num"
+                    title={
+                      r.bakiye_kaynak
+                        ? `${r.bakiye_kaynak === "elle" ? "Elle" : "Bilanço tablosu"} · ${day(r.bakiye_gun)}`
+                        : "Bakiye yok"
+                    }
+                  >
                     {r.bakiye === null ? "—" : money(r.bakiye)}
-                    {r.bakiye_kaynak ? <span className="muted"> · {r.bakiye_kaynak === "elle" ? "elle" : "tablo"}</span> : null}
+                    {r.bakiye_kaynak ? (
+                      <span className="muted">
+                        {" "}
+                        · {r.bakiye_kaynak === "elle" ? "elle" : "tablo"}
+                      </span>
+                    ) : null}
                   </td>
                   <td className="num">
                     <strong>{money(r.acilis)}</strong>
                   </td>
                   <td>
-                    <span className={`badge ${ok(r) ? "good" : "warning"}`}>{ok(r) ? "tutarlı" : "bakılmalı"}</span>
+                    <span className={`badge ${ok(r) ? "good" : "warning"}`}>
+                      {ok(r) ? "tutarlı" : "bakılmalı"}
+                    </span>
                   </td>
                 </tr>
               ))}
@@ -717,8 +1016,10 @@ function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void 
           <>
             <h3 className="fin-h3">Firma faturası ↔ Rexven kaydı</h3>
             <p className="muted fin-note">
-              Firmanın kendi gönderi dökümünde kestiği etiketler, Rexven'in aynı günlerdeki etiket kaydıyla. Rexven sipariş gününü, firma etiket gününü yazdığı
-              için gün gün değil, dökümün tamamı karşılaştırılır; %1 ve 500 $ üstü fazla kesim uyarı üretir.
+              Firmanın kendi gönderi dökümünde kestiği etiketler, Rexven'in aynı
+              günlerdeki etiket kaydıyla. Rexven sipariş gününü, firma etiket
+              gününü yazdığı için gün gün değil, dökümün tamamı karşılaştırılır;
+              %1 ve 500 $ üstü fazla kesim uyarı üretir.
             </p>
             <div className="table-wrap">
               <table className="board fin-table">
@@ -740,16 +1041,27 @@ function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void 
                         {day(b.from)} – {day(b.until)}
                       </td>
                       <td className="num">
-                        {money(b.fatura)} <span className="muted">· {b.fatura_adet.toLocaleString("tr-TR")} etiket</span>
+                        {money(b.fatura)}{" "}
+                        <span className="muted">
+                          · {b.fatura_adet.toLocaleString("tr-TR")} etiket
+                        </span>
                       </td>
                       <td className="num">
-                        {money(b.rexven)} <span className="muted">· {b.rexven_adet.toLocaleString("tr-TR")} etiket</span>
+                        {money(b.rexven)}{" "}
+                        <span className="muted">
+                          · {b.rexven_adet.toLocaleString("tr-TR")} etiket
+                        </span>
                       </td>
                       <td className={`num ${b.fark > 0 ? "neg" : ""}`}>
-                        {money(b.fark)} <span className="muted">· {pct(b.fark, b.rexven)}</span>
+                        {money(b.fark)}{" "}
+                        <span className="muted">· {pct(b.fark, b.rexven)}</span>
                       </td>
                       <td>
-                        <span className={`badge ${b.uyari ? "warning" : "good"}`}>{b.uyari ? "fazla kesim" : "tutarlı"}</span>
+                        <span
+                          className={`badge ${b.uyari ? "warning" : "good"}`}
+                        >
+                          {b.uyari ? "fazla kesim" : "tutarlı"}
+                        </span>
                       </td>
                     </tr>
                   ))}
@@ -761,33 +1073,75 @@ function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void 
 
         <h3 className="fin-h3">Elle kayıt</h3>
         <p className="muted fin-note">
-          Pusula'ya bağlı olmayan ödemeler (ör. FedEx, Kuveyt kartı) ve firmaların panelindeki güncel bakiye (Rexven "Kargo Wallet Bakiyeleri", Parknes
-          tablosu). Aynı günün bakiyeleri toplanır (ShipStation ABD + DE + UK gibi).
+          Pusula'ya bağlı olmayan ödemeler (ör. FedEx, Kuveyt kartı) ve
+          firmaların panelindeki güncel bakiye (Rexven "Kargo Wallet
+          Bakiyeleri", Parknes tablosu). Aynı günün bakiyeleri toplanır
+          (ShipStation ABD + DE + UK gibi).
         </p>
         <div className="controls">
-          <select aria-label="Firma" value={form.carrier} onChange={(e) => setForm({ ...form, carrier: e.target.value })}>
+          <select
+            aria-label="Firma"
+            value={form.carrier}
+            onChange={(e) => setForm({ ...form, carrier: e.target.value })}
+          >
             {names.map((n) => (
               <option key={n}>{n}</option>
             ))}
           </select>
-          <select aria-label="Tür" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
+          <select
+            aria-label="Tür"
+            value={form.kind}
+            onChange={(e) => setForm({ ...form, kind: e.target.value })}
+          >
             <option value="odeme">Ödeme</option>
             <option value="bakiye">Bakiye</option>
           </select>
-          <input type="date" aria-label="Tarih" value={form.day} onChange={(e) => setForm({ ...form, day: e.target.value })} />
-          <input inputMode="decimal" placeholder="Tutar" aria-label="Tutar" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
-          <select aria-label="Para birimi" value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })}>
+          <input
+            type="date"
+            aria-label="Tarih"
+            value={form.day}
+            onChange={(e) => setForm({ ...form, day: e.target.value })}
+          />
+          <input
+            inputMode="decimal"
+            placeholder="Tutar"
+            aria-label="Tutar"
+            value={form.amount}
+            onChange={(e) => setForm({ ...form, amount: e.target.value })}
+          />
+          <select
+            aria-label="Para birimi"
+            value={form.currency}
+            onChange={(e) => setForm({ ...form, currency: e.target.value })}
+          >
             {["USD", "TRY", "EUR", "GBP"].map((c) => (
               <option key={c}>{c}</option>
             ))}
           </select>
-          <input placeholder="Not (ör. FedEx paneli Kasım toplamı)" aria-label="Not" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
-          <button className="btn primary" disabled={!form.amount || !form.day} onClick={save}>
+          <input
+            placeholder="Not (ör. FedEx paneli Kasım toplamı)"
+            aria-label="Not"
+            value={form.note}
+            onChange={(e) => setForm({ ...form, note: e.target.value })}
+          />
+          <button
+            className="btn primary"
+            disabled={!form.amount || !form.day}
+            onClick={save}
+          >
             Ekle
           </button>
         </div>
         {err ? <div className="banner error">{err}</div> : null}
-        {mt.manual.length ? (
+        {lexware.length ? (
+          <p className="muted fin-note">
+            Lexware'den otomatik: {lexware.length} ödenmiş fatura (
+            {Array.from(new Set(lexware.map((m) => m.carrier))).join(", ")}),
+            son {day(lexware[0].day)}. Her senkronda yenilenir; elle girmeye
+            gerek yok.
+          </p>
+        ) : null}
+        {own.length ? (
           <div className="table-wrap">
             <table className="board fin-table">
               <thead>
@@ -801,7 +1155,7 @@ function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void 
                 </tr>
               </thead>
               <tbody>
-                {mt.manual.map((m) => (
+                {own.map((m) => (
                   <tr key={m.id}>
                     <td>{day(m.day)}</td>
                     <td>{m.carrier}</td>
@@ -825,39 +1179,96 @@ function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void 
 }
 
 interface KargoChecksData {
-  samples: { carrier: string; day: string; order_id: string; platform: PlatformId; kesilen: number; etiket: number; fark: number; durum: "ok" | "dusuk" | "zarar" }[];
+  samples: {
+    carrier: string;
+    day: string;
+    order_id: string;
+    platform: PlatformId;
+    kesilen: number;
+    etiket: number;
+    fark: number;
+    durum: "ok" | "dusuk" | "zarar";
+  }[];
   from: string | null;
   until: string | null;
-  alerts: { carrier: string; kind: "zarar" | "fiyat" | "marj" | "fatura"; text: string; orders: { day: string; order_id: string; kesilen: number; etiket: number }[] }[];
+  alerts: {
+    carrier: string;
+    kind: "zarar" | "fiyat" | "marj" | "fatura";
+    text: string;
+    orders: {
+      day: string;
+      order_id: string;
+      kesilen: number;
+      etiket: number;
+    }[];
+  }[];
 }
 
-const CHECK_LABEL = { ok: "doğru", dusuk: "marj düşük", zarar: "zararına" } as const;
+const CHECK_LABEL = {
+  ok: "doğru",
+  dusuk: "marj düşük",
+  zarar: "zararına",
+} as const;
 const CHECK_TONE = { ok: "good", dusuk: "warning", zarar: "critical" } as const;
-const ALERT_LABEL = { zarar: "Zararına etiket", fiyat: "Fiyat artışı", marj: "Marj düşüşü", fatura: "Firma faturası fazla" } as const;
+const ALERT_LABEL = {
+  zarar: "Zararına etiket",
+  fiyat: "Fiyat artışı",
+  marj: "Marj düşüşü",
+  fatura: "Firma faturası fazla",
+} as const;
 
 /** Firma başına dönemin beş diliminden rastgele birer sipariş ve son haftanın kargo uyarıları. */
-function KargoChecks({ start, end, tick }: { start: string; end: string; tick: number }) {
+function KargoChecks({
+  start,
+  end,
+  tick,
+}: {
+  start: string;
+  end: string;
+  tick: number;
+}) {
   const [seed, setSeed] = useState(() => new Date().toISOString().slice(0, 10));
-  const { data, error } = useFin<KargoChecksData>(`/api/finance/platforms/kargo-checks?start=${start}&end=${end}&seed=${seed}`, tick);
-  if (!data) return error ? <div className="banner error">Kargo kontrolleri alınamadı: {error.message}</div> : null;
+  const { data, error } = useFin<KargoChecksData>(
+    `/api/finance/platforms/kargo-checks?start=${start}&end=${end}&seed=${seed}`,
+    tick,
+  );
+  if (!data)
+    return error ? (
+      <div className="banner error">
+        Kargo kontrolleri alınamadı: {error.message}
+      </div>
+    ) : null;
   const carriers = Array.from(new Set(data.samples.map((s) => s.carrier)));
 
   return (
     <>
       <section className="card">
         <div className="card-head">
-          <h2>Kargo uyarıları · {data.until ? `${day(data.from)} – ${day(data.until)}` : "döküm yok"}</h2>
+          <h2>
+            Kargo uyarıları ·{" "}
+            {data.until
+              ? `${day(data.from)} – ${day(data.until)}`
+              : "döküm yok"}
+          </h2>
         </div>
         <div className="card-body">
           <p className="muted fin-note">
-            Etiket dökümünün son haftası, önceki dört haftayla karşılaştırılır: zararına etiket (etiket, satıcıdan kesilen kargodan pahalı), etiket başı
-            maliyette %15 üstü artış, marjda 5 puandan fazla düşüş. Satıcıdan kesilen de aynı oranda arttıysa büyük ihtimalle gönderi karışımı değişmiştir
-            (ağır ürün, uzak ülke). Firmanın kendi gönderi dökümü yüklüyse (Parknes) firmanın kestiği Rexven kaydıyla da karşılaştırılır. Uyarılar yeni
-            döküm yüklendikçe güncellenir ve yeni olanlar Cliq'ten kişisel mesajla gelir.
+            Etiket dökümünün son haftası, önceki dört haftayla karşılaştırılır:
+            zararına etiket (etiket, satıcıdan kesilen kargodan pahalı), etiket
+            başı maliyette %15 üstü artış, marjda 5 puandan fazla düşüş.
+            Satıcıdan kesilen de aynı oranda arttıysa büyük ihtimalle gönderi
+            karışımı değişmiştir (ağır ürün, uzak ülke). Firmanın kendi gönderi
+            dökümü yüklüyse (Parknes) firmanın kestiği Rexven kaydıyla da
+            karşılaştırılır. Uyarılar yeni döküm yüklendikçe güncellenir ve yeni
+            olanlar Cliq'ten kişisel mesajla gelir.
           </p>
           {data.alerts.length ? (
             data.alerts.map((a) => (
-              <div key={`${a.carrier}-${a.kind}`} className="banner" style={{ marginBottom: 8 }}>
+              <div
+                key={`${a.carrier}-${a.kind}`}
+                className="banner"
+                style={{ marginBottom: 8 }}
+              >
                 <strong>
                   {a.carrier} · {ALERT_LABEL[a.kind]}
                 </strong>
@@ -865,7 +1276,12 @@ function KargoChecks({ start, end, tick }: { start: string; end: string; tick: n
                 {a.orders.length ? (
                   <div className="muted" style={{ marginTop: 4 }}>
                     En kötü siparişler:{" "}
-                    {a.orders.map((o) => `${o.order_id} (${dayS(o.day)}: kesilen ${money(o.kesilen, "USD", 2)}, etiket ${money(o.etiket, "USD", 2)})`).join(" · ")}
+                    {a.orders
+                      .map(
+                        (o) =>
+                          `${o.order_id} (${dayS(o.day)}: kesilen ${money(o.kesilen, "USD", 2)}, etiket ${money(o.etiket, "USD", 2)})`,
+                      )
+                      .join(" · ")}
                   </div>
                 ) : null}
               </div>
@@ -879,14 +1295,19 @@ function KargoChecks({ start, end, tick }: { start: string; end: string; tick: n
       <section className="card">
         <div className="card-head">
           <h2>Rastgele sipariş kontrolü · firma başına 5</h2>
-          <button className="btn" onClick={() => setSeed(Math.random().toString(36).slice(2, 8))}>
+          <button
+            className="btn"
+            onClick={() => setSeed(Math.random().toString(36).slice(2, 8))}
+          >
             Yeni örnek
           </button>
         </div>
         <div className="card-body">
           <p className="muted fin-note">
-            Dönem beş dilime bölünür, her dilimden rastgele bir sipariş seçilir: panelde satıcıdan kesilen kargo ücreti ile kargo firmasından alınan etiketin
-            maliyeti. Sipariş numarasıyla Rexven panelinde ve kargo firmasının panelinde aynı sipariş açılıp elle doğrulanabilir.
+            Dönem beş dilime bölünür, her dilimden rastgele bir sipariş seçilir:
+            panelde satıcıdan kesilen kargo ücreti ile kargo firmasından alınan
+            etiketin maliyeti. Sipariş numarasıyla Rexven panelinde ve kargo
+            firmasının panelinde aynı sipariş açılıp elle doğrulanabilir.
           </p>
           {carriers.length ? (
             <div className="table-wrap">
@@ -905,16 +1326,34 @@ function KargoChecks({ start, end, tick }: { start: string; end: string; tick: n
                 </thead>
                 <tbody>
                   {data.samples.map((s, i) => (
-                    <tr key={`${s.carrier}-${s.order_id}`} className={i > 0 && data.samples[i - 1].carrier !== s.carrier ? "fin-sub" : undefined}>
-                      <td>{i === 0 || data.samples[i - 1].carrier !== s.carrier ? <strong>{s.carrier}</strong> : ""}</td>
+                    <tr
+                      key={`${s.carrier}-${s.order_id}`}
+                      className={
+                        i > 0 && data.samples[i - 1].carrier !== s.carrier
+                          ? "fin-sub"
+                          : undefined
+                      }
+                    >
+                      <td>
+                        {i === 0 ||
+                        data.samples[i - 1].carrier !== s.carrier ? (
+                          <strong>{s.carrier}</strong>
+                        ) : (
+                          ""
+                        )}
+                      </td>
                       <td>{day(s.day)}</td>
                       <td className="tabular">{s.order_id}</td>
                       <td>{LABEL[s.platform] ?? s.platform}</td>
                       <td className="num">{money(s.kesilen, "USD", 2)}</td>
                       <td className="num">{money(s.etiket, "USD", 2)}</td>
-                      <td className={`num ${s.fark < 0 ? "neg" : ""}`}>{money(s.fark, "USD", 2)}</td>
+                      <td className={`num ${s.fark < 0 ? "neg" : ""}`}>
+                        {money(s.fark, "USD", 2)}
+                      </td>
                       <td>
-                        <span className={`badge ${CHECK_TONE[s.durum]}`}>{CHECK_LABEL[s.durum]}</span>
+                        <span className={`badge ${CHECK_TONE[s.durum]}`}>
+                          {CHECK_LABEL[s.durum]}
+                        </span>
                       </td>
                     </tr>
                   ))}
