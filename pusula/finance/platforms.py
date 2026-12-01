@@ -1195,3 +1195,43 @@ def kargo_notify(conn: psycopg.Connection, now: datetime, send: Any) -> int:
     with conn.cursor() as cur:
         cur.executemany("INSERT INTO fin_kargo_alert_log (key) VALUES (%s) ON CONFLICT DO NOTHING", [(alert_key(a, data["until"]),) for a in fresh])
     return len(fresh)
+
+
+# --- günlük yönetici kartı: kargo durumu tek bakışta ---------------------------------------------
+
+STALE_DUMP_DAYS = 7
+
+
+def kargo_status(conn: psycopg.Connection, fx: FxTable, today: date) -> dict[str, Any]:
+    """Uyarılar, eksi bakiyeli firmalar (Parknes'e borç gibi), fatura karşılaştırması ve etiket
+    dökümünün tarihi. Hiçbiri yoksa kart "her şey normal" der."""
+    data = kargo_alerts(conn)
+    until = data["until"]
+    alerts = [{"firma": a["carrier"], "tur": ALERT_KIND_LABEL.get(a["kind"], a["kind"]), "metin": a["text"]} for a in data["alerts"]]
+    manual = manual_entries(conn)
+    last_day: dict[str, date] = {}
+    for m in manual:
+        if m["kind"] == "bakiye":
+            last_day[m["carrier"]] = max(last_day.get(m["carrier"], m["day"]), m["day"])
+    borc = []
+    for name, d in sorted(last_day.items()):
+        total = sum(
+            (fx.to_usd(Decimal(m["amount"]), m["currency"], d) if m["currency"] != "USD" else Decimal(m["amount"])
+             for m in manual if m["kind"] == "bakiye" and m["carrier"] == name and m["day"] == d),
+            Decimal("0"),
+        )
+        if total < 0:
+            borc.append({"firma": name, "usd": float(round(total, 2)), "tarih": d.isoformat()})
+    bills = [
+        {"firma": b["carrier"], "fark": float(b["fark"]), "uyari": bool(b["uyari"]), "until": b["until"].isoformat()}
+        for b in bill_check(conn, date(2000, 1, 1), until or today)
+    ]
+    stale = until is None or (today - until).days > STALE_DUMP_DAYS
+    return {
+        "dokum": until.isoformat() if until else None,
+        "dokum_eski": stale,
+        "uyarilar": alerts,
+        "borc": borc,
+        "fatura": bills,
+        "normal": not alerts and not borc and not stale,
+    }
