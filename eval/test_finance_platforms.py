@@ -208,6 +208,7 @@ def test_kargo_notify_sends_each_alert_once(monkeypatch) -> None:
 
     alert = {"carrier": "Nestshipper", "kind": "fiyat", "text": "Etiket başı maliyet arttı", "orders": []}
     monkeypatch.setattr(platforms, "kargo_alerts", lambda conn: {"from": date(2026, 11, 24), "until": date(2026, 11, 30), "alerts": [alert]})
+    monkeypatch.setattr(platforms, "real_alerts", lambda conn: [])
     monkeypatch.setenv("FIN_ALERT_CLIQ_USERS", "u1")
     log: set[str] = set()
 

@@ -713,6 +713,23 @@ export interface PlatformScreen {
   }[];
   balances: { label: string; kind: "avans" | "borc"; currency: string; amount: number; usd: number }[];
   sheet_error: string | null;
+  gercek?: {
+    rows: {
+      carrier: string;
+      kaynak: string;
+      from: string;
+      until: string;
+      etiket: number;
+      firma: number;
+      rexven: number;
+      satici: number;
+      fark: number;
+      kayit_marj: number | null;
+      gercek_marj: number | null;
+      uyari: boolean;
+    }[];
+    bekleyen: { carrier: string; day: string }[];
+  };
   mutabakat: {
     from: string | null;
     until: string | null;
