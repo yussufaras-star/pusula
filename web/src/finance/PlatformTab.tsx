@@ -1159,7 +1159,9 @@ function RealMarginCard({ data }: { data: PlatformScreen }) {
         <p className="muted fin-note">
           Rexven'in etiket kaydı da satıcıdan kesilen de Rexven'in kaydıdır; asıl soru kargo firmasının gerçekte ne kestiği. Firmanın kendi kaydı üç yoldan
           gelir: gönderi dökümü (Parknes defteri), faturası (DHL Almanya, Lexware) ya da firma panelinden girilen iki tarihli avans bakiyesi ve bankadan
-          giden yüklemeler (kullanım = açılış + yükleme − kapanış). Gerçek marj kayıttakinden 2 puan düşükse uyarı çıkar ve Cliq'e gelir.
+          giden yüklemeler (kullanım = açılış + yükleme − kapanış). Firmanın birden çok hesabı varsa (Nestshipper: Aspol, Atölye) Rexven'deki etiketler
+          siparişin üreticisine göre hesaplara ayrılır; ayrım sipariş bazlı cüzdan taramasının geldiği güne kadardır. Gerçek marj kayıttakinden 2 puan
+          düşükse uyarı çıkar ve Cliq'e gelir.
         </p>
         {g.rows.length ? (
           <div className="table-wrap">
