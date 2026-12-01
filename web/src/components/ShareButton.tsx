@@ -7,8 +7,9 @@ import { api } from "../api";
 const SKIP = "[data-share-skip], .link-btn, .cm-orphans";
 
 /** Kartın görselini ekip Cliq kanalına gönderir. Butonun içinde bulunduğu
- * [data-share] kartını çeker; panel eylemleri (bağlantı butonları vb.) görselde yer almaz. */
-export function ShareButton({ kart, baslik }: { kart: string; baslik: string }) {
+ * [data-share] kartını çeker; panel eylemleri (bağlantı butonları vb.) görselde yer almaz.
+ * donem: haftalık kartın haftası; sunucu gönderimi kaydeder (otomatik iş tekrar göndermez). */
+export function ShareButton({ kart, baslik, donem }: { kart: string; baslik: string; donem?: string }) {
   const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
   const [error, setError] = useState("");
 
@@ -27,7 +28,7 @@ export function ShareButton({ kart, baslik }: { kart: string; baslik: string }) 
       let png = await toPng(card, { ...options, pixelRatio: 2 });
       // Base64 ~4/3 büyür; sunucu sınırı 3 MB.
       if (png.length > 3.9e6) png = await toPng(card, { ...options, pixelRatio: 1 });
-      await api("/api/share-card", { method: "POST", body: JSON.stringify({ kart, baslik, png }) });
+      await api("/api/share-card", { method: "POST", body: JSON.stringify({ kart, baslik, png, donem }) });
       setState("done");
       window.setTimeout(() => setState("idle"), 4000);
     } catch (err) {

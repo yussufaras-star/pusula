@@ -1,5 +1,6 @@
 # Ekip Cliq kanalına kart görselleri, önce veri güncellenir (İstanbul, Pzt–Cmt):
 # 12:30 ve 15:30 Temsilciler (kayıp zaman şeridi içinde) · 18:30 (gün sonu) prim + Temsilciler.
+# Haftanın tebrikleri: her çalışmada denenir, biten hafta analiz edilince bir kez gider.
 name: card-snapshots
 
 on:
@@ -55,8 +56,8 @@ jobs:
           SCHEDULE: ${{ github.event.schedule }}
         run: |
           case "$SCHEDULE" in
-            "30 9 * * 1-6") cards=temsilciler ;;
-            "30 12 * * 1-6") cards=temsilciler ;;
-            *) cards=prim,temsilciler ;;  # akşam ve elle çalıştırma (kayıp zaman Temsilciler'de)
+            "30 9 * * 1-6") cards=temsilciler,tebrik ;;
+            "30 12 * * 1-6") cards=temsilciler,tebrik ;;
+            *) cards=prim,temsilciler,tebrik ;;  # akşam ve elle çalıştırma (kayıp zaman Temsilciler'de)
           esac
           python scripts/card_snapshots.py --sync --cards "$cards"

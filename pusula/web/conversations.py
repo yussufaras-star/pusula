@@ -14,6 +14,7 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel
 
 from pusula import conversations
+from pusula.praise import load_praise
 from pusula.scoreboard import PERIODS, load_scoreboard
 from pusula.sonar_validity import load_validity
 from pusula.block_share import post_cliq
@@ -113,6 +114,13 @@ def scoreboard(week: str | None = None, donem: str = "hafta", user: AuthUser = D
     return cache.cached(
         ("conv-scoreboard", start.isoformat(), donem), TTL, lambda: jsonable_encoder(load_scoreboard(start, donem))
     )
+
+
+@router.get("/praise")
+def praise(week: str | None = None, user: AuthUser = Depends(admin_user)) -> Any:
+    """Haftanın tebrikleri: haftanın her iş günü panele giren temsilciler ve somut gelişimleri."""
+    start = _week(week)
+    return cache.cached(("conv-praise", start.isoformat()), TTL, lambda: jsonable_encoder(load_praise(start)))
 
 
 @router.get("/validity")
