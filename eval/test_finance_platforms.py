@@ -238,3 +238,8 @@ def test_kargo_notify_sends_each_alert_once(monkeypatch) -> None:
     assert platforms.kargo_notify(Conn(), now, send) == 1
     assert platforms.kargo_notify(Conn(), now, send) == 0  # aynı uyarı ikinci kez gitmez
     assert sent[0][1] == "u1" and sent[0][2]["slides"][0]["data"]["rows"][0]["Firma"] == "Nestshipper"
+
+
+def test_dhl_label_is_gmbh_account_not_parknes() -> None:
+    assert platforms.LABEL_CARRIER["dhl"] == platforms.carrier_of("DHL Express Germany") == "DHL Almanya (GmbH)"
+    assert platforms.LABEL_CARRIER["parkbey"] == "Parknes (DHL)"
