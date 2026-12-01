@@ -924,6 +924,9 @@ LOW_MARGIN = Decimal("0.10")
 ALERT_RECENT_DAYS = 7
 ALERT_BASE_DAYS = 28
 PRICE_JUMP = Decimal("0.15")
+# Satıcıdan kesilen de neredeyse aynı oranda arttıysa ürün/ülke karışımı değişmiştir (ör. küçükler
+# InkTeo'ya, büyükler Nestshipper'a geçti): maliyet artışı kesilenden bu kadar fazla değilse uyarı yok
+PRICE_GAP = Decimal("0.05")
 MARGIN_DROP = Decimal("5")  # puan
 LOSS_MIN_USD = Decimal("100")
 LOSS_MIN_SHARE = Decimal("0.02")
@@ -1012,9 +1015,8 @@ def kargo_alerts(conn: psycopg.Connection) -> dict[str, Any]:
                            "text": f"{loss_n} siparişte etiket, satıcıdan kesilen kargodan pahalı (toplam {loss:.0f} $ zarar)"})
         if old and n >= MIN_ORDERS and old[0] >= MIN_ORDERS:
             per_new, per_old = cost / n, old[2] / old[0]
-            if per_old and per_new / per_old - 1 >= PRICE_JUMP:
-                # Satıcıdan kesilen de aynı oranda arttıysa ürün/ülke karışımı değişmiştir; artmadıysa fiyat sorunu
-                ch_new, ch_old = gelir / n, old[1] / old[0]
+            ch_new, ch_old = gelir / n, old[1] / old[0]
+            if per_old and ch_old and per_new / per_old - 1 >= PRICE_JUMP and (per_new / per_old) - (ch_new / ch_old) >= PRICE_GAP:
                 alerts.append({"carrier": name, "kind": "fiyat", "carrier_key": carrier,
                                "text": f"Etiket başı maliyet {per_old:.2f} $ → {per_new:.2f} $ (%{(per_new / per_old - 1) * 100:.0f} artış); "
                                        f"satıcıdan kesilen {ch_old:.2f} $ → {ch_new:.2f} $ (%{(ch_new / ch_old - 1) * 100:.0f})"})
