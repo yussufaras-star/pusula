@@ -179,3 +179,62 @@ def test_reconcile_opening_balance_flags_missing_payment() -> None:
     assert "17track" not in by  # takip servisi, kargo değil
     assert by["Nestshipper"]["acilis"] == D("40")  # 20 − 980 + 1000: tutarlı
     assert by["InkTeo"]["acilis"] == D("700")  # ödeme bulunamadı
+
+
+def test_parse_parknes_daily_totals_and_last_balance() -> None:
+    from datetime import datetime
+
+    ledger = [
+        ("SHIPPING CREDIT LEDGER", None, None, None, None, None, None),
+        ("#", "Date", "Type", "Description", "Amount (USD)", "Balance (USD)", "Shipped Qty (Pcs)"),
+        (1, datetime(2026, 9, 9), "CREDIT IN", "Credit Top-Up", 100, 100.0, None),
+        (2, "21/08/2026 - 04/09/2026", "SHIPMENT", "Toplu", 30, 70.0, 5),
+        (3, datetime(2026, 11, 30), "SHIPMENT", "Daily Shipment", 90, -20.004, 9),
+    ]
+    sheet = [
+        ("Date", "Client", "Carrier", "Service", "Tracking Number", "From ZIP", "To ZIP", "Cost"),
+        ("2026-11-29 08:00:00", "RV", "DHL", "EXP", "1", "x", "y", 5.25),
+        ("2026-11-29 09:00:00", "RV", "DHL", "EXP", "2", "x", "y", 4.75),
+        ("2026-11-30 09:00:00", "RV", "DHL", "GND", "3", "x", "y", 6),
+        ("TOPLAM", None, None, None, None, None, None, 16),
+    ]
+    days, balance = platforms.parse_parknes([("Credit_Ledger", ledger), ("29-30 Kasım", sheet)])
+    assert days == {date(2026, 11, 29): (2, D("10.00")), date(2026, 11, 30): (1, D("6"))}
+    assert balance == (date(2026, 11, 30), D("-20.00"))
+
+
+def test_kargo_notify_sends_each_alert_once(monkeypatch) -> None:
+    from datetime import datetime
+
+    alert = {"carrier": "Nestshipper", "kind": "fiyat", "text": "Etiket başı maliyet arttı", "orders": []}
+    monkeypatch.setattr(platforms, "kargo_alerts", lambda conn: {"from": date(2026, 11, 24), "until": date(2026, 11, 30), "alerts": [alert]})
+    monkeypatch.setenv("FIN_ALERT_CLIQ_USERS", "u1")
+    log: set[str] = set()
+
+    class Conn:
+        def execute(self, sql, args=None):
+            class R:
+                def fetchall(self_inner):
+                    return [(k,) for k in log]
+
+            return R()
+
+        def cursor(self):
+            class C:
+                def __enter__(self_inner):
+                    return self_inner
+
+                def __exit__(self_inner, *a):
+                    return False
+
+                def executemany(self_inner, sql, rows):
+                    log.update(r[0] for r in rows)
+
+            return C()
+
+    sent = []
+    send = lambda text, users, **kw: sent.append((text, users, kw))  # noqa: E731
+    now = datetime(2026, 12, 1, 9)
+    assert platforms.kargo_notify(Conn(), now, send) == 1
+    assert platforms.kargo_notify(Conn(), now, send) == 0  # aynı uyarı ikinci kez gitmez
+    assert sent[0][1] == "u1" and sent[0][2]["slides"][0]["data"]["rows"][0]["Firma"] == "Nestshipper"
