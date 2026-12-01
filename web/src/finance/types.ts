@@ -729,6 +729,7 @@ export interface PlatformScreen {
       uyari: boolean;
     }[];
     bekleyen: { carrier: string; day: string }[];
+    eksik?: { carrier: string; hesap: string[] }[];
   };
   mutabakat: {
     from: string | null;
@@ -752,6 +753,7 @@ export interface PlatformScreen {
       rexven_adet: number;
       rexven: number;
       fark: number;
+      eksik?: string[];
       uyari: boolean;
     }[];
   };

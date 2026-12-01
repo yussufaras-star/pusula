@@ -164,7 +164,7 @@ def test_parse_labels_reads_offset_and_skips_empty() -> None:
     ]
     got = platforms.parse_labels(rows)
     assert len(got) == 1
-    order_id, carrier, cost, at = got[0]
+    order_id, carrier, cost, at, _label = got[0]
     assert (order_id, carrier, cost) == ("4239280001", "mysys", D("5.39"))
     assert at.utcoffset().total_seconds() == 3600
 
@@ -309,3 +309,30 @@ def test_order_products_kept_for_spot_checks() -> None:
     assert key[1:] == ("4239280002", "etsy", "USD") and sale == D("10.00") and cost == D("9.00")
     agg = platforms.aggregate(order("4239280003", "10.00", "9.00"), own=frozenset({1}))
     assert not agg.products  # kendi mağaza siparişi iç transfer: ürün kontrolüne girmez
+
+
+def test_parse_nestshipper_net_cost_and_balance() -> None:
+    rows = [
+        ("Date", "Type", "Description", "Order", "Tracking", "Amount", "Balance after", "Status"),
+        ("2026-11-16 02:52", "Label purchase", "Label purchase", "", "", -4.33, 100.0, ""),
+        ("2026-11-16 03:10", "Label refund", "Label refund (voided label)", "", "", 4.33, 104.33, ""),
+        ("2026-11-16 04:00", "Carrier adjustment", "Carrier adjustment charge", "", "", -1.5, 102.83, ""),
+        ("2026-11-17 09:00", "Transfer request", "Transfer request (Payoneer / Wise / Zelle / wire)", "", "", 500.0, 602.83, ""),
+        ("2026-11-17 10:00", "Label purchase", "Label purchase", "", "", -5.0, 597.83, ""),
+    ]
+    led = platforms.parse_nestshipper(rows)
+    assert led.days[date(2026, 11, 16)] == [1, D("1.50")]  # iade düşülür, ek ücret eklenir
+    assert led.days[date(2026, 11, 17)] == [1, D("5.0")]  # yükleme maliyet değil
+    assert led.balance[1] == D("597.83")
+
+
+def test_parse_shiphunt_keys_by_rexven_label_and_chicago_day() -> None:
+    rows = [
+        {"Date": "2026-11-30T03:00:00.000Z", "Type": "charge", "Order Ref": "1143464", "Signed Amount (USD)": "-4.92", "Balance After (USD)": "100"},
+        {"Date": "2026-11-30T10:00:00.000Z", "Type": "refund", "Order Ref": "1143464", "Signed Amount (USD)": "4.92", "Balance After (USD)": "104.92"},
+        {"Date": "2026-11-30T11:00:00.000Z", "Type": "credit", "Order Ref": "", "Signed Amount (USD)": "1000", "Balance After (USD)": "1104.92"},
+    ]
+    led = platforms.parse_shiphunt(rows)
+    assert led.days[date(2026, 11, 29)] == [1, D("4.92")]  # 03:00 UTC = Chicago'da önceki gün
+    assert led.labels["1143464"] == [date(2026, 11, 29), D("0.00")]  # iptal: net sıfır
+    assert led.balance[1] == D("1104.92")

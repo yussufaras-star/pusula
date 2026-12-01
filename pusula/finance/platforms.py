@@ -104,6 +104,9 @@ CREATE TABLE IF NOT EXISTS fin_shipping_labels (
     ordered_at timestamptz NOT NULL
 );
 CREATE INDEX IF NOT EXISTS fin_shipping_labels_at ON fin_shipping_labels (ordered_at);
+-- Rexven'in etiket numarası (dökümdeki id): ShipHunt "Order Ref" bununla aynı
+ALTER TABLE fin_shipping_labels ADD COLUMN IF NOT EXISTS label_id text;
+CREATE INDEX IF NOT EXISTS fin_shipping_labels_label ON fin_shipping_labels (label_id);
 ALTER TABLE fin_platform_orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE fin_shipping_labels ENABLE ROW LEVEL SECURITY;
 """
@@ -745,7 +748,7 @@ def carrier_rows(
 # --- etiket dökümü (sipariş başı kargo maliyeti) ---------------------------------------------
 
 
-def parse_labels(rows: Iterable[Mapping[str, str]]) -> list[tuple[str, str, Decimal, datetime]]:
+def parse_labels(rows: Iterable[Mapping[str, str]]) -> list[tuple[str, str, Decimal, datetime, str]]:
     """Rexven etiket dökümü (CSV): id, platform_order_id, sold_platform, purchased_shipping_cost, order_date."""
     out = []
     for r in rows:
@@ -754,22 +757,24 @@ def parse_labels(rows: Iterable[Mapping[str, str]]) -> list[tuple[str, str, Deci
         if not order or not raw:
             continue
         at = datetime.fromisoformat(r["order_date"].strip())  # "2026-11-30 12:13:16.041+01"
-        out.append((order, (r.get("sold_platform") or "").strip().lower(), Decimal(raw), at))
+        out.append((order, (r.get("sold_platform") or "").strip().lower(), Decimal(raw), at, (r.get("id") or "").strip()))
     return out
 
 
-def save_labels(conn: psycopg.Connection, labels: Sequence[tuple[str, str, Decimal, datetime]]) -> int:
+def save_labels(conn: psycopg.Connection, labels: Sequence[tuple[str, str, Decimal, datetime, str]]) -> int:
     """Upsert (aynı dökümü yeniden yüklemek güvenli)."""
     conn.execute(ORDER_SQL)
     conn.execute("CREATE TEMP TABLE _labels (LIKE fin_shipping_labels) ON COMMIT DROP")
     with conn.cursor() as cur:
-        with cur.copy("COPY _labels (order_id, carrier, cost, ordered_at) FROM STDIN") as copy:
+        with cur.copy("COPY _labels (order_id, carrier, cost, ordered_at, label_id) FROM STDIN") as copy:
             for row in {r[0]: r for r in labels}.values():
                 copy.write_row(row)
         cur.execute(
             """
-            INSERT INTO fin_shipping_labels SELECT * FROM _labels
-            ON CONFLICT (order_id) DO UPDATE SET carrier = EXCLUDED.carrier, cost = EXCLUDED.cost, ordered_at = EXCLUDED.ordered_at
+            INSERT INTO fin_shipping_labels (order_id, carrier, cost, ordered_at, label_id)
+            SELECT order_id, carrier, cost, ordered_at, label_id FROM _labels
+            ON CONFLICT (order_id) DO UPDATE SET carrier = EXCLUDED.carrier, cost = EXCLUDED.cost, ordered_at = EXCLUDED.ordered_at,
+                label_id = EXCLUDED.label_id
             """
         )
         return cur.rowcount
@@ -967,34 +972,42 @@ _MATCHED = """
 
 
 def spot_checks(conn: psycopg.Connection, start: date, end: date, seed: str) -> list[dict[str, Any]]:
-    """Firma başına dönemi SPOT_BUCKETS dilime böler, her dilimden rastgele bir sipariş seçer:
+    """Firmanın kendi dökümünde aynı etiket varsa (ShipHunt) marj firmanın kestiğine göredir.
+    Firma başına dönemi SPOT_BUCKETS dilime böler, her dilimden rastgele bir sipariş seçer:
     satıcıdan kesilen kargo ücreti ↔ etiketin gerçek maliyeti. Aynı tohum aynı örnekleri verir."""
     conn.execute(ORDER_SQL)
+    conn.execute(BILL_SQL)
     rows = conn.execute(
         _MATCHED
         + """
         , m AS (
             SELECT l.carrier, l.d, l.order_id, o.platform, o.gelir, l.cost,
+                   (SELECT fl.amount FROM fin_shipping_labels sl JOIN fin_carrier_labels fl ON fl.ref = sl.label_id
+                    WHERE sl.order_id = l.order_id LIMIT 1) AS firma,
                    floor((l.d - %(a)s::date) * %(n)s::numeric / (%(b)s::date - %(a)s::date + 1)) AS dilim
             FROM l JOIN o USING (order_id)
             WHERE o.gelir > 0 AND l.d BETWEEN %(a)s AND %(b)s
         ), r AS (
             SELECT *, row_number() OVER (PARTITION BY carrier, dilim ORDER BY md5(order_id || %(seed)s)) AS sira FROM m
         )
-        SELECT carrier, d, order_id, platform, gelir, cost FROM r WHERE sira = 1 ORDER BY carrier, d
+        SELECT carrier, d, order_id, platform, gelir, cost, firma FROM r WHERE sira = 1 ORDER BY carrier, d
         """,
         {"a": start, "b": end, "n": SPOT_BUCKETS, "seed": seed, "tl": list(LABEL_CURRENCY)},
     ).fetchall()
     out = []
-    for carrier, d, order_id, platform, gelir, cost in rows:
+    for carrier, d, order_id, platform, gelir, cost, firma in rows:
         gelir, cost = Decimal(gelir), Decimal(cost)
-        margin = (gelir - cost) / gelir if gelir else Decimal("0")
+        firma = Decimal(firma) if firma is not None else None
+        # Firmanın kendi kesintisi varsa marj ona göre (bağımsız); yoksa Rexven kaydına göre
+        real = firma if firma is not None else cost
+        margin = (gelir - real) / gelir if gelir else Decimal("0")
         out.append(
             {
                 "carrier": LABEL_CARRIER.get(carrier, carrier), "day": d, "order_id": order_id, "platform": platform,
-                "kesilen": round(gelir, 2), "etiket": round(cost, 2), "fark": round(gelir - cost, 2),
+                "kesilen": round(gelir, 2), "etiket": round(cost, 2), "fark": round(gelir - real, 2),
+                "firma": round(firma, 2) if firma is not None else None,
                 "marj": float(round(margin * 100, 1)),
-                "durum": "zarar" if cost > gelir else "dusuk" if margin < LOW_MARGIN else "ok",
+                "durum": "zarar" if real > gelir else "dusuk" if margin < LOW_MARGIN else "ok",
             }
         )
     return out
@@ -1089,25 +1102,45 @@ CREATE TABLE IF NOT EXISTS fin_carrier_bills (
     PRIMARY KEY (carrier, day)
 );
 ALTER TABLE fin_carrier_bills ENABLE ROW LEVEL SECURITY;
+ALTER TABLE fin_carrier_bills ADD COLUMN IF NOT EXISTS account text NOT NULL DEFAULT '';
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid
+                   WHERE c.relname = 'fin_carrier_bills' AND i.indisprimary AND array_length(i.indkey, 1) = 3) THEN
+        ALTER TABLE fin_carrier_bills DROP CONSTRAINT IF EXISTS fin_carrier_bills_pkey;
+        ALTER TABLE fin_carrier_bills ADD PRIMARY KEY (carrier, account, day);
+    END IF;
+END $$;
+
+-- Firma dökümünden etiket başı net kesinti (etiket − iade + ek ücret); ref = Rexven etiket numarası
+CREATE TABLE IF NOT EXISTS fin_carrier_labels (
+    carrier  text NOT NULL,
+    ref      text NOT NULL,
+    day      date NOT NULL,
+    amount   numeric(12, 2) NOT NULL,
+    PRIMARY KEY (carrier, ref)
+);
+ALTER TABLE fin_carrier_labels ENABLE ROW LEVEL SECURITY;
 """
 # Firma faturası hangi Rexven etiket satırıyla karşılaştırılır (etiket dökümündeki sold_platform)
-BILL_LABELS = {"Parknes (DHL)": ("parkbey",)}
+BILL_LABELS = {"Parknes (DHL)": ("parkbey",), "ShipHunt": ("shiphunt",), "Nestshipper": ("nestshipper",)}
+# Rexven'in tek etiket satırı firmada birden çok hesaba bölünür: hepsi yüklenmeden karşılaştırılmaz
+BILL_ACCOUNTS = {"Nestshipper": ("Aspol", "Atolye")}
 BILL_GAP_SHARE = Decimal("0.01")
 BILL_GAP_USD = Decimal("500")
 # Firma faturası ABD saatine göre (Parknes Teksas): gün sınırı kaymasın
 BILL_TZ = "America/Chicago"
 
 
-def save_bills(conn: psycopg.Connection, carrier: str, days: Mapping[date, tuple[int, Decimal]], source: str) -> int:
+def save_bills(conn: psycopg.Connection, carrier: str, days: Mapping[date, tuple[int, Decimal]], source: str, account: str = "") -> int:
     """Dosyanın kapsadığı günler silinip yeniden yazılır (aynı döküm tekrar yüklenebilir)."""
     conn.execute(BILL_SQL)
     if not days:
         return 0
-    conn.execute("DELETE FROM fin_carrier_bills WHERE carrier = %s AND day BETWEEN %s AND %s", (carrier, min(days), max(days)))
+    conn.execute("DELETE FROM fin_carrier_bills WHERE carrier = %s AND account = %s AND day BETWEEN %s AND %s", (carrier, account, min(days), max(days)))
     with conn.cursor() as cur:
         cur.executemany(
-            "INSERT INTO fin_carrier_bills (carrier, day, labels, amount, source) VALUES (%s, %s, %s, %s, %s)",
-            [(carrier, d, n, round(v, 2), source) for d, (n, v) in sorted(days.items())],
+            "INSERT INTO fin_carrier_bills (carrier, account, day, labels, amount, source) VALUES (%s, %s, %s, %s, %s, %s)",
+            [(carrier, account, d, n, round(v, 2), source) for d, (n, v) in sorted(days.items())],
         )
     return len(days)
 
@@ -1122,14 +1155,24 @@ def bill_check(conn: psycopg.Connection, start: date, end: date) -> list[dict[st
     end = min(end, last[0] - timedelta(days=1))
     out = []
     for carrier, keys in BILL_LABELS.items():
-        row = conn.execute(
-            "SELECT min(day), max(day), coalesce(sum(labels), 0), coalesce(sum(amount), 0) FROM fin_carrier_bills"
-            " WHERE carrier = %s AND day BETWEEN %s AND %s",
-            (carrier, start, end),
-        ).fetchone()
-        if not row or not row[0]:
+        spans = {
+            acc: (lo, hi)
+            for acc, lo, hi in conn.execute(
+                "SELECT account, min(day), max(day) FROM fin_carrier_bills WHERE carrier = %s AND day BETWEEN %s AND %s GROUP BY account",
+                (carrier, start, end),
+            ).fetchall()
+        }
+        if not spans:
             continue
-        a, b, n, billed = row
+        missing = [acc for acc in BILL_ACCOUNTS.get(carrier, ()) if acc not in spans]
+        # Birden çok hesap: yalnız hepsinin kapsadığı günler
+        a, b = max(v[0] for v in spans.values()), min(v[1] for v in spans.values())
+        if a > b:
+            continue
+        n, billed = conn.execute(
+            "SELECT coalesce(sum(labels), 0), coalesce(sum(amount), 0) FROM fin_carrier_bills WHERE carrier = %s AND day BETWEEN %s AND %s",
+            (carrier, a, b),
+        ).fetchone()
         used = conn.execute(
             f"""
             SELECT count(*), coalesce(sum(cost), 0) FROM fin_shipping_labels
@@ -1144,10 +1187,96 @@ def bill_check(conn: psycopg.Connection, start: date, end: date) -> list[dict[st
                 "fatura_adet": int(n), "fatura": round(billed, 2),
                 "rexven_adet": int(used[0]), "rexven": round(rex, 2),
                 "fark": round(billed - rex, 2),
-                "uyari": billed - rex >= BILL_GAP_USD and rex > 0 and (billed - rex) / rex >= BILL_GAP_SHARE,
+                "eksik": missing,
+                "uyari": not missing and billed - rex >= BILL_GAP_USD and rex > 0 and (billed - rex) / rex >= BILL_GAP_SHARE,
             }
         )
     return out
+
+
+# --- firma panel dökümleri: cüzdan hareketleri → gün başına net kesinti, etiket başı kesinti, bakiye ---
+
+# Kargo maliyeti sayılan hareketler (yükleme, transfer, tazminat sayılmaz)
+NEST_COST = frozenset({"Label purchase", "Label refund", "Carrier adjustment", "Carrier adjustment (manual)"})
+SHIPHUNT_COST = frozenset({"charge", "refund", "adjustment_charge", "adjustment_refund"})
+
+
+@dataclass
+class Ledger:
+    """Firma cüzdan dökümünün özeti: gün başına (etiket adedi, net kesinti), etiket başı net kesinti
+    (Rexven etiket numarasıyla; yalnız döküm veriyorsa) ve son bakiye."""
+
+    days: dict[date, list[Any]] = field(default_factory=lambda: defaultdict(lambda: [0, Decimal("0")]))
+    labels: dict[str, list[Any]] = field(default_factory=dict)
+    balance: tuple[datetime, Decimal] | None = None
+
+    def add(self, at: datetime, kind: str, amount: Decimal, ref: str = "") -> None:
+        d = self.days[at.date()]
+        d[1] -= amount  # dökümde kesinti eksi: maliyet artı yazılır
+        if kind in ("Label purchase", "charge"):
+            d[0] += 1
+        if ref:
+            lab = self.labels.setdefault(ref, [at.date(), Decimal("0")])
+            lab[1] -= amount
+
+    def seen(self, at: datetime, balance: Decimal) -> None:
+        if self.balance is None or at >= self.balance[0]:
+            self.balance = (at, balance)
+
+
+def parse_nestshipper(rows: Iterable[Sequence[Any]], ledger: Ledger | None = None) -> Ledger:
+    """Nestshipper wallet-transactions (Date, Type, Description, Order, Tracking, Amount, Balance after, Status).
+    Tarih ABD saatiyle yazılı (saat dilimi yok); dosyalar üst üste eklenebilir."""
+    led = ledger or Ledger()
+    for r in rows:
+        if len(r) < 7 or not r[0] or r[0] == "Date" or r[5] in (None, ""):
+            continue
+        at = r[0] if isinstance(r[0], datetime) else datetime.fromisoformat(str(r[0]).strip())
+        amount = Decimal(str(r[5]))
+        if str(r[1]) in NEST_COST:
+            led.add(at, str(r[1]), amount)
+        if r[6] not in (None, ""):
+            led.seen(at, Decimal(str(r[6])))
+    return led
+
+
+def parse_shiphunt(rows: Iterable[Mapping[str, str]]) -> Ledger:
+    """ShipHunt işlem dökümü (CSV): Date (UTC), Type, Order Ref (= Rexven etiket numarası),
+    Signed Amount (USD), Balance After (USD). Gün ABD (Chicago) saatine göre."""
+    from zoneinfo import ZoneInfo
+
+    chicago = ZoneInfo(BILL_TZ)
+    led = Ledger()
+    for r in rows:
+        raw = (r.get("Signed Amount (USD)") or "").strip()
+        if not raw or not r.get("Date"):
+            continue
+        at = datetime.fromisoformat(r["Date"].replace("Z", "+00:00")).astimezone(chicago).replace(tzinfo=None)
+        if r.get("Type") in SHIPHUNT_COST:
+            led.add(at, str(r["Type"]), Decimal(raw), (r.get("Order Ref") or "").strip())
+        if (r.get("Balance After (USD)") or "").strip():
+            led.seen(at, Decimal(r["Balance After (USD)"]))
+    return led
+
+
+def save_carrier_labels(conn: psycopg.Connection, carrier: str, labels: Mapping[str, Sequence[Any]]) -> int:
+    conn.execute(BILL_SQL)
+    if not labels:
+        return 0
+    with conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO fin_carrier_labels (carrier, ref, day, amount) VALUES (%s, %s, %s, %s)"
+            " ON CONFLICT (carrier, ref) DO UPDATE SET day = EXCLUDED.day, amount = EXCLUDED.amount",
+            [(carrier, ref, v[0], round(v[1], 2)) for ref, v in labels.items()],
+        )
+    return len(labels)
+
+
+def save_panel_balance(conn: psycopg.Connection, carrier: str, day: date, amount: Decimal, note: str) -> None:
+    """Firma panelinden gelen bakiye aynı günün başka kaynaklı (Rexven admin) bakiyesinin yerine geçer."""
+    conn.execute(MANUAL_SQL)
+    conn.execute("DELETE FROM fin_kargo_manual WHERE carrier = %s AND kind = 'bakiye' AND (day = %s OR note = %s)", (carrier, day, note))
+    add_manual(conn, carrier, "bakiye", day, amount, "USD", note)
 
 
 def parse_parknes(sheets: Iterable[tuple[str, Iterable[Sequence[Any]]]]) -> tuple[dict[date, tuple[int, Decimal]], tuple[date, Decimal] | None]:
@@ -1449,7 +1578,11 @@ def real_margin(conn: psycopg.Connection, fx: FxTable) -> dict[str, Any]:
         return fx.to_usd(amount, cur, d) if cur != "USD" else amount
 
     # (1) Firmanın gönderi dökümü: bill_check ile aynı kapsam (Rexven'in yarım son günü hariç)
+    eksik = []
     for bc in bill_check(conn, date(2000, 1, 1), date(2100, 1, 1)):
+        if bc["eksik"]:  # firmanın bir hesabı yüklenmedi: kıyas yanıltır
+            eksik.append({"carrier": bc["carrier"], "hesap": bc["eksik"]})
+            continue
         n, rex, sat = _label_side(conn, BILL_LABELS[bc["carrier"]], bc["from"], bc["until"], BILL_TZ)
         rows.append(_real_row(bc["carrier"], "firma dökümü", bc["from"], bc["until"], Decimal(bc["fatura"]), n, rex, sat))
 
@@ -1499,7 +1632,7 @@ def real_margin(conn: psycopg.Connection, fx: FxTable) -> dict[str, Any]:
         firma = bal(d1) + paid - bal(d2)
         n, rex, sat = _label_side(conn, label_keys[carrier], d1 + timedelta(days=1), d2)
         rows.append(_real_row(carrier, "avans bakiyesi", d1 + timedelta(days=1), d2, firma, n, rex, sat))
-    return {"rows": rows, "bekleyen": waiting}
+    return {"rows": rows, "bekleyen": waiting, "eksik": eksik}
 
 
 def real_alerts(conn: psycopg.Connection) -> list[dict[str, Any]]:

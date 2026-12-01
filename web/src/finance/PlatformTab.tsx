@@ -758,7 +758,11 @@ function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void 
                         {money(b.fark)} <span className="muted">· {pct(b.fark, b.rexven)}</span>
                       </td>
                       <td>
-                        <span className={`badge ${b.uyari ? "warning" : "good"}`}>{b.uyari ? "fazla kesim" : "tutarlı"}</span>
+                        {b.eksik?.length ? (
+                          <span className="badge warning">eksik hesap: {b.eksik.join(", ")}</span>
+                        ) : (
+                          <span className={`badge ${b.uyari ? "warning" : "good"}`}>{b.uyari ? "fazla kesim" : "tutarlı"}</span>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -840,7 +844,7 @@ function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void 
 }
 
 interface KargoChecksData {
-  samples: { carrier: string; day: string; order_id: string; platform: PlatformId; kesilen: number; etiket: number; fark: number; marj: number; durum: "ok" | "dusuk" | "zarar" }[];
+  samples: { carrier: string; day: string; order_id: string; platform: PlatformId; kesilen: number; etiket: number; firma: number | null; fark: number; marj: number; durum: "ok" | "dusuk" | "zarar" }[];
   from: string | null;
   until: string | null;
   alerts: { carrier: string; kind: "zarar" | "fiyat" | "marj" | "fatura"; text: string; orders: { day: string; order_id: string; kesilen: number; etiket: number }[] }[];
@@ -901,8 +905,9 @@ function KargoChecks({ start, end, tick }: { start: string; end: string; tick: n
         </div>
         <div className="card-body">
           <p className="muted fin-note">
-            Dönem beş dilime bölünür, her dilimden rastgele bir sipariş seçilir: panelde satıcıdan kesilen kargo ücreti ile kargo firmasından alınan etiketin
-            maliyeti. Sipariş numarasıyla Rexven panelinde ve kargo firmasının panelinde aynı sipariş açılıp elle doğrulanabilir.
+            Dönem beş dilime bölünür, her dilimden rastgele bir sipariş seçilir: panelde satıcıdan kesilen kargo ücreti, Rexven'in kaydettiği etiket maliyeti
+            ve firmanın kendi panel dökümünde aynı etiket için kestiği (etiket − iade + ek ücret; şimdilik ShipHunt, etiket numarasıyla eşleşir). Firma
+            dökümü varsa fark ve marj ona göre hesaplanır; yoksa Rexven kaydına göre ve bu yalnız iç tutarlılıktır.
           </p>
           {carriers.length ? (
             <div className="table-wrap">
@@ -914,7 +919,8 @@ function KargoChecks({ start, end, tick }: { start: string; end: string; tick: n
                     <th>Sipariş</th>
                     <th>Platform</th>
                     <th className="num">Panelde kesilen</th>
-                    <th className="num">Etiket maliyeti</th>
+                    <th className="num">Rexven kaydı</th>
+                    <th className="num">Firmanın kestiği</th>
                     <th className="num">Fark</th>
                     <th className="num">Marj</th>
                     <th />
@@ -929,6 +935,7 @@ function KargoChecks({ start, end, tick }: { start: string; end: string; tick: n
                       <td>{LABEL[s.platform] ?? s.platform}</td>
                       <td className="num">{money(s.kesilen, "USD", 2)}</td>
                       <td className="num">{money(s.etiket, "USD", 2)}</td>
+                      <td className="num">{s.firma === null ? <span className="muted">döküm yok</span> : money(s.firma, "USD", 2)}</td>
                       <td className={`num ${s.fark < 0 ? "neg" : ""}`}>{money(s.fark, "USD", 2)}</td>
                       <td className={`num ${s.marj < 0 ? "neg" : ""}`}>%{s.marj.toLocaleString("tr-TR")}</td>
                       <td>
@@ -1033,7 +1040,7 @@ function ProductChecks({ scope, start, end, tick, active }: { scope: string; sta
 /** Kargo firmasının kendi kaydına göre gerçek marj: Rexven'in etiket kaydından bağımsız. */
 function RealMarginCard({ data }: { data: PlatformScreen }) {
   const g = data.gercek;
-  if (!g || (!g.rows.length && !g.bekleyen.length)) return null;
+  if (!g || (!g.rows.length && !g.bekleyen.length && !g.eksik?.length)) return null;
   const f1 = (v: number | null) => (v === null ? "—" : `%${v.toLocaleString("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`);
   return (
     <section className="card" data-share>
@@ -1090,6 +1097,12 @@ function RealMarginCard({ data }: { data: PlatformScreen }) {
               </tbody>
             </table>
           </div>
+        ) : null}
+        {g.eksik?.length ? (
+          <p className="muted fin-note">
+            Eksik hesap: {g.eksik.map((e) => `${e.carrier} (${e.hesap.join(", ")} dökümü yüklenmedi)`).join(", ")}. Rexven tek satırda tutuyor; tüm
+            hesaplar gelmeden karşılaştırılmaz, yoksa marj yanlış yüksek çıkar.
+          </p>
         ) : null}
         {g.bekleyen.length ? (
           <p className="muted fin-note">
