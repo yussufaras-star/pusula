@@ -1036,10 +1036,11 @@ def spot_weeks(conn: psycopg.Connection, start: date, end: date, seed: str) -> l
         for w in sorted(weeks[:SPOT_BUCKETS]):
             b = w + timedelta(days=6)
             n_f, firma = conn.execute(
-                "SELECT coalesce(sum(labels), 0), coalesce(sum(amount), 0) FROM fin_carrier_bills WHERE carrier = %s AND day BETWEEN %s AND %s",
-                (bc["carrier"], w, b),
+                "SELECT coalesce(sum(labels), 0), coalesce(sum(amount), 0) FROM fin_carrier_bills"
+                " WHERE carrier = %s AND (%s::text IS NULL OR account = %s) AND day BETWEEN %s AND %s",
+                (bc["_firma"], bc["_hesap"], bc["_hesap"], w, b),
             ).fetchone()
-            n_r, rex, sat = _label_side(conn, BILL_LABELS[bc["carrier"]], w - LABEL_LAG, b - LABEL_LAG, BILL_TZ)
+            n_r, rex, sat = _label_side(conn, bc["_keys"], w - LABEL_LAG, b - LABEL_LAG, BILL_TZ, bc["_sup"])
             if not n_f or not n_r or not sat:
                 continue
             # Hafta sınırında etiket adedi kayar: etiket başına karşılaştırılır
@@ -1170,6 +1171,16 @@ CREATE TABLE IF NOT EXISTS fin_carrier_labels (
     PRIMARY KEY (carrier, ref)
 );
 CREATE INDEX IF NOT EXISTS fin_carrier_labels_ref ON fin_carrier_labels (ref);
+
+-- Firmanın hangi hesabı hangi üreticinin gönderisini taşır (Nestshipper Atölye = Atölye'nin ürettikleri).
+-- Eşlemesi olmayan hesap kalan üreticilerin gönderilerini taşır.
+CREATE TABLE IF NOT EXISTS fin_carrier_account_suppliers (
+    carrier     text NOT NULL,
+    account     text NOT NULL,
+    supplier_id bigint NOT NULL,
+    PRIMARY KEY (carrier, account, supplier_id)
+);
+ALTER TABLE fin_carrier_account_suppliers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE fin_carrier_labels ENABLE ROW LEVEL SECURITY;
 """
 # Firma faturası hangi Rexven etiket satırıyla karşılaştırılır (etiket dökümündeki sold_platform)
@@ -1208,6 +1219,11 @@ def bill_check(conn: psycopg.Connection, start: date, end: date) -> list[dict[st
         return []
     end = min(end, last[0] - timedelta(days=1))
     out = []
+    mapping: dict[str, dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
+    for c, acc, sid in conn.execute("SELECT carrier, account, supplier_id FROM fin_carrier_account_suppliers").fetchall():
+        mapping[c][acc].append(int(sid))
+    detail = conn.execute("SELECT max(day) FROM fin_platform_order_products").fetchone()
+    detail_until = detail[0] if detail and detail[0] else None
     for carrier, keys in BILL_LABELS.items():
         spans = {
             acc: (lo, hi)
@@ -1219,6 +1235,31 @@ def bill_check(conn: psycopg.Connection, start: date, end: date) -> list[dict[st
         if not spans:
             continue
         missing = [acc for acc in BILL_ACCOUNTS.get(carrier, ()) if acc not in spans]
+        if missing and mapping.get(carrier) and detail_until:
+            # Hesabı eksik ama hangi hesabın hangi üreticiyi taşıdığı biliniyor: yüklenen hesap kendi
+            # payıyla karşılaştırılır (sipariş üreticisi cüzdan taramasından; ORDER_DETAIL_FROM sonrası)
+            mapped = mapping[carrier]
+            others = sorted({sid for ids in mapped.values() for sid in ids})
+            for acc, (lo, hi) in sorted(spans.items()):
+                a, b = max(lo, ORDER_DETAIL_FROM), min(hi, detail_until, end)
+                if a > b:
+                    continue
+                sup = (mapped[acc], True) if acc in mapped else (others, False)
+                n, billed = conn.execute(
+                    "SELECT coalesce(sum(labels), 0), coalesce(sum(amount), 0) FROM fin_carrier_bills"
+                    " WHERE carrier = %s AND account = %s AND day BETWEEN %s AND %s",
+                    (carrier, acc, a, b),
+                ).fetchone()
+                n_r, rex, _sat = _label_side(conn, keys, a, b, BILL_TZ, sup)
+                billed = Decimal(billed)
+                out.append({
+                    "carrier": f"{carrier} · {acc}", "from": a, "until": b,
+                    "fatura_adet": int(n), "fatura": round(billed, 2), "rexven_adet": n_r, "rexven": round(rex, 2),
+                    "fark": round(billed - rex, 2), "eksik": [],
+                    "uyari": billed - rex >= BILL_GAP_USD and rex > 0 and (billed - rex) / rex >= BILL_GAP_SHARE,
+                    "_firma": carrier, "_keys": list(keys), "_hesap": acc, "_sup": [sup[0], sup[1]],
+                })
+            continue
         # Birden çok hesap: yalnız hepsinin kapsadığı günler
         a, b = max(v[0] for v in spans.values()), min(v[1] for v in spans.values())
         if a > b:
@@ -1243,9 +1284,20 @@ def bill_check(conn: psycopg.Connection, start: date, end: date) -> list[dict[st
                 "fark": round(billed - rex, 2),
                 "eksik": missing,
                 "uyari": not missing and billed - rex >= BILL_GAP_USD and rex > 0 and (billed - rex) / rex >= BILL_GAP_SHARE,
+                "_firma": carrier, "_keys": list(keys), "_hesap": None, "_sup": None,
             }
         )
     return out
+
+
+def save_account_suppliers(conn: psycopg.Connection, carrier: str, account: str, supplier_ids: Sequence[int]) -> None:
+    conn.execute(BILL_SQL)
+    conn.execute("DELETE FROM fin_carrier_account_suppliers WHERE carrier = %s AND account = %s", (carrier, account))
+    with conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO fin_carrier_account_suppliers (carrier, account, supplier_id) VALUES (%s, %s, %s)",
+            [(carrier, account, sid) for sid in supplier_ids],
+        )
 
 
 # --- firma panel dökümleri: cüzdan hareketleri → gün başına net kesinti, etiket başı kesinti, bakiye ---
@@ -1269,6 +1321,8 @@ class Ledger:
         d[1] -= amount  # dökümde kesinti eksi: maliyet artı yazılır
         if kind in ("Label purchase", "charge"):
             d[0] += 1
+        elif kind in ("Label refund", "refund"):  # iptal edilen etiket sayılmaz
+            d[0] -= 1
         if ref:
             lab = self.labels.setdefault(ref, [at.date(), Decimal("0")])
             lab[1] -= amount
@@ -1545,16 +1599,25 @@ INVOICE_LAG = timedelta(days=5)
 REAL_GAP_POINTS = Decimal("2")  # gerçek marj kayıttakinden bu kadar puan düşükse uyarı
 
 
-def _label_side(conn: psycopg.Connection, keys: Sequence[str], a: date, b: date, tz: str = "Europe/Istanbul") -> tuple[int, Decimal, Decimal]:
-    """Etiket adedi, Rexven etiket maliyeti, bu etiketlerin siparişlerinde satıcıdan kesilen kargo."""
+def _label_side(
+    conn: psycopg.Connection, keys: Sequence[str], a: date, b: date, tz: str = "Europe/Istanbul", sup: Sequence[Any] | None = None
+) -> tuple[int, Decimal, Decimal]:
+    """Etiket adedi, Rexven etiket maliyeti, bu etiketlerin siparişlerinde satıcıdan kesilen kargo.
+    sup = (üretici numaraları, dahil mi): firmanın tek hesabına düşen siparişler (üreticisine göre)."""
+    supplier = ""
+    args: list[Any] = [list(keys), a, b]
+    if sup is not None:
+        supplier = "AND (coalesce(p.sid, 0) = ANY(%s)) = %s"
+        args += [list(sup[0]), bool(sup[1])]
     row = conn.execute(
         f"""
-        WITH o AS (SELECT order_id, sum(kargo_gelir) AS g FROM fin_platform_orders GROUP BY order_id)
+        WITH o AS (SELECT order_id, sum(kargo_gelir) AS g FROM fin_platform_orders GROUP BY order_id),
+        p AS (SELECT order_id, max(supplier_id) AS sid FROM fin_platform_order_products GROUP BY order_id)
         SELECT count(*), coalesce(sum(l.cost), 0), coalesce(sum(o.g), 0)
-        FROM fin_shipping_labels l LEFT JOIN o USING (order_id)
-        WHERE l.carrier = ANY(%s) AND (l.ordered_at AT TIME ZONE '{tz}')::date BETWEEN %s AND %s
+        FROM fin_shipping_labels l LEFT JOIN o USING (order_id) LEFT JOIN p USING (order_id)
+        WHERE l.carrier = ANY(%s) AND (l.ordered_at AT TIME ZONE '{tz}')::date BETWEEN %s AND %s {supplier}
         """,
-        (list(keys), a, b),
+        args,
     ).fetchone()
     return int(row[0]), Decimal(row[1]), Decimal(row[2])
 
@@ -1586,7 +1649,7 @@ def real_margin(conn: psycopg.Connection, fx: FxTable) -> dict[str, Any]:
         if bc["eksik"]:  # firmanın bir hesabı yüklenmedi: kıyas yanıltır
             eksik.append({"carrier": bc["carrier"], "hesap": bc["eksik"]})
             continue
-        n, rex, sat = _label_side(conn, BILL_LABELS[bc["carrier"]], bc["from"], bc["until"], BILL_TZ)
+        n, rex, sat = _label_side(conn, bc["_keys"], bc["from"], bc["until"], BILL_TZ, bc["_sup"])
         rows.append(_real_row(bc["carrier"], "firma dökümü", bc["from"], bc["until"], Decimal(bc["fatura"]), n, rex, sat))
 
     # (2) Firmanın faturaları (Lexware): tam aylar; fatura INVOICE_LAG kadar sonra

@@ -318,7 +318,7 @@ def test_parse_nestshipper_net_cost_and_balance() -> None:
         ("2026-11-17 10:00", "Label purchase", "Label purchase", "", "", -5.0, 597.83, ""),
     ]
     led = platforms.parse_nestshipper(rows)
-    assert led.days[date(2026, 11, 16)] == [1, D("1.50")]  # iade düşülür, ek ücret eklenir
+    assert led.days[date(2026, 11, 16)] == [0, D("1.50")]  # iptal edilen etiket sayılmaz; ek ücret eklenir
     assert led.days[date(2026, 11, 17)] == [1, D("5.0")]  # yükleme maliyet değil
     assert led.balance[1] == D("597.83")
 
