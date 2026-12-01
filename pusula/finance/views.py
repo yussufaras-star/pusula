@@ -607,6 +607,9 @@ def tax_view(
     current = tax.STRUCTURE_SCENARIO[settings.structure]
     accounts = [a for a in bundle.accounts if a.company_id == company_id and a.active]
     first_tx = min((t.booked_at for t in own), default=None)
+    partners_paid = tax.outflow_total(own, company_id, tax.PARTNER_CATEGORY, year_start, fx)
+    irs_paid = tax.outflow_total(own, company_id, "vergi", year_start, fx)
+    advice = tax.structure_advice(prof.projected, settings, foreign, partners_paid, irs_paid, today) if prof else []
     return {
         "company_id": company_id,
         "as_of": now,
@@ -639,10 +642,11 @@ def tax_view(
         ),
         "payments": {
             "since": max(year_start, first_tx) if first_tx else year_start,
-            "partners_usd": money(tax.outflow_total(own, company_id, tax.PARTNER_CATEGORY, year_start, fx)),
+            "partners_usd": money(partners_paid),
             "contractors_usd": money(tax.outflow_total(own, company_id, tax.CONTRACTOR_CATEGORY, year_start, fx)),
-            "irs_usd": money(tax.outflow_total(own, company_id, "vergi", year_start, fx)),
+            "irs_usd": money(irs_paid),
         },
+        "advice": [{"tone": a.tone, "title": a.title, "text": a.text} for a in advice],
         "settings": settings_out(settings),
         "foreign_share": _rate_out(foreign),
         "foreign_share_estimate": _rate_out(estimate),

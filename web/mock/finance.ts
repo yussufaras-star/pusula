@@ -678,6 +678,11 @@ export function mockFinance(method: string, url: string): unknown {
       year_start: { source: "auto", net_usd: yearStart, history_from: `${TODAY.slice(0, 4)}-01-01`, cash_usd: r2(yearStart + 298_000 + 19_550), seller_usd: 298_000, producer_usd: 0, prior_tax_usd: 19_550 },
       profit: { ytd_usd: r2(ytd), projected_usd: r2(projected), elapsed_days: elapsed },
       payments: { since: "2026-07-18", partners_usd: 56_382.99, contractors_usd: 26_401.62, irs_usd: 19_550 },
+      advice: [
+        { tone: "oneri", title: "2026: LLC'de kalın", text: "Kâr şirkette kalsa bile fark küçük. Ortaklara düzenli ödeme var; C-Corp'ta dağıtılan kâr ikinci kez vergilenir." },
+        { tone: "bilgi", title: "2027 için", text: "2027 başından geçerli olması için Form 8832 en geç 16.03.2027 tarihine kadar verilmeli." },
+        { tone: "dikkat", title: "Ayar ile beyan çelişiyor", text: "Ayarda ABD'de faaliyet yok seçili, ama bu yıl IRS'e ödeme yapılmış. Muhasebeciyle teyit edin." },
+      ],
       settings: { year_start_net_assets: null, distributions: 0, contributions: 0, structure: "partnership", dividend_ratio: 0.2, fdii_share: null, partners, updated_at: ago(3) },
       foreign_share: foreign,
       foreign_share_estimate: foreign,

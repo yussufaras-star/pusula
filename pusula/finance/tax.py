@@ -418,3 +418,117 @@ def structure_tax(base_profit: Decimal, settings: FinTaxSettings, foreign_share:
     """Şirketin bugünkü yapısına göre tahmini vergi (bilanço satırı)."""
     key = STRUCTURE_SCENARIO[settings.structure]
     return next(s.tax for s in scenarios(base_profit, settings, foreign_share) if s.key == key)
+
+
+# --- yapı önerisi ------------------------------------------------------------------
+# C-Corp'a geçiş ancak kâr şirkette kalırken bu kadar vergi kazandırıyorsa önerilir
+# (1120 + 5472 beyanı, eyalet ve muhasebe maliyeti karşılığı).
+SWITCH_MIN_SAVING = Decimal("25000")
+# Yabancı ortak bu payın üstündeyse C-Corp her yıl 5472 verir (eksikse 25.000 $ ceza).
+FORM_5472_SHARE = Decimal("0.25")
+# Form 8832: seçim en fazla 75 gün geriye işletilebilir.
+ELECTION_BACK_DAYS = 75
+
+
+@dataclass(frozen=True)
+class Advice:
+    tone: str  # oneri | dikkat | bilgi
+    title: str
+    text: str
+
+
+def _usd(value: Decimal) -> str:
+    return f"{value.quantize(Decimal('1')):,} $".replace(",", ".")
+
+
+def _structure_taxes(p: Decimal, settings: FinTaxSettings, foreign: Decimal) -> tuple[Decimal, Decimal, Decimal]:
+    """(ortaklık, C-Corp kâr şirkette, C-Corp vergi sonrası kârın tamamı dağıtılırsa)."""
+    by_key = {s.key: s.tax for s in scenarios(p, settings, foreign)}
+    corp = by_key["ccorp_fdii"]
+    return by_key["partnership"], corp, corp + (max(p, ZERO) - corp) * DIVIDEND_RATE
+
+
+def switch_profit(settings: FinTaxSettings, foreign: Decimal, step: Decimal = Decimal("10000")) -> Decimal | None:
+    """Kâr şirkette kalırken C-Corp'un SWITCH_MIN_SAVING kazandırdığı en düşük yıllık kâr."""
+    p = step
+    while p <= Decimal("10000000"):
+        partnership, corp, _ = _structure_taxes(p, settings, foreign)
+        if partnership - corp >= SWITCH_MIN_SAVING:
+            return p
+        p += step
+    return None
+
+
+def structure_advice(
+    projected: Decimal,
+    settings: FinTaxSettings,
+    foreign: Decimal,
+    partners_paid: Decimal,
+    irs_paid: Decimal,
+    today: date,
+) -> list[Advice]:
+    """Bu yıl ve gelecek yıl için LLC (ortaklık) / C-Corp önerisi. Yalnız ABD federal vergisi."""
+    year = today.year
+    partnership, corp, corp_paid_out = _structure_taxes(projected, settings, foreign)
+    retained = partnership - corp
+    distributing = partners_paid > 0 or settings.dividend_ratio > 0
+    out: list[Advice] = []
+
+    late = today > date(year, 1, 1) + timedelta(days=ELECTION_BACK_DAYS - 1)
+    if retained >= SWITCH_MIN_SAVING and not distributing and not late:
+        out.append(Advice(
+            "oneri", f"{year}: C-Corp seçimi değerlendirilmeli",
+            f"Kâr şirkette kalırsa C-Corp yılda yaklaşık {_usd(retained)} daha az vergi demek "
+            f"(ortaklık {_usd(partnership)}, C-Corp {_usd(corp)}).",
+        ))
+    else:
+        reasons = []
+        if projected <= 0:
+            reasons.append(
+                f"yıl sonu tahmini kâr şu an {_usd(projected)}: vergi doğmuyor, yapı değiştirmenin getirisi yok "
+                f"(üretici ödemesi bankadan çıkıp Rexven'de henüz düşülmediyse kâr geçici olarak düşük görünür)"
+            )
+        elif retained < SWITCH_MIN_SAVING:
+            reasons.append(
+                f"kâr şirkette kalsa bile fark küçük: ortaklık {_usd(partnership)}, C-Corp {_usd(corp)}"
+                + (f" ({_usd(retained)} kazanç)" if retained > 0 else "")
+            )
+        if distributing:
+            reasons.append(
+                f"ortaklara düzenli ödeme var; C-Corp'ta dağıtılan kâr ikinci kez vergilenir"
+                + (f" (tamamı dağıtılırsa {_usd(corp_paid_out)})" if corp_paid_out > 0 else "")
+            )
+        if late:
+            reasons.append("1 Ocak'tan geçerli C-Corp seçimi için süre geçti, ancak IRS'ten geç seçim izniyle olur")
+        out.append(Advice("oneri", f"{year}: LLC'de kalın", " ".join(r[0].upper() + r[1:] + "." for r in reasons)))
+
+    deadline = date(year + 1, 1, 1) + timedelta(days=ELECTION_BACK_DAYS - 1)
+    threshold = switch_profit(settings, foreign)
+    nxt = (
+        f"Kâr şirkette kalıp büyümeye harcanacaksa C-Corp yaklaşık {_usd(threshold)} yıllık kârdan itibaren "
+        f"{_usd(SWITCH_MIN_SAVING)}+ kazandırır. "
+        if threshold
+        else ""
+    )
+    out.append(Advice(
+        "bilgi", f"{year + 1} için",
+        nxt + f"Yatırımcı alınacaksa ya da ABD'de çalışan veya depo açılacaksa da gündeme gelir. "
+        f"{year + 1} başından geçerli olması için Form 8832 en geç {deadline:%d.%m.%Y} tarihine kadar verilmeli.",
+    ))
+
+    if settings.structure == "none" and irs_paid > 0:
+        out.append(Advice(
+            "dikkat", "Ayar ile beyan çelişiyor",
+            f"Ayarda \"ABD'de faaliyet yok\" seçili (vergi 0), ama bu yıl IRS'e {_usd(irs_paid)} ödenmiş: "
+            f"muhasebeci şirketi ABD faaliyetine bağlı ortaklık olarak beyan ediyor olabilir. "
+            + (f"Bu durumda {year} vergisi yaklaşık {_usd(partnership)}. " if partnership > 0 else "")
+            + "Muhasebeciyle teyit edin.",
+        ))
+    big = [p.name for p in settings.partners if p.share >= FORM_5472_SHARE]
+    if big:
+        out.append(Advice(
+            "bilgi", "C-Corp'un ek yükü",
+            f"Ayrı kurumlar vergisi beyannamesi (1120) ve %25'in üstündeki yabancı ortak için her yıl 5472 "
+            f"({', '.join(n.title() for n in big)}); eksik 5472'nin cezası 25.000 $'dan başlar.",
+        ))
+    return out

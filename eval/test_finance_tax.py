@@ -334,3 +334,26 @@ def test_tax_settings_put_validates(client, monkeypatch) -> None:
     assert client.put("/api/finance/tax-settings/llc", json={"structure": "scorp"}).status_code == 400
     assert client.put("/api/finance/tax-settings/xx", json={}).status_code == 422
     assert client.put("/api/finance/tax-settings/llc", json={"company_id": "tr"}).status_code == 400
+
+
+def test_structure_advice_stay_llc_when_distributing_and_late() -> None:
+    settings = FinTaxSettings(company_id="llc", structure="none", partners=[TaxPartner(name="ortak a", share=D("0.8")), TaxPartner(name="ortak b", share=D("0.2"))])
+    out = tax.structure_advice(D("300000"), settings, D("0.4"), D("100000"), D("5000"), date(2026, 12, 2))
+    assert out[0].title == "2026: LLC'de kalın"
+    assert "ikinci kez vergilenir" in out[0].text and "geç seçim" in out[0].text
+    assert out[1].title == "2027 için" and "16.03.2027" in out[1].text
+    assert any(a.tone == "dikkat" for a in out)  # faaliyet yok ayarı + IRS ödemesi
+    assert any("Ortak A" in a.text for a in out)  # %25 üstü ortak → 5472
+
+
+def test_structure_advice_suggests_ccorp_for_large_retained_profit_early() -> None:
+    settings = FinTaxSettings(company_id="llc", structure="partnership", partners=[TaxPartner(name="ortak", share=D("1"))])
+    out = tax.structure_advice(D("1000000"), settings, D("0.4"), D("0"), D("0"), date(2026, 2, 1))
+    assert out[0].tone == "oneri" and "C-Corp" in out[0].title
+    assert tax.switch_profit(settings, D("0.4")) is not None
+
+
+def test_structure_advice_no_profit() -> None:
+    settings = FinTaxSettings(company_id="llc", structure="partnership", partners=[TaxPartner(name="ortak", share=D("1"))])
+    out = tax.structure_advice(D("-1000"), settings, D("0.4"), D("0"), D("0"), date(2026, 12, 2))
+    assert out[0].title == "2026: LLC'de kalın" and "vergi doğmuyor" in out[0].text

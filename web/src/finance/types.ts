@@ -363,6 +363,12 @@ export interface TaxScenario {
   partners: { name: string; share: number; income_usd: number; tax_usd: number }[];
 }
 
+export interface TaxAdvice {
+  tone: "oneri" | "dikkat" | "bilgi";
+  title: string;
+  text: string;
+}
+
 export interface TaxPayload extends FxMeta {
   company_id: CompanyId;
   as_of: string;
@@ -381,6 +387,7 @@ export interface TaxPayload extends FxMeta {
   } | null;
   profit: { ytd_usd: number; projected_usd: number; elapsed_days: number } | null;
   payments: { since: string; partners_usd: number; contractors_usd: number; irs_usd: number };
+  advice: TaxAdvice[];
   settings: TaxSettings;
   foreign_share: number;
   foreign_share_estimate: number | null;

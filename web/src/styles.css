@@ -2907,6 +2907,19 @@ textarea.f-input {
   margin: 8px 0;
 }
 
+.fin-advice {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.fin-advice p {
+  margin: 4px 0 0;
+  line-height: 1.5;
+}
+
 .fin-h3 {
   font-size: 13.5px;
   font-weight: 600;
