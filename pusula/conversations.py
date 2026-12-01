@@ -833,6 +833,11 @@ Puanlama ("sonar"):
 - Müşteri müsait olmadığını söylediyse, görüşme 2 dk altındaysa ve CRM çağrı sonucu "Randevu
   Alındı", "Geri Dönüş" ya da "Toplantı Planlandı" ise B39'u puanlama: geri arama CRM'e işlenmiş,
   ayrıca not beklenmez. Sonuç girilmemişse B39 her zamanki gibi puanlanır.
+- Ödeme gücü engeli: müşteri tutarı ödeyemeyeceğini net söylerse ("ödeyemem", "bütçem yok") bu
+  bir değer itirazı değil ödeme itirazıdır. B20'yi puanlama; B23'ü puanla. Rexven'de taksit ve
+  daha düşük paket (Plus) var: temsilci bunlardan birini sunmadıysa B23 2 ve altıdır; "dogrusu"nda
+  taksit ya da Plus'ı tutar yazmadan anabilirsin. Aynı anı başka davranışlarda yeniden
+  cezalandırma: kök hata bütçeyi erken öğrenmemekse bunu B06'da puanla.
 
 CRM notu ("crm"):
 - Temsilcinin bu görüşme için notu yoksa not_var=false, C1-C6 hepsi 0, yorum kısa.
