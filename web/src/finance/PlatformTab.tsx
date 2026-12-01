@@ -3,7 +3,7 @@ import { useState } from "react";
 import { api, ApiError } from "../api";
 
 import { StatTile } from "../components/StatTile";
-import { day, money, month } from "./format";
+import { day, dayS, money, month } from "./format";
 import type { PlatformId, PlatformKey, PlatformMonth, PlatformScreen, PlatformSupplier } from "./types";
 import { FxNote, Loading, useFin, type TabProps } from "./ui";
 
@@ -126,7 +126,7 @@ export function PlatformTab({ scope, start, end, tick, reload }: TabProps) {
       {view === "urun" ? (
         <ProductView data={data} rows={rows} active={active} inUsd={inUsd} cur={cur} />
       ) : (
-        <CargoView data={data} rows={rows} active={active} reload={reload} />
+        <CargoView data={data} rows={rows} active={active} reload={reload} range={[start, end]} tick={tick} />
       )}
     </>
   );
@@ -395,7 +395,21 @@ function SupplierCard({ rows, inUsd, cur, showPlatform }: { rows: PlatformSuppli
   );
 }
 
-function CargoView({ data, rows, active, reload }: { data: PlatformScreen; rows: PlatformMonth[]; active: Pick; reload: () => void }) {
+function CargoView({
+  data,
+  rows,
+  active,
+  reload,
+  range,
+  tick,
+}: {
+  data: PlatformScreen;
+  rows: PlatformMonth[];
+  active: Pick;
+  reload: () => void;
+  range: [string, string];
+  tick: number;
+}) {
   if (active === "trendyol")
     return (
       <div className="empty">
@@ -490,6 +504,8 @@ function CargoView({ data, rows, active, reload }: { data: PlatformScreen; rows:
           )}
         </div>
       </section>
+
+      <KargoChecks start={range[0]} end={range[1]} tick={tick} />
 
       <LabelCard data={data} active={active} />
 
@@ -759,5 +775,110 @@ function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void 
         ) : null}
       </div>
     </section>
+  );
+}
+
+interface KargoChecksData {
+  samples: { carrier: string; day: string; order_id: string; platform: PlatformId; kesilen: number; etiket: number; fark: number; durum: "ok" | "dusuk" | "zarar" }[];
+  from: string | null;
+  until: string | null;
+  alerts: { carrier: string; kind: "zarar" | "fiyat" | "marj"; text: string; orders: { day: string; order_id: string; kesilen: number; etiket: number }[] }[];
+}
+
+const CHECK_LABEL = { ok: "doğru", dusuk: "marj düşük", zarar: "zararına" } as const;
+const CHECK_TONE = { ok: "good", dusuk: "warning", zarar: "critical" } as const;
+const ALERT_LABEL = { zarar: "Zararına etiket", fiyat: "Fiyat artışı", marj: "Marj düşüşü" } as const;
+
+/** Firma başına dönemin beş diliminden rastgele birer sipariş ve son haftanın kargo uyarıları. */
+function KargoChecks({ start, end, tick }: { start: string; end: string; tick: number }) {
+  const [seed, setSeed] = useState(() => new Date().toISOString().slice(0, 10));
+  const { data, error } = useFin<KargoChecksData>(`/api/finance/platforms/kargo-checks?start=${start}&end=${end}&seed=${seed}`, tick);
+  if (!data) return error ? <div className="banner error">Kargo kontrolleri alınamadı: {error.message}</div> : null;
+  const carriers = Array.from(new Set(data.samples.map((s) => s.carrier)));
+
+  return (
+    <>
+      <section className="card">
+        <div className="card-head">
+          <h2>Kargo uyarıları · {data.until ? `${day(data.from)} – ${day(data.until)}` : "döküm yok"}</h2>
+        </div>
+        <div className="card-body">
+          <p className="muted fin-note">
+            Etiket dökümünün son haftası, önceki dört haftayla karşılaştırılır: zararına etiket (etiket, satıcıdan kesilen kargodan pahalı), etiket başı
+            maliyette %15 üstü artış, marjda 5 puandan fazla düşüş. Satıcıdan kesilen de aynı oranda arttıysa büyük ihtimalle gönderi karışımı değişmiştir
+            (ağır ürün, uzak ülke). Uyarılar yeni etiket dökümü yüklendikçe güncellenir.
+          </p>
+          {data.alerts.length ? (
+            data.alerts.map((a) => (
+              <div key={`${a.carrier}-${a.kind}`} className="banner" style={{ marginBottom: 8 }}>
+                <strong>
+                  {a.carrier} · {ALERT_LABEL[a.kind]}
+                </strong>
+                : {a.text}
+                {a.orders.length ? (
+                  <div className="muted" style={{ marginTop: 4 }}>
+                    En kötü siparişler:{" "}
+                    {a.orders.map((o) => `${o.order_id} (${dayS(o.day)}: kesilen ${money(o.kesilen, "USD", 2)}, etiket ${money(o.etiket, "USD", 2)})`).join(" · ")}
+                  </div>
+                ) : null}
+              </div>
+            ))
+          ) : (
+            <div className="empty">Son haftada kargo uyarısı yok.</div>
+          )}
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Rastgele sipariş kontrolü · firma başına 5</h2>
+          <button className="btn" onClick={() => setSeed(Math.random().toString(36).slice(2, 8))}>
+            Yeni örnek
+          </button>
+        </div>
+        <div className="card-body">
+          <p className="muted fin-note">
+            Dönem beş dilime bölünür, her dilimden rastgele bir sipariş seçilir: panelde satıcıdan kesilen kargo ücreti ile kargo firmasından alınan etiketin
+            maliyeti. Sipariş numarasıyla Rexven panelinde ve kargo firmasının panelinde aynı sipariş açılıp elle doğrulanabilir.
+          </p>
+          {carriers.length ? (
+            <div className="table-wrap">
+              <table className="board fin-table">
+                <thead>
+                  <tr>
+                    <th>Firma</th>
+                    <th>Tarih</th>
+                    <th>Sipariş</th>
+                    <th>Platform</th>
+                    <th className="num">Panelde kesilen</th>
+                    <th className="num">Etiket maliyeti</th>
+                    <th className="num">Fark</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.samples.map((s, i) => (
+                    <tr key={`${s.carrier}-${s.order_id}`} className={i > 0 && data.samples[i - 1].carrier !== s.carrier ? "fin-sub" : undefined}>
+                      <td>{i === 0 || data.samples[i - 1].carrier !== s.carrier ? <strong>{s.carrier}</strong> : ""}</td>
+                      <td>{day(s.day)}</td>
+                      <td className="tabular">{s.order_id}</td>
+                      <td>{LABEL[s.platform] ?? s.platform}</td>
+                      <td className="num">{money(s.kesilen, "USD", 2)}</td>
+                      <td className="num">{money(s.etiket, "USD", 2)}</td>
+                      <td className={`num ${s.fark < 0 ? "neg" : ""}`}>{money(s.fark, "USD", 2)}</td>
+                      <td>
+                        <span className={`badge ${CHECK_TONE[s.durum]}`}>{CHECK_LABEL[s.durum]}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="empty">Bu dönemde eşleşen sipariş yok.</div>
+          )}
+        </div>
+      </section>
+    </>
   );
 }

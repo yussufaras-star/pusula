@@ -1110,3 +1110,14 @@ def delete_kargo_manual(entry_id: int) -> Any:
         if not platforms.delete_manual(conn, entry_id):
             raise HTTPException(status_code=404, detail="Kayıt bulunamadı")
     return {"id": entry_id}
+
+
+@router.get("/platforms/kargo-checks")
+def kargo_checks(start: str | None = None, end: str | None = None, seed: str = "") -> Any:
+    """Kargo firması başına rastgele sipariş örnekleri ve son haftanın fiyat uyarıları."""
+    today = _now().date()
+    first, last = date_range(start, end, today)
+    with connect() as conn:
+        samples = platforms.spot_checks(conn, first, last, seed or today.isoformat())
+        alerts = platforms.kargo_alerts(conn)
+    return jsonable_encoder({"samples": samples, **alerts})
