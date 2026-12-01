@@ -830,8 +830,9 @@ Puanlama ("sonar"):
   Sonraki adım: …"), yalnız transkriptteki olgularla.
 - B39 CRM notudur: not yoksa (ve görüşme analiz edilebilirse) B39 = 1, alıntı olarak görüşmenin
   son cümlesini ver. Not varsa notun içeriğine göre puanla; alıntı transkriptten.
-- Müşteri müsait olmadığını söylediyse ve görüşme 2 dk altındaysa B39'u puanlama: geri arama
-  randevuya/etikete işlenir, ayrıca not beklenmez. Geri aramanın netliği B34 ve musaitlik'te ölçülür.
+- Müşteri müsait olmadığını söylediyse, görüşme 2 dk altındaysa ve CRM çağrı sonucu "Randevu
+  Alındı", "Geri Dönüş" ya da "Toplantı Planlandı" ise B39'u puanlama: geri arama CRM'e işlenmiş,
+  ayrıca not beklenmez. Sonuç girilmemişse B39 her zamanki gibi puanlanır.
 
 CRM notu ("crm"):
 - Temsilcinin bu görüşme için notu yoksa not_var=false, C1-C6 hepsi 0, yorum kısa.
@@ -873,14 +874,23 @@ def _clamp(value: Any, low: int, high: int) -> int:
     return max(low, min(high, number))
 
 
-def note_expected(analysis: dict[str, Any], duration_sec: float | None) -> bool:
+# Geri aramanın CRM'e işlendiğini gösteren çağrı sonuçları.
+CALLBACK_OUTCOMES = frozenset({"Randevu Alındı", "Geri Dönüş", "Toplantı Planlandı"})
+
+
+def note_expected(analysis: dict[str, Any], duration_sec: float | None, crm_outcome: str | None) -> bool:
     """Bu görüşme için CRM notu beklenir mi. Müşteri müsait değilken kısa (2 dk altı) görüşmede
-    geri arama randevu/etiketle işlenir, ayrıca not beklenmez (yönetici, 1 Aralık 2026)."""
+    geri arama CRM'e randevu/geri dönüş sonucuyla işlendiyse ayrıca not beklenmez; hiçbir kayıt
+    yoksa not beklenir (yönetici, 1 Aralık 2026)."""
     hold = analysis.get("musaitlik") or {}
-    return not (hold.get("musait_degil") and (duration_sec or 0) < LONG_MIN_SEC)
+    return not (
+        hold.get("musait_degil") and (duration_sec or 0) < LONG_MIN_SEC and crm_outcome in CALLBACK_OUTCOMES
+    )
 
 
-def normalize_analysis(raw: dict[str, Any], duration_sec: float | None = None) -> dict[str, Any]:
+def normalize_analysis(
+    raw: dict[str, Any], duration_sec: float | None = None, crm_outcome: str | None = None
+) -> dict[str, Any]:
     """Model çıktısını sınırlar içine alır (şema aralık kısıtı taşımaz). Süre verilirse, not
     beklenmeyen görüşmede B39 puanlanmaz ve crm.gerekmez işaretlenir."""
     out = dict(raw)
@@ -916,7 +926,7 @@ def normalize_analysis(raw: dict[str, Any], duration_sec: float | None = None) -
     out["musteri"] = musteri
     if out.get("tur") not in TYPES:
         out["tur"] = "diger"
-    if duration_sec is not None and not note_expected(out, duration_sec):
+    if duration_sec is not None and not note_expected(out, duration_sec, crm_outcome):
         out["sonar"] = [row for row in out["sonar"] if row["kod"] != NOTE_CODE]
         crm["gerekmez"] = True
     return out
@@ -1097,9 +1107,10 @@ def reset_old_analyses(conn: Any, week_start: date) -> int:
     return cur.rowcount or 0
 
 
-def _duration(conn: Any, item_id: int) -> float:
-    row = conn.execute("SELECT duration_sec FROM conv_items WHERE id = %s", (item_id,)).fetchone()
-    return float((row[0] if row else 0) or 0)
+def _call_facts(conn: Any, item_id: int) -> tuple[float, str | None]:
+    """Not kuralı için süre ve CRM çağrı sonucu."""
+    row = conn.execute("SELECT duration_sec, crm_outcome FROM conv_items WHERE id = %s", (item_id,)).fetchone()
+    return (float(row[0] or 0), row[1]) if row else (0.0, None)
 
 
 def _save_analysis(conn: Any, item_id: int, raw: dict[str, Any] | None, used: dict[str, Any] | None,
@@ -1124,7 +1135,7 @@ def _save_analysis(conn: Any, item_id: int, raw: dict[str, Any] | None, used: di
                usage = %s::jsonb, cost_usd = coalesce(cost_usd, 0) + coalesce(%s, 0)
         WHERE id = %s
         """,
-        (json.dumps(normalize_analysis(raw, _duration(conn, item_id)), ensure_ascii=False),
+        (json.dumps(normalize_analysis(raw, *_call_facts(conn, item_id)), ensure_ascii=False),
          (used or {}).get("model") or llm.model_name(), usage_json, cost, item_id),
     )
     conn.commit()
