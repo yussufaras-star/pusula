@@ -75,6 +75,7 @@ def build_summary(conn: Any, today: date, now: datetime) -> dict[str, Any]:
     alerts = analytics.overview_alerts(accounts, planned, proj, fx, now)
     company_names = {c.id: c.name for c in companies}
     kargo = kargo_section(conn, fx, today)
+    aylik = monthly_section(conn, fx, last)
 
     rows = []
     for c in companies:
@@ -139,7 +140,22 @@ def build_summary(conn: Any, today: date, now: datetime) -> dict[str, Any]:
         },
         "kur_eksik": sorted(fx.missing),
         "kargo": kargo,
+        "aylik": aylik,
     }
+
+
+def monthly_section(conn: Any, fx: Any, last: date) -> dict[str, Any] | None:
+    """Ay başından (son iş gününe kadar) gelen / giden / kabaca kâr; hesaplanamazsa yazılmaz."""
+    from pusula.finance import monthly
+
+    try:
+        r = monthly.month_result(conn, fx, last, last)
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).exception("Aylık sonuç hesaplanamadı")
+        conn.rollback()
+        return None
+    return {"ad": _MONTHS[last.month - 1], "gelir": r["gelir"], "gider": r["gider"], "kar": r["kar"],
+            "hizmet": r["hizmet"]["toplam"], "platform": r["platform"]["toplam"]}
 
 
 def kargo_section(conn: Any, fx: Any, today: date) -> dict[str, Any] | None:
@@ -220,6 +236,9 @@ def render(s: dict[str, Any]) -> str:
     if u["aksiyon"]:
         notes.append(f"{u['aksiyon']} açık aksiyon kararı")
     lines.append("*Uyarılar:* " + ("; ".join(notes) if notes else "yok"))
+    if s.get("aylik"):
+        m = s["aylik"]
+        lines.append(f"*{m['ad']} kabaca kâr:* {usd(m['kar'])} (gelen {usd(m['gelir'])} · giden {usd(m['gider'])})")
     if s.get("kargo"):
         lines.append("*Kargo:* " + "; ".join(kargo_lines(s["kargo"])))
     return "\n".join(lines)

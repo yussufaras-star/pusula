@@ -394,3 +394,17 @@
 [data-area="finans"] .tiles.fin-tiles {
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
 }
+
+/* Aylık sonuç: gelirler ve giderler yan yana, dar ekranda alt alta */
+.fin-split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 24px;
+  align-items: start;
+}
+.fin-split > div {
+  min-width: 0;
+}
+.share-big .fin-split {
+  grid-template-columns: 1fr;
+}

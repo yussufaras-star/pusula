@@ -1162,3 +1162,18 @@ def finance_share_card(body: FinanceShareBody) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 — Cliq hatası kullanıcıya dönsün
         raise HTTPException(status_code=502, detail=f"Cliq'e gönderilemedi: {exc}") from exc
     return {"ok": True, "channel": FINANCE_CHANNEL, "message_ids": ids}
+
+
+@router.get("/monthly")
+def monthly_result(month: str | None = None) -> Any:
+    """Aylık sonuç: o ay gelen (hizmet satışı, platform, diğer), giden (işletme giderleri), kabaca kâr."""
+    from pusula.finance import monthly
+
+    today = _now().date()
+    try:
+        first = date.fromisoformat(f"{month}-01") if month else today.replace(day=1)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Ay YYYY-AA olmalı") from exc
+    with connect() as conn:
+        result = monthly.month_result(conn, load_fx(conn, first), first, today)
+    return jsonable_encoder({**result, "aylar": monthly.months_list(today)})

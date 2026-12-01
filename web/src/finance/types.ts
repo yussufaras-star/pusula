@@ -773,3 +773,38 @@ export interface PlatformScreen {
   };
   fx_missing: string[];
 }
+
+export interface MonthlyResult {
+  month: string;
+  from: string;
+  until: string;
+  devam: boolean;
+  aylar: string[];
+  hizmet: {
+    satirlar: { ad: string; adet: number; tl: number; usd: number }[];
+    yurtdisi: number;
+    toplam: number;
+    tr_tahsilat: number;
+  };
+  platform: {
+    urun: number;
+    magaza: number;
+    kargo: number;
+    toplam: number;
+    kargo_gelir: number;
+    kargo_maliyet: number;
+    kargo_tahmin: number;
+    dokum_son: string | null;
+    taranan: string | null;
+  };
+  affiliate: number | null;
+  diger_gelir: number;
+  gelir: number;
+  giderler: { ad: string; usd: number }[];
+  kategorisiz: { ad: string; usd: number }[];
+  gider: number;
+  kar: number;
+  ortak: number;
+  kar_sonrasi: number;
+  kur_eksik: string[];
+}

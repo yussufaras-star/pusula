@@ -8,6 +8,7 @@ import { DecisionsTab } from "./DecisionsTab";
 import { FlowsTab } from "./FlowsTab";
 import { addDays, day, istanbulToday, SCOPES } from "./format";
 import { IntercompanyTab } from "./IntercompanyTab";
+import { MonthlyCard } from "./MonthlyCard";
 import { OverviewTab } from "./OverviewTab";
 import { PlatformTab } from "./PlatformTab";
 import { CompassTab } from "./CompassTab";
@@ -161,6 +162,7 @@ export function FinancePage({ tab }: { tab: FinanceTab }) {
         <Loading error={meta.error} />
       ) : tab === "genel" ? (
         <>
+          <MonthlyCard tick={props.tick} />
           <OverviewTab {...props} meta={meta.data} />
           <Part title="Kararlar">
             <DecisionsTab {...props} meta={meta.data} />
