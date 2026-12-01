@@ -73,8 +73,9 @@ def main() -> int:
     with connect() as conn:
         n = platforms.save_bills(conn, carrier, days, source[:200], account)
         refs = platforms.save_carrier_labels(conn, carrier, led.labels)
-        if led.balance and not platforms.BILL_ACCOUNTS.get(carrier):
-            platforms.save_panel_balance(conn, carrier, led.balance[0].date(), led.balance[1], f"{carrier} panel dökümü")
+        if led.balance:
+            note = f"{carrier} {account} panel dökümü" if account else f"{carrier} panel dökümü"
+            platforms.save_panel_balance(conn, carrier, led.balance[0].date(), led.balance[1], note)
     total = sum(v[0] for v in days.values())
     bal = f"{led.balance[1]} ({led.balance[0]:%d.%m %H:%M})" if led.balance else "-"
     print(f"{carrier} {account}: {n} gün, {total} etiket, {refs} etiket numarası ({min(days)} – {max(days)}); son bakiye {bal}")

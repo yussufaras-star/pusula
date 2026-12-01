@@ -929,20 +929,13 @@ def reconciliation(
         sign = 1 if r.kind == "avans" else -1
         prev = balance.get(name, (Decimal("0"), "tablo", today))
         balance[name] = (prev[0] + sign * usd(r.amount, r.currency, today), "tablo", today)
-    last_day: dict[str, date] = {}
     for m in manual:
         if m["kind"] == "odeme" and a <= m["day"] <= b:
             paid[m["carrier"]] += usd(Decimal(m["amount"]), m["currency"], m["day"])
-        elif m["kind"] == "bakiye":
-            last_day[m["carrier"]] = max(last_day.get(m["carrier"], m["day"]), m["day"])
-    # Elle girilen bakiye (Rexven ekranı, firma paneli) tablodakinden önceliklidir; firmanın
-    # birden çok hesabı varsa (ShipStation ABD/DE/UK) en son günün kayıtları toplanır
-    for name, d in last_day.items():
-        total = sum(
-            (usd(Decimal(m["amount"]), m["currency"], d) for m in manual if m["kind"] == "bakiye" and m["carrier"] == name and m["day"] == d),
-            Decimal("0"),
-        )
-        balance[name] = (total, "elle", d)
+    # Elle girilen / firma dökümünden gelen bakiye tablodakinden önceliklidir
+    for name, entries in current_balances(manual).items():
+        d = max(m["day"] for m in entries)
+        balance[name] = (sum((usd(Decimal(m["amount"]), m["currency"], m["day"]) for m in entries), Decimal("0")), "elle", d)
     return {"from": a, "until": b, "rows": reconcile(used, paid, balance), "manual": manual, "bills": bill_check(conn, a, b)}
 
 
@@ -1380,10 +1373,31 @@ def save_carrier_labels(conn: psycopg.Connection, carrier: str, labels: Mapping[
     return len(labels)
 
 
+def current_balances(manual: Sequence[Mapping[str, Any]]) -> dict[str, list[Mapping[str, Any]]]:
+    """Firma başına güncel bakiye kayıtları: her kaynağın (not) en son kaydı. Firmanın hesapları ayrı
+    kaynaktır (ShipStation ABD/DE/UK, Nestshipper Aspol/Atölye) ve farklı günde bitebilir; toplanır."""
+    latest: dict[tuple[str, str], Mapping[str, Any]] = {}
+    for m in manual:
+        if m["kind"] != "bakiye":
+            continue
+        key = (m["carrier"], m["note"])
+        if key not in latest or (m["day"], m["id"]) > (latest[key]["day"], latest[key]["id"]):
+            latest[key] = m
+    out: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for (carrier, _note), m in latest.items():
+        out[carrier].append(m)
+    return dict(out)
+
+
 def save_panel_balance(conn: psycopg.Connection, carrier: str, day: date, amount: Decimal, note: str) -> None:
-    """Firma panelinden gelen bakiye aynı günün başka kaynaklı (Rexven admin) bakiyesinin yerine geçer."""
+    """Firma panelinden gelen bakiye: aynı kaynağın eski kaydının ve aynı günlerdeki Rexven admin
+    bakiyesinin yerine geçer (Rexven ekranı firmanın tüm hesaplarını tek satırda gösterir)."""
     conn.execute(MANUAL_SQL)
-    conn.execute("DELETE FROM fin_kargo_manual WHERE carrier = %s AND kind = 'bakiye' AND (day = %s OR note = %s)", (carrier, day, note))
+    conn.execute(
+        "DELETE FROM fin_kargo_manual WHERE carrier = %s AND kind = 'bakiye'"
+        " AND (note = %s OR (note LIKE 'Rexven admin%%' AND day BETWEEN %s AND %s))",
+        (carrier, note, day - timedelta(days=1), day + timedelta(days=1)),
+    )
     add_manual(conn, carrier, "bakiye", day, amount, "USD", note)
 
 
@@ -1475,15 +1489,11 @@ def kargo_status(conn: psycopg.Connection, fx: FxTable, today: date) -> dict[str
     until = data["until"]
     alerts = [{"firma": a["carrier"], "tur": ALERT_KIND_LABEL.get(a["kind"], a["kind"]), "metin": a["text"]} for a in data["alerts"]]
     manual = manual_entries(conn)
-    last_day: dict[str, date] = {}
-    for m in manual:
-        if m["kind"] == "bakiye":
-            last_day[m["carrier"]] = max(last_day.get(m["carrier"], m["day"]), m["day"])
     borc = []
-    for name, d in sorted(last_day.items()):
+    for name, entries in sorted(current_balances(manual).items()):
+        d = max(m["day"] for m in entries)
         total = sum(
-            (fx.to_usd(Decimal(m["amount"]), m["currency"], d) if m["currency"] != "USD" else Decimal(m["amount"])
-             for m in manual if m["kind"] == "bakiye" and m["carrier"] == name and m["day"] == d),
+            (fx.to_usd(Decimal(m["amount"]), m["currency"], m["day"]) if m["currency"] != "USD" else Decimal(m["amount"]) for m in entries),
             Decimal("0"),
         )
         if total < 0:
