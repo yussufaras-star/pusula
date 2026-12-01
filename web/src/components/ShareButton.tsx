@@ -9,8 +9,21 @@ const SKIP = "[data-share-skip], .link-btn, .cm-orphans";
 /** Kartın görselini ekip Cliq kanalına gönderir. Butonun içinde bulunduğu
  * [data-share] kartını çeker; panel eylemleri (bağlantı butonları vb.) görselde yer almaz.
  * donem: haftalık kartın haftası; sunucu gönderimi kaydeder (otomatik iş tekrar göndermez).
- * finans: finans paneli kartı; sunucu yalnız #headquarters kanalına gönderir. */
-export function ShareButton({ kart, baslik, donem, finans }: { kart: string; baslik: string; donem?: string; finans?: boolean }) {
+ * finans: finans paneli kartı; sunucu yalnız #headquarters kanalına gönderir.
+ * buyuk: uzun tablolu kart; görsel sabit genişlikte ve büyük yazıyla çekilir (Cliq'te okunur kalsın). */
+export function ShareButton({
+  kart,
+  baslik,
+  donem,
+  finans,
+  buyuk,
+}: {
+  kart: string;
+  baslik: string;
+  donem?: string;
+  finans?: boolean;
+  buyuk?: boolean;
+}) {
   const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
   const [error, setError] = useState("");
   const target = finans ? "#headquarters kanalına" : "ekip Cliq kanalına";
@@ -27,9 +40,18 @@ export function ShareButton({ kart, baslik, donem, finans }: { kart: string; bas
         backgroundColor: background,
         filter: (node: HTMLElement) => !(node instanceof HTMLElement && node.matches(SKIP)),
       };
-      let png = await toPng(card, { ...options, pixelRatio: 2 });
-      // Base64 ~4/3 büyür; sunucu sınırı 3 MB.
-      if (png.length > 3.9e6) png = await toPng(card, { ...options, pixelRatio: 1 });
+      if (buyuk) {
+        card.classList.add("share-big");
+        await new Promise((r) => requestAnimationFrame(() => r(null)));
+      }
+      let png: string;
+      try {
+        png = await toPng(card, { ...options, pixelRatio: 2 });
+        // Base64 ~4/3 büyür; sunucu sınırı 3 MB.
+        if (png.length > 3.9e6) png = await toPng(card, { ...options, pixelRatio: 1 });
+      } finally {
+        card.classList.remove("share-big");
+      }
       if (finans) await api("/api/finance/share-card", { method: "POST", body: JSON.stringify({ kart, baslik, png }) });
       else await api("/api/share-card", { method: "POST", body: JSON.stringify({ kart, baslik, png, donem }) });
       setState("done");

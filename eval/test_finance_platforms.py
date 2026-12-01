@@ -262,6 +262,9 @@ def test_spot_notify_sends_loss_and_stale_dump_once(monkeypatch) -> None:
               "kesilen": 4.0, "etiket": 5.0, "fark": -1.0, "marj": -25.0, "durum": "zarar"}
     ok = {**sample, "order_id": "456", "etiket": 3.0, "fark": 1.0, "marj": 25.0, "durum": "ok"}
     monkeypatch.setattr(platforms, "spot_checks", lambda conn, a, b, seed: [sample, ok])
+    monkeypatch.setattr(platforms, "product_checks", lambda conn, a, b, seed, plats: [
+        {"platform": "etsy", "day": date(2026, 11, 25), "order_id": "999", "currency": "USD", "uretici": "Atolye",
+         "satis": 10.0, "maliyet": 12.0, "fark": -2.0, "marj": -20.0, "durum": "zarar"}])
     monkeypatch.setenv("FIN_ALERT_CLIQ_USERS", "u1")
     log: set[str] = set()
 
@@ -292,6 +295,16 @@ def test_spot_notify_sends_loss_and_stale_dump_once(monkeypatch) -> None:
     sent = []
     send = lambda text, users, **kw: sent.append((text, users, kw))  # noqa: E731
     now = datetime(2026, 12, 1, 9)
-    assert platforms.spot_notify(Conn(), now, send) == 2  # zararına sipariş + 11 günlük döküm
-    assert sent[0][2]["slides"][0]["data"]["rows"][0]["Sipariş"] == "123" and "20.11 tarihli" in sent[1][0]
+    assert platforms.spot_notify(Conn(), now, send) == 3  # zararına kargo + zararına ürün + 11 günlük döküm
+    assert sent[0][2]["slides"][0]["data"]["rows"][0]["Sipariş"] == "123"
+    assert sent[1][2]["slides"][0]["data"]["rows"][0]["Üretici"] == "Atolye" and "20.11 tarihli" in sent[2][0]
     assert platforms.spot_notify(Conn(), now, send) == 0  # aynısı ikinci kez gitmez
+
+
+def test_order_products_kept_for_spot_checks() -> None:
+    logs = order("4239280002", "10.00", "9.00", cargo="5.00")
+    agg = platforms.aggregate(logs)
+    (key, (sale, cost, _sid)), = agg.products.items()
+    assert key[1:] == ("4239280002", "etsy", "USD") and sale == D("10.00") and cost == D("9.00")
+    agg = platforms.aggregate(order("4239280003", "10.00", "9.00"), own=frozenset({1}))
+    assert not agg.products  # kendi mağaza siparişi iç transfer: ürün kontrolüne girmez
