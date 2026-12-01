@@ -63,9 +63,9 @@ KARGO_CATEGORY = "kargo"
 ORDER_DETAIL_FROM = date(2026, 7, 1)
 # Etiket dökümündeki sold_platform → kargo firması adı
 LABEL_CARRIER = {
-    # Parkbey = Parknes (DHL taşır). Dökümdeki "dhl" satırı Parknes faturasında yok: ayrı hesap
+    # Parkbey = Parknes: ABD çıkışlı gönderilere DHL hizmeti. "dhl" = Almanya'da açılan kendi DHL hesabımız (GmbH öder)
     "nestshipper": "Nestshipper", "parkbey": "Parknes (DHL)", "shiphunt": "ShipHunt", "mysys": "Mysys Shipping",
-    "shipstation": "ShipStation / Stamps.com", "dhl": "DHL", "inkteo": "InkTeo", "shipentegra": "Shipentegra",
+    "shipstation": "ShipStation / Stamps.com", "dhl": "DHL Almanya (GmbH)", "inkteo": "InkTeo", "shipentegra": "Shipentegra",
     "manual_upload": "Elle yüklenen", "shipink": "Shipink", "fedex": "FedEx", "domestic": "Yurt içi",
 }
 
@@ -107,7 +107,7 @@ CARRIERS = (
     (("inkteo", "mura llc", " mura "), "InkTeo"),  # Mura LLC / MURA: ödeme hesabı
     (("shipink",), "Shipink"),
     (("17track", "17returns"), "17track"),
-    (("dhl",), "DHL"),
+    (("dhl",), "DHL Almanya (GmbH)"),  # GmbH'nin kendi DHL hesabı; ABD çıkışlı DHL Parknes'te
     ((" ups ",), "UPS"),
     (("usps",), "USPS"),
 )
