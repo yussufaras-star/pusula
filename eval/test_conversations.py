@@ -252,6 +252,22 @@ def test_normalize_musaitlik() -> None:
     assert s["musaitlik"] == {"adet": 1, "tuttu": 0, "kismen": 0, "birakti": 1, "net_geri_arama": 0, "temsilci_sordu": 0}
 
 
+
+def test_short_unavailable_call_needs_no_crm_note() -> None:
+    raw = {"analiz_edilebilir": True, "musaitlik": {"musait_degil": True, "tutma": "birakti"},
+           "sonar": [{"kod": "B01", "puan": 2}, {"kod": "B39", "puan": 1}], "crm": {"not_var": False}}
+    short = cv.normalize_analysis(raw, 80)
+    assert [r["kod"] for r in short["sonar"]] == ["B01"] and short["crm"]["gerekmez"]
+    # Uzun görüşmede ya da müşteri müsaitken not beklenir; süre verilmezse dokunulmaz.
+    assert [r["kod"] for r in cv.normalize_analysis(raw, 200)["sonar"]] == ["B01", "B39"]
+    available = {**raw, "musaitlik": {"musait_degil": False}}
+    assert "gerekmez" not in cv.normalize_analysis(available, 80)["crm"]
+    assert len(cv.normalize_analysis(raw)["sonar"]) == 2
+    noted = cv.normalize_analysis({**raw, "musaitlik": {}, "crm": {"not_var": True}}, 300)
+    s = cv.aggregate([{"kind": "call", "duration_sec": 80, "analysis": short},
+                      {"kind": "call", "duration_sec": 300, "analysis": noted}])
+    assert s["crm"]["notlu"] == 1 and s["crm"]["oran"] == 100.0
+
 def test_plan_quota_total_cap_counts_short_analysed_and_drops_extras() -> None:
     # Kotadan önce analiz edilmiş 13 kısa (1-2 dk) + 2 uzun görüşme: toplam 15, yeni seçim yok.
     done = [_q(i, "r1", 0, 90, status="analiz_edildi", kota=None) for i in range(1, 14)]
