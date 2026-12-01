@@ -914,3 +914,120 @@ def reconciliation(
         )
         balance[name] = (total, "elle", d)
     return {"from": a, "until": b, "rows": reconcile(used, paid, balance), "manual": manual}
+
+
+# --- kargo kontrolleri: rastgele sipariş örnekleri ve fiyat uyarıları ---------------------------
+
+SPOT_BUCKETS = 5
+LOW_MARGIN = Decimal("0.10")
+ALERT_RECENT_DAYS = 7
+ALERT_BASE_DAYS = 28
+PRICE_JUMP = Decimal("0.15")
+MARGIN_DROP = Decimal("5")  # puan
+LOSS_MIN_USD = Decimal("100")
+LOSS_MIN_SHARE = Decimal("0.02")
+LOSS_MIN_ORDERS = 5  # tek tük sipariş uyarı üretmesin
+MIN_ORDERS = 50
+
+_MATCHED = """
+    WITH o AS (SELECT order_id, min(platform) AS platform, sum(kargo_gelir) AS gelir FROM fin_platform_orders GROUP BY order_id),
+    l AS (
+        SELECT order_id, carrier, cost, (ordered_at AT TIME ZONE 'Europe/Istanbul')::date AS d FROM fin_shipping_labels
+        WHERE carrier <> ALL(%(tl)s)
+    )
+"""
+
+
+def spot_checks(conn: psycopg.Connection, start: date, end: date, seed: str) -> list[dict[str, Any]]:
+    """Firma başına dönemi SPOT_BUCKETS dilime böler, her dilimden rastgele bir sipariş seçer:
+    satıcıdan kesilen kargo ücreti ↔ etiketin gerçek maliyeti. Aynı tohum aynı örnekleri verir."""
+    conn.execute(ORDER_SQL)
+    rows = conn.execute(
+        _MATCHED
+        + """
+        , m AS (
+            SELECT l.carrier, l.d, l.order_id, o.platform, o.gelir, l.cost,
+                   floor((l.d - %(a)s::date) * %(n)s::numeric / (%(b)s::date - %(a)s::date + 1)) AS dilim
+            FROM l JOIN o USING (order_id)
+            WHERE o.gelir > 0 AND l.d BETWEEN %(a)s AND %(b)s
+        ), r AS (
+            SELECT *, row_number() OVER (PARTITION BY carrier, dilim ORDER BY md5(order_id || %(seed)s)) AS sira FROM m
+        )
+        SELECT carrier, d, order_id, platform, gelir, cost FROM r WHERE sira = 1 ORDER BY carrier, d
+        """,
+        {"a": start, "b": end, "n": SPOT_BUCKETS, "seed": seed, "tl": list(LABEL_CURRENCY)},
+    ).fetchall()
+    out = []
+    for carrier, d, order_id, platform, gelir, cost in rows:
+        gelir, cost = Decimal(gelir), Decimal(cost)
+        margin = (gelir - cost) / gelir if gelir else Decimal("0")
+        out.append(
+            {
+                "carrier": LABEL_CARRIER.get(carrier, carrier), "day": d, "order_id": order_id, "platform": platform,
+                "kesilen": round(gelir, 2), "etiket": round(cost, 2), "fark": round(gelir - cost, 2),
+                "durum": "zarar" if cost > gelir else "dusuk" if margin < LOW_MARGIN else "ok",
+            }
+        )
+    return out
+
+
+def kargo_alerts(conn: psycopg.Connection) -> dict[str, Any]:
+    """Son ALERT_RECENT_DAYS gün ile önceki ALERT_BASE_DAYS gün (etiket dökümünün son gününe göre):
+    zararına etiket, etiket başı maliyet artışı, marj düşüşü. Her uyarıda en kötü üç sipariş."""
+    conn.execute(ORDER_SQL)
+    last = conn.execute("SELECT max((ordered_at AT TIME ZONE 'Europe/Istanbul')::date) FROM fin_shipping_labels").fetchone()
+    if not last or not last[0]:
+        return {"until": None, "alerts": []}
+    b = last[0]
+    a = b - timedelta(days=ALERT_RECENT_DAYS - 1)
+    base_a = a - timedelta(days=ALERT_BASE_DAYS)
+    stats = conn.execute(
+        _MATCHED
+        + """
+        SELECT l.carrier, l.d >= %(a)s AS yeni, count(*), sum(o.gelir), sum(l.cost),
+               count(*) FILTER (WHERE l.cost > o.gelir), coalesce(sum(l.cost - o.gelir) FILTER (WHERE l.cost > o.gelir), 0)
+        FROM l JOIN o USING (order_id)
+        WHERE o.gelir > 0 AND l.d BETWEEN %(base_a)s AND %(b)s GROUP BY 1, 2
+        """,
+        {"a": a, "b": b, "base_a": base_a, "tl": list(LABEL_CURRENCY)},
+    ).fetchall()
+    by: dict[str, dict[bool, tuple[int, Decimal, Decimal, int, Decimal]]] = defaultdict(dict)
+    for carrier, yeni, n, gelir, cost, loss_n, loss in stats:
+        by[carrier][bool(yeni)] = (int(n), Decimal(gelir), Decimal(cost), int(loss_n), Decimal(loss))
+    alerts = []
+    for carrier, s in by.items():
+        name = LABEL_CARRIER.get(carrier, carrier)
+        new, old = s.get(True), s.get(False)
+        if not new:
+            continue
+        n, gelir, cost, loss_n, loss = new
+        if loss >= LOSS_MIN_USD or (loss_n >= LOSS_MIN_ORDERS and Decimal(loss_n) / n >= LOSS_MIN_SHARE):
+            alerts.append({"carrier": name, "kind": "zarar", "carrier_key": carrier,
+                           "text": f"{loss_n} siparişte etiket, satıcıdan kesilen kargodan pahalı (toplam {loss:.0f} $ zarar)"})
+        if old and n >= MIN_ORDERS and old[0] >= MIN_ORDERS:
+            per_new, per_old = cost / n, old[2] / old[0]
+            if per_old and per_new / per_old - 1 >= PRICE_JUMP:
+                # Satıcıdan kesilen de aynı oranda arttıysa ürün/ülke karışımı değişmiştir; artmadıysa fiyat sorunu
+                ch_new, ch_old = gelir / n, old[1] / old[0]
+                alerts.append({"carrier": name, "kind": "fiyat", "carrier_key": carrier,
+                               "text": f"Etiket başı maliyet {per_old:.2f} $ → {per_new:.2f} $ (%{(per_new / per_old - 1) * 100:.0f} artış); "
+                                       f"satıcıdan kesilen {ch_old:.2f} $ → {ch_new:.2f} $ (%{(ch_new / ch_old - 1) * 100:.0f})"})
+            m_new = (gelir - cost) / gelir * 100 if gelir else Decimal("0")
+            m_old = (old[1] - old[2]) / old[1] * 100 if old[1] else Decimal("0")
+            if m_old - m_new >= MARGIN_DROP:
+                alerts.append({"carrier": name, "kind": "marj", "carrier_key": carrier,
+                               "text": f"Kargo marjı %{m_old:.1f} → %{m_new:.1f} ({m_old - m_new:.1f} puan düşüş)"})
+    for al in alerts:
+        al["orders"] = [
+            {"day": r[0], "order_id": r[1], "kesilen": round(Decimal(r[2]), 2), "etiket": round(Decimal(r[3]), 2)}
+            for r in conn.execute(
+                _MATCHED
+                + """
+                SELECT l.d, l.order_id, o.gelir, l.cost FROM l JOIN o USING (order_id)
+                WHERE o.gelir > 0 AND l.carrier = %(c)s AND l.d BETWEEN %(a)s AND %(b)s
+                ORDER BY o.gelir - l.cost LIMIT 3
+                """,
+                {"a": a, "b": b, "c": al.pop("carrier_key"), "tl": list(LABEL_CURRENCY)},
+            ).fetchall()
+        ]
+    return {"from": a, "until": b, "alerts": alerts}
