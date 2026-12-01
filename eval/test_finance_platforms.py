@@ -333,3 +333,14 @@ def test_parse_shiphunt_keys_by_rexven_label_and_chicago_day() -> None:
     assert led.days[date(2026, 11, 29)] == [1, D("4.92")]  # 03:00 UTC = Chicago'da önceki gün
     assert led.labels["1143464"] == [date(2026, 11, 29), D("0.00")]  # iptal: net sıfır
     assert led.balance[1] == D("1104.92")
+
+
+def test_current_balances_sums_latest_entry_per_account() -> None:
+    manual = [
+        {"id": 1, "carrier": "Nestshipper", "kind": "bakiye", "day": date(2026, 11, 30), "amount": D("900"), "currency": "USD", "note": "Nestshipper Aspol panel dökümü"},
+        {"id": 2, "carrier": "Nestshipper", "kind": "bakiye", "day": date(2026, 12, 1), "amount": D("300"), "currency": "USD", "note": "Nestshipper Aspol panel dökümü"},
+        {"id": 3, "carrier": "Nestshipper", "kind": "bakiye", "day": date(2026, 11, 30), "amount": D("500"), "currency": "USD", "note": "Nestshipper Atolye panel dökümü"},
+        {"id": 4, "carrier": "Nestshipper", "kind": "odeme", "day": date(2026, 12, 1), "amount": D("50"), "currency": "USD", "note": "x"},
+    ]
+    got = platforms.current_balances(manual)["Nestshipper"]
+    assert sorted(m["amount"] for m in got) == [D("300"), D("500")]  # hesap başına son kayıt, farklı günler toplanır
