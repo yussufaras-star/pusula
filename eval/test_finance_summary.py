@@ -106,3 +106,15 @@ def test_real_margin_row_flags_when_carrier_charges_more() -> None:
     assert ok["kayit_marj"] == 28.6 and ok["gercek_marj"] == 27.9 and not ok["uyari"]
     bad = platforms._real_row("X", "avans bakiyesi", date(2026, 12, 1), date(2026, 12, 7), D("110"), 10, D("100"), D("140"))
     assert bad["gercek_marj"] == 21.4 and bad["uyari"]  # firma kayıttan %10 fazla kesmiş: 7 puan düşük
+
+
+def test_card_monthly_section() -> None:
+    s = {
+        "first": "2026-12-01", "last": "2026-12-01", "nakit": 1.0, "nakit_degisim": 0.0, "giris": 0.0, "cikis": 0.0,
+        "hareketler": [], "ay": {"ad": "Aralık", "giris": 0.0, "cikis": 0.0, "net": 0.0}, "sirketler": [],
+        "projeksiyon": {"en_dusuk_hafta": None, "en_dusuk": None, "acik_hafta": None},
+        "uyarilar": {"geciken": 0, "geciken_usd": 0.0, "hata": [], "eski": [], "aksiyon": 0}, "kur_eksik": [],
+        "aylik": {"ad": "Aralık", "gelir": 3000.0, "gider": 1000.0, "kar": 2000.0, "hizmet": 1000.0, "platform": 2000.0},
+    }
+    assert "Aralık · kabaca kâr" in finance_card.render_html(s)
+    assert "*Aralık kabaca kâr:* $2,0 bin" in fs.render(s)

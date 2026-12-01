@@ -541,6 +541,7 @@ def screen(
     platforms: Sequence[str],
     today: date,
     balances: Sequence[KargoBalance] = (),
+    light: bool = False,
 ) -> dict[str, Any]:
     """Seçili platformların aylık ürün ve kargo kârlılığı. Tutarlar hem kendi para
     biriminde hem dolar karşılığında (Tümü görünümü için)."""
@@ -678,10 +679,13 @@ def screen(
         "adjustments": adjustments,
         "kargo_bank_usd": round(sum(kargo_month.values(), Decimal("0")), 2),
         "kargo_gelir_all_usd": round(sum(all_gelir.values(), Decimal("0")), 2),
-        "labels": label_profit(conn, start, end, platforms),
-        "mutabakat": reconciliation(conn, fx, start, end, balances, today),
-        "gercek": real_margin(conn, fx),
-        "carriers": carrier_rows(carriers, balances, fx, today, *balances_on(conn, start - timedelta(days=1))),
+        # light: yalnız aylık kalemler (aylık sonuç kartı); kargo mutabakatı ve firma kıyasları atlanır
+        **({} if light else {
+            "labels": label_profit(conn, start, end, platforms),
+            "mutabakat": reconciliation(conn, fx, start, end, balances, today),
+            "gercek": real_margin(conn, fx),
+            "carriers": carrier_rows(carriers, balances, fx, today, *balances_on(conn, start - timedelta(days=1))),
+        }),
         "balances": [
             {"label": r.label, "kind": r.kind, "currency": r.currency, "amount": r.amount, "usd": round(usd(r.amount, r.currency, today), 2)}
             for r in balances

@@ -54,6 +54,15 @@ def render_html(s: dict[str, Any]) -> str:
         chips.append(("info", f"{u['aksiyon']} açık aksiyon kararı"))
     if s.get("kur_eksik"):
         chips.append(("warn", f"Kur eksik: {', '.join(s['kur_eksik'])}"))
+    m = s.get("aylik")
+    month_html = ""
+    if m:
+        month_html = f"""<div class="section"><div class="h">{escape(m["ad"])} · kabaca kâr (ay başından)</div>
+    <div class="flows">
+      <div class="flow"><div class="v">{usd(m["gelir"])}</div><div class="l">gelen · hizmet {usd(m["hizmet"])} + platform {usd(m["platform"])}</div></div>
+      <div class="flow"><div class="v" style="color:{BAD}">{usd(m["gider"])}</div><div class="l">giden · işletme giderleri</div></div>
+      <div class="flow"><div class="v">{_signed(m["kar"])}</div><div class="l">kabaca kâr</div></div>
+    </div></div>"""
     k = s.get("kargo")
     kargo_html = ""
     if k:
@@ -116,6 +125,7 @@ tr:last-child td {{ border-bottom: 0; }}
       <div class="flow"><div class="v">{usd(p.get("en_dusuk"))}</div><div class="l">13 haftada en düşük kasa · {_week(p.get("en_dusuk_hafta"))}</div></div>
     </div>
   </div>
+  {month_html}
   <div class="section">
     <div class="h">Uyarılar</div>
     {chip_html}
