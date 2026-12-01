@@ -965,52 +965,102 @@ MIN_ORDERS = 50
 _MATCHED = """
     WITH o AS (SELECT order_id, min(platform) AS platform, sum(kargo_gelir) AS gelir FROM fin_platform_orders GROUP BY order_id),
     l AS (
-        SELECT order_id, carrier, cost, (ordered_at AT TIME ZONE 'Europe/Istanbul')::date AS d FROM fin_shipping_labels
+        SELECT order_id, carrier, cost, label_id, (ordered_at AT TIME ZONE 'Europe/Istanbul')::date AS d FROM fin_shipping_labels
         WHERE carrier <> ALL(%(tl)s)
     )
 """
 
 
 def spot_checks(conn: psycopg.Connection, start: date, end: date, seed: str) -> list[dict[str, Any]]:
-    """Firmanın kendi dökümünde aynı etiket varsa (ShipHunt) marj firmanın kestiğine göredir.
-    Firma başına dönemi SPOT_BUCKETS dilime böler, her dilimden rastgele bir sipariş seçer:
-    satıcıdan kesilen kargo ücreti ↔ etiketin gerçek maliyeti. Aynı tohum aynı örnekleri verir."""
+    """Bağımsız sipariş örnekleri: yalnız kargo firmasının kendi dökümünde aynı etiketin bulunduğu
+    siparişler (ShipHunt: Order Ref = Rexven etiket numarası). Firma başına dönem SPOT_BUCKETS
+    dilime bölünür, her dilimden rastgele bir sipariş: satıcıdan kesilen ↔ Rexven kaydı ↔ firmanın
+    kestiği (etiket − iade + ek ücret). Aynı tohum aynı örnekleri verir."""
     conn.execute(ORDER_SQL)
     conn.execute(BILL_SQL)
     rows = conn.execute(
         _MATCHED
         + """
         , m AS (
-            SELECT l.carrier, l.d, l.order_id, o.platform, o.gelir, l.cost,
-                   (SELECT fl.amount FROM fin_shipping_labels sl JOIN fin_carrier_labels fl ON fl.ref = sl.label_id
-                    WHERE sl.order_id = l.order_id LIMIT 1) AS firma,
+            SELECT l.carrier, l.d, l.order_id, o.platform, o.gelir, l.cost, fl.amount AS firma,
                    floor((l.d - %(a)s::date) * %(n)s::numeric / (%(b)s::date - %(a)s::date + 1)) AS dilim
-            FROM l JOIN o USING (order_id)
+            FROM l JOIN o USING (order_id) JOIN fin_carrier_labels fl ON fl.ref = l.label_id
+            -- Rexven numarası gönderiye ait: firmada iptal edilip başka firmayla kesilen gönderi eşleşmesin
+            JOIN unnest(%(keys)s::text[], %(names)s::text[]) AS km(k, n) ON km.k = l.carrier AND km.n = fl.carrier
             WHERE o.gelir > 0 AND l.d BETWEEN %(a)s AND %(b)s
         ), r AS (
             SELECT *, row_number() OVER (PARTITION BY carrier, dilim ORDER BY md5(order_id || %(seed)s)) AS sira FROM m
         )
         SELECT carrier, d, order_id, platform, gelir, cost, firma FROM r WHERE sira = 1 ORDER BY carrier, d
         """,
-        {"a": start, "b": end, "n": SPOT_BUCKETS, "seed": seed, "tl": list(LABEL_CURRENCY)},
+        {"a": start, "b": end, "n": SPOT_BUCKETS, "seed": seed, "tl": list(LABEL_CURRENCY),
+         "keys": list(LABEL_CARRIER), "names": list(LABEL_CARRIER.values())},
     ).fetchall()
     out = []
     for carrier, d, order_id, platform, gelir, cost, firma in rows:
-        gelir, cost = Decimal(gelir), Decimal(cost)
-        firma = Decimal(firma) if firma is not None else None
-        # Firmanın kendi kesintisi varsa marj ona göre (bağımsız); yoksa Rexven kaydına göre
-        real = firma if firma is not None else cost
+        gelir, cost, real = Decimal(gelir), Decimal(cost), Decimal(firma)
         margin = (gelir - real) / gelir if gelir else Decimal("0")
         out.append(
             {
                 "carrier": LABEL_CARRIER.get(carrier, carrier), "day": d, "order_id": order_id, "platform": platform,
                 "kesilen": round(gelir, 2), "etiket": round(cost, 2), "fark": round(gelir - real, 2),
-                "firma": round(firma, 2) if firma is not None else None,
+                "firma": round(real, 2),
                 "marj": float(round(margin * 100, 1)),
                 "durum": "zarar" if real > gelir else "dusuk" if margin < LOW_MARGIN else "ok",
             }
         )
     return out
+
+
+def spot_weeks(conn: psycopg.Connection, start: date, end: date, seed: str) -> list[dict[str, Any]]:
+    """Etiket numarası vermeyen firma dökümleri (Parknes, Nestshipper): firma başına rastgele
+    SPOT_BUCKETS hafta; etiket başına firmanın kestiği ↔ Rexven kaydı ↔ satıcıdan kesilen. Hesabı eksik
+    firma alınmaz. Rexven penceresi LABEL_LAG kadar geriden alınır; hafta sınırında yine az kayma olur."""
+    import hashlib
+
+    conn.execute(ORDER_SQL)
+    conn.execute(BILL_SQL)
+    with_refs = {r[0] for r in conn.execute("SELECT DISTINCT carrier FROM fin_carrier_labels").fetchall()}
+    out = []
+    for bc in bill_check(conn, start, end):
+        if bc["eksik"] or bc["carrier"] in with_refs:
+            continue
+        first = bc["from"] - timedelta(days=bc["from"].weekday())
+        weeks = []
+        w = first
+        while w + timedelta(days=6) <= bc["until"]:
+            if w >= bc["from"]:
+                weeks.append(w)
+            w += timedelta(days=7)
+        weeks.sort(key=lambda x: hashlib.md5(f"{bc['carrier']}{x}{seed}".encode()).hexdigest())
+        for w in sorted(weeks[:SPOT_BUCKETS]):
+            b = w + timedelta(days=6)
+            n_f, firma = conn.execute(
+                "SELECT coalesce(sum(labels), 0), coalesce(sum(amount), 0) FROM fin_carrier_bills WHERE carrier = %s AND day BETWEEN %s AND %s",
+                (bc["carrier"], w, b),
+            ).fetchone()
+            n_r, rex, sat = _label_side(conn, BILL_LABELS[bc["carrier"]], w - LABEL_LAG, b - LABEL_LAG, BILL_TZ)
+            if not n_f or not n_r or not sat:
+                continue
+            # Hafta sınırında etiket adedi kayar: etiket başına karşılaştırılır
+            firma_b, rex_b, sat_b = Decimal(firma) / n_f, rex / n_r, sat / n_r
+            out.append({
+                "carrier": bc["carrier"], "from": w, "until": b, "firma_adet": int(n_f), "rexven_adet": n_r,
+                "firma": round(firma_b, 2), "rexven": round(rex_b, 2), "satici": round(sat_b, 2),
+                "kayit_marj": float(round((sat_b - rex_b) / sat_b * 100, 1)),
+                "gercek_marj": float(round((sat_b - firma_b) / sat_b * 100, 1)),
+            })
+    return out
+
+
+def spot_missing(conn: psycopg.Connection, start: date, end: date) -> list[str]:
+    """Dönemde etiketi olup kendi dökümü yüklenmemiş (ya da hesabı eksik) firmalar."""
+    conn.execute(BILL_SQL)
+    have = {bc["carrier"] for bc in bill_check(conn, start, end) if not bc["eksik"]}
+    used = conn.execute(
+        "SELECT DISTINCT carrier FROM fin_shipping_labels WHERE (ordered_at AT TIME ZONE 'Europe/Istanbul')::date BETWEEN %s AND %s", (start, end)
+    ).fetchall()
+    return sorted({LABEL_CARRIER.get(r[0], r[0]) for r in used} - have - {"Elle yüklenen", "Yurt içi"})
 
 
 def day_text(d: date) -> str:
@@ -1119,6 +1169,7 @@ CREATE TABLE IF NOT EXISTS fin_carrier_labels (
     amount   numeric(12, 2) NOT NULL,
     PRIMARY KEY (carrier, ref)
 );
+CREATE INDEX IF NOT EXISTS fin_carrier_labels_ref ON fin_carrier_labels (ref);
 ALTER TABLE fin_carrier_labels ENABLE ROW LEVEL SECURITY;
 """
 # Firma faturası hangi Rexven etiket satırıyla karşılaştırılır (etiket dökümündeki sold_platform)
@@ -1126,6 +1177,9 @@ BILL_LABELS = {"Parknes (DHL)": ("parkbey",), "ShipHunt": ("shiphunt",), "Nestsh
 # Rexven'in tek etiket satırı firmada birden çok hesaba bölünür: hepsi yüklenmeden karşılaştırılmaz
 BILL_ACCOUNTS = {"Nestshipper": ("Aspol", "Atolye")}
 BILL_GAP_SHARE = Decimal("0.01")
+# Rexven sipariş gününü yazar, firma etiketin kesildiği günü: firma günü ortalama 1 gün sonra
+# (Parknes ve ShipHunt günlük kıyasında sapma 1 gün kaydırınca en düşük)
+LABEL_LAG = timedelta(days=1)
 BILL_GAP_USD = Decimal("500")
 # Firma faturası ABD saatine göre (Parknes Teksas): gün sınırı kaymasın
 BILL_TZ = "America/Chicago"
@@ -1456,77 +1510,26 @@ def spot_notify(conn: psycopg.Connection, now: datetime, send: Any) -> int:
         if s["durum"] == "zarar" and key not in sent:
             keys.append(key)
             rows.append({"Firma": s["carrier"], "Tarih": day_text(s["day"]), "Sipariş": s["order_id"],
-                         "Kesilen": f"{s['kesilen']:.2f} $", "Etiket": f"{s['etiket']:.2f} $", "Marj": f"%{s['marj']:.0f}"})
+                         "Kesilen": f"{s['kesilen']:.2f} $", "Firmanın kestiği": f"{s['firma']:.2f} $", "Rexven kaydı": f"{s['etiket']:.2f} $",
+                         "Marj": f"%{s['marj']:.0f}"})
     stale_key = f"dokum|{until.isoformat()}|{today.isocalendar()[1]}"
     stale = (today - until).days > STALE_DUMP_DAYS and stale_key not in sent
-    products = []
-    for s in product_checks(conn, today - timedelta(days=SPOT_DAYS), today - timedelta(days=1), today.isoformat(), PLATFORMS):
-        key = f"urun|{s['order_id']}"
-        if s["durum"] == "zarar" and key not in sent:
-            keys.append(key)
-            products.append({"Platform": s["platform"], "Tarih": day_text(s["day"]), "Sipariş": s["order_id"], "Üretici": s["uretici"],
-                             "Alınan": f"{s['satis']:.2f} {s['currency']}", "Ödenen": f"{s['maliyet']:.2f} {s['currency']}", "Marj": f"%{s['marj']:.0f}"})
-    if not rows and not stale and not products:
+    if not rows and not stale:
         return 0
     panel = os.environ.get("PUSULA_PANEL_URL", "")
     link = f" · [Kârlılık › Kargo]({panel.rstrip('/')}/#/finans/karlilik)" if panel else ""
     if rows:
         slides = [{"type": "table", "title": f"Zararına sipariş · {len(rows)}",
                    "data": {"headers": list(rows[0]), "rows": rows}}]
-        send(f"*Rastgele kargo kontrolü:* {len(rows)} siparişte etiket, satıcıdan kesilen kargodan pahalı{link}", users,
+        send(f"*Rastgele kargo kontrolü:* {len(rows)} siparişte kargo firmasının kestiği, satıcıdan kesilen kargodan fazla{link}", users,
              card={"title": f"Kargo kontrolü · {now:%d.%m.%Y}", "theme": "modern-inline"}, slides=slides)
-    if products:
-        slides = [{"type": "table", "title": f"Zararına ürün · {len(products)}", "data": {"headers": list(products[0]), "rows": products}}]
-        send(f"*Rastgele ürün kontrolü:* {len(products)} siparişte üreticiye satıcıdan alınandan fazla ödenmiş{link}", users,
-             card={"title": f"Ürün kontrolü · {now:%d.%m.%Y}", "theme": "modern-inline"}, slides=slides)
     if stale:
         keys.append(stale_key)
         send(f"*Kargo etiket dökümü {day_text(until)} tarihli* ({(today - until).days} gün): rastgele kontroller ve kargo uyarıları "
              f"güncel değil. Rexven'den yeni rexven-shipping.csv alınıp yüklenmeli.{link}", users)
     with conn.cursor() as cur:
         cur.executemany("INSERT INTO fin_kargo_alert_log (key) VALUES (%s) ON CONFLICT DO NOTHING", [(k,) for k in keys])
-    return len(rows) + len(products) + int(stale)
-
-
-# --- rastgele ürün kontrolü: satıcıdan alınan ↔ üreticiye ödenen --------------------------------
-
-PRODUCT_LOW_MARGIN = Decimal("0.05")
-
-
-def product_checks(conn: psycopg.Connection, start: date, end: date, seed: str, plats: Sequence[str]) -> list[dict[str, Any]]:
-    """Platform başına dönemi SPOT_BUCKETS dilime böler, her dilimden rastgele bir sipariş:
-    satıcının cüzdanından düşen ürün bedeli ↔ üreticinin cüzdanına geçen tutar. İptal edilmiş
-    (net sıfır) siparişler alınmaz. Aynı tohum aynı örnekleri verir."""
-    conn.execute(ORDER_SQL)
-    rows = conn.execute(
-        """
-        WITH o AS (
-            SELECT order_id, min(day) AS d, min(platform) AS platform, min(currency) AS currency,
-                   sum(satis) AS satis, sum(maliyet) AS maliyet, max(supplier_id) AS sid
-            FROM fin_platform_order_products WHERE day BETWEEN %(a)s AND %(b)s AND platform = ANY(%(p)s) GROUP BY order_id
-        ), m AS (
-            SELECT *, floor((d - %(a)s::date) * %(n)s::numeric / (%(b)s::date - %(a)s::date + 1)) AS dilim FROM o WHERE satis > 0
-        ), r AS (
-            SELECT *, row_number() OVER (PARTITION BY platform, dilim ORDER BY md5(order_id || %(seed)s)) AS sira FROM m
-        )
-        SELECT r.platform, r.d, r.order_id, r.currency, r.satis, r.maliyet, coalesce(s.name, '') FROM r
-        LEFT JOIN fin_platform_suppliers s ON s.supplier_id = r.sid WHERE sira = 1 ORDER BY r.platform, r.d
-        """,
-        {"a": start, "b": end, "n": SPOT_BUCKETS, "seed": seed, "p": list(plats)},
-    ).fetchall()
-    out = []
-    for platform, d, order_id, currency, satis, maliyet, supplier in rows:
-        satis, maliyet = Decimal(satis), Decimal(maliyet)
-        margin = (satis - maliyet) / satis if satis else Decimal("0")
-        out.append(
-            {
-                "platform": platform, "day": d, "order_id": order_id, "currency": currency, "uretici": supplier,
-                "satis": round(satis, 2), "maliyet": round(maliyet, 2), "fark": round(satis - maliyet, 2),
-                "marj": float(round(margin * 100, 1)),
-                "durum": "zarar" if maliyet > satis else "dusuk" if margin < PRODUCT_LOW_MARGIN else "ok",
-            }
-        )
-    return out
+    return len(rows) + int(stale)
 
 
 # --- gerçek kargo marjı: kargo firmasının kendi kaydına göre (Rexven'den bağımsız) ----------------
@@ -1646,3 +1649,95 @@ def real_alerts(conn: psycopg.Connection) -> list[dict[str, Any]]:
         for r in real_margin(conn, load_fx(conn, ORDER_DETAIL_FROM))["rows"]
         if r["uyari"]
     ]
+
+
+# --- ürün tarafı bağımsız kontrol: üreticiye giden para (banka) ↔ Rexven'in üreticiye yazdığı -----
+#
+# Ürün maliyeti dışarıdan (kargo firması gibi) faturalanmaz; tek bağımsız iz bankadan üreticiye
+# giden ödemedir. Denge: Rexven'in yazdığı = bankadan ödenen + üretici cüzdan bakiyesindeki artış.
+# Dönem uçları bakiye kayıt günlerine hizalanır (bakiye haftalık/günlük kaydedilir).
+
+PRODUCER_BANK_CATEGORIES = ("uretici", "tedarikci")
+PRODUCER_GAP_SHARE = Decimal("0.02")  # açıklanmayan fark yazılanın %2'sini aşarsa uyarı
+# Bankadan çıkış ile Rexven'deki çekim arasında birkaç gün olur: dönem ucundaki tek büyük ödeme kısa
+# dönemi ±%10 oynatır, uzun dönemde birbirini götürür. Uyarı yalnız bu kadar uzun dönemde.
+PRODUCER_MIN_DAYS = 60
+
+
+def producer_balance(conn: psycopg.Connection, start: date, end: date) -> dict[str, Any] | None:
+    """LLC (dolar) üreticileri: dönem uçları en yakın bakiye kaydına hizalanır."""
+    def snap(d: date) -> tuple[date, Decimal] | None:
+        """d gününün sonuna kadarını kapsayan en yakın bakiye: (kapsadığı son gün, bakiye).
+        Cüzdan hareketlerinden hesaplanan geçmiş kayıt gün sonudur; senkronun "otomatik" kaydı gün
+        içinde alınır, o günün başı (önceki günün sonu) sayılır."""
+        row = conn.execute(
+            """
+            SELECT as_of - CASE WHEN notes LIKE '%%otomatik%%' THEN 1 ELSE 0 END AS kapsar, balance FROM fin_wallets
+            WHERE company_id = 'llc' AND kind = 'producer' AND currency = 'USD'
+              AND as_of - CASE WHEN notes LIKE '%%otomatik%%' THEN 1 ELSE 0 END <= %s
+            ORDER BY 1 DESC, as_of DESC LIMIT 1
+            """,
+            (d,),
+        ).fetchone()
+        return (row[0], Decimal(row[1])) if row else None
+
+    s0, s1 = snap(start - timedelta(days=1)), snap(end)
+    if not s0 or not s1 or s1[0] <= s0[0]:
+        return None
+    a, b = s0[0] + timedelta(days=1), s1[0]
+    yazilan = Decimal(conn.execute(
+        "SELECT coalesce(sum(maliyet), 0) FROM fin_platform_supplier_days WHERE currency = 'USD' AND day BETWEEN %s AND %s", (a, b)
+    ).fetchone()[0])
+    odenen = Decimal(conn.execute(
+        """
+        SELECT coalesce(sum(-t.amount), 0) FROM fin_transactions t JOIN fin_accounts ac ON ac.id = t.account_id
+        WHERE t.category_id = ANY(%s) AND t.currency = 'USD' AND ac.company_id = 'llc' AND t.booked_at BETWEEN %s AND %s
+        """,
+        (list(PRODUCER_BANK_CATEGORIES), a, b),
+    ).fetchone()[0])
+    artis = s1[1] - s0[1]
+    fark = yazilan - odenen - artis
+    return {
+        "from": a, "until": b, "yazilan": round(yazilan, 2), "odenen": round(odenen, 2),
+        "bakiye_bas": round(s0[1], 2), "bakiye_son": round(s1[1], 2), "artis": round(artis, 2), "fark": round(fark, 2),
+        "kisa": (b - a).days + 1 < PRODUCER_MIN_DAYS,
+        "uyari": (b - a).days + 1 >= PRODUCER_MIN_DAYS and yazilan > 0 and abs(fark) / yazilan >= PRODUCER_GAP_SHARE,
+    }
+
+
+def producer_samples(conn: psycopg.Connection, start: date, end: date, seed: str) -> dict[str, Any]:
+    """Bankadan üreticiye giden rastgele ödemeler: Rexven'de aynı tutarlı üretici cüzdan çekimi var mı
+    (uyarılardaki eşleşmeyle aynı kural). Rexven çekimleri yalnız taranan dönemde bilinir."""
+    from pusula.finance import alerts as fin_alerts
+
+    fin_alerts.ensure_schema(conn)
+    scanned = conn.execute("SELECT min(paid_at)::date FROM fin_producer_payouts").fetchone()
+    first = max(start, scanned[0]) if scanned and scanned[0] else None
+    if first is None or first > end:
+        return {"from": None, "until": None, "rows": []}
+    txs = conn.execute(
+        """
+        SELECT t.id, t.booked_at, t.amount, t.currency, coalesce(nullif(t.counterparty, ''), left(t.description, 60)), ac.company_id,
+               (SELECT status FROM fin_alerts al WHERE al.tx_id = t.id AND al.kind = 'uretici')
+        FROM fin_transactions t JOIN fin_accounts ac ON ac.id = t.account_id
+        WHERE t.category_id = ANY(%s) AND t.amount < 0 AND t.booked_at BETWEEN %s AND %s
+        ORDER BY md5(t.id::text || %s) LIMIT %s
+        """,
+        (list(PRODUCER_BANK_CATEGORIES), first, end, seed, SPOT_BUCKETS),
+    ).fetchall()
+    payouts, _ = fin_alerts.load_payouts(conn, first - timedelta(days=fin_alerts.PAYOUT_AFTER))
+    names = dict(conn.execute("SELECT wallet_id, producer FROM fin_payout_scans").fetchall())
+    from types import SimpleNamespace
+
+    pays = [SimpleNamespace(id=r[0], booked_at=r[1], amount=Decimal(r[2]), currency=r[3]) for r in txs]
+    match = fin_alerts.payout_matches(pays, payouts)
+    rows = []
+    for tid, d, amount, cur, who, company, status in sorted(txs, key=lambda r: r[1]):
+        p = match.get(tid)
+        rows.append({
+            "day": d, "sirket": company, "alici": who, "tutar": round(-Decimal(amount), 2), "currency": cur,
+            "rexven_gun": p.paid_at.date() if p else None, "rexven_tutar": round(p.amount, 2) if p else None,
+            "uretici": names.get(p.wallet_id, "") if p else "",
+            "karar": status or "",
+        })
+    return {"from": first, "until": end, "rows": rows}
