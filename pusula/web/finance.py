@@ -1119,24 +1119,21 @@ def kargo_checks(start: str | None = None, end: str | None = None, seed: str = "
     first, last = date_range(start, end, today)
     with connect() as conn:
         samples = platforms.spot_checks(conn, first, last, seed or today.isoformat())
+        weeks = platforms.spot_weeks(conn, first, last, seed or today.isoformat())
+        missing = platforms.spot_missing(conn, first, last)
         alerts = platforms.kargo_alerts(conn)
-    return jsonable_encoder({"samples": samples, **alerts})
+    return jsonable_encoder({"samples": samples, "weeks": weeks, "dokum_yok": missing, **alerts})
 
 
 @router.get("/platforms/product-checks")
-def product_checks(company: str = views.ALL, start: str | None = None, end: str | None = None, seed: str = "") -> Any:
-    """Platform başına rastgele sipariş: satıcıdan alınan ürün bedeli ↔ üreticiye ödenen."""
+def producer_checks(start: str | None = None, end: str | None = None, seed: str = "") -> Any:
+    """Ürün tarafı bağımsız kontrol: üretici para dengesi (banka ↔ Rexven) ve rastgele banka ödemesi ↔ Rexven çekimi."""
     today = _now().date()
     first, last = date_range(start, end, today)
-    if company == views.ALL:
-        plats: tuple[str, ...] = platforms.PLATFORMS
-    elif company in PLATFORM_COMPANY:
-        plats = PLATFORM_COMPANY[company]
-    else:
-        raise HTTPException(status_code=400, detail="Bilinmeyen şirket")
     with connect() as conn:
-        samples = platforms.product_checks(conn, first, last, seed or today.isoformat(), plats)
-    return jsonable_encoder({"samples": samples, "from": first, "until": last})
+        balance = platforms.producer_balance(conn, first, last)
+        samples = platforms.producer_samples(conn, first, last, seed or today.isoformat())
+    return jsonable_encoder({"denge": balance, "odemeler": samples})
 
 
 # Finans kartları ekip koordinasyonu için yalnız bu kanala gider (başka kanal seçilemez)

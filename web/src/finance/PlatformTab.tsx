@@ -127,7 +127,7 @@ export function PlatformTab({ scope, start, end, tick, reload }: TabProps) {
       {view === "urun" ? (
         <>
           <ProductView data={data} rows={rows} active={active} inUsd={inUsd} cur={cur} />
-          <ProductChecks scope={scope} start={start} end={end} tick={tick} active={active} />
+          <ProducerChecks start={start} end={end} tick={tick} />
         </>
       ) : (
         <CargoView data={data} rows={rows} active={active} reload={reload} range={[start, end]} tick={tick} />
@@ -844,13 +844,27 @@ function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void 
 }
 
 interface KargoChecksData {
-  samples: { carrier: string; day: string; order_id: string; platform: PlatformId; kesilen: number; etiket: number; firma: number | null; fark: number; marj: number; durum: "ok" | "dusuk" | "zarar" }[];
+  samples: { carrier: string; day: string; order_id: string; platform: PlatformId; kesilen: number; etiket: number; firma: number; fark: number; marj: number; durum: "ok" | "dusuk" | "zarar" }[];
+  weeks: {
+    carrier: string;
+    from: string;
+    until: string;
+    firma_adet: number;
+    rexven_adet: number;
+    firma: number;
+    rexven: number;
+    satici: number;
+    kayit_marj: number;
+    gercek_marj: number;
+  }[];
+  dokum_yok: string[];
   from: string | null;
   until: string | null;
   alerts: { carrier: string; kind: "zarar" | "fiyat" | "marj" | "fatura"; text: string; orders: { day: string; order_id: string; kesilen: number; etiket: number }[] }[];
 }
 
 const CHECK_LABEL = { ok: "doğru", dusuk: "marj düşük", zarar: "zararına" } as const;
+const pct1 = (v: number) => `%${v.toLocaleString("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`;
 const CHECK_TONE = { ok: "good", dusuk: "warning", zarar: "critical" } as const;
 const ALERT_LABEL = { zarar: "Zararına etiket", fiyat: "Fiyat artışı", marj: "Marj düşüşü", fatura: "Firma faturası fazla" } as const;
 
@@ -897,17 +911,20 @@ function KargoChecks({ start, end, tick }: { start: string; end: string; tick: n
 
       <section className="card" data-share>
         <div className="card-head">
-          <h2>Rastgele sipariş kontrolü · firma başına 5 · {day(start)} – {day(end)}</h2>
+          <h2>Rastgele kontrol · kargo firmasının kendi dökümüne göre · {day(start)} – {day(end)}</h2>
           <button className="btn" data-share-skip onClick={() => setSeed(Math.random().toString(36).slice(2, 8))}>
             Yeni örnek
           </button>
-          {carriers.length ? <ShareButton finans buyuk kart="kargo-kontrol" baslik={`Rastgele kargo kontrolü · ${day(start)} – ${day(end)}`} /> : null}
+          {carriers.length || data.weeks.length ? (
+            <ShareButton finans buyuk kart="kargo-kontrol" baslik={`Rastgele kargo kontrolü · ${day(start)} – ${day(end)}`} />
+          ) : null}
         </div>
         <div className="card-body">
           <p className="muted fin-note">
-            Dönem beş dilime bölünür, her dilimden rastgele bir sipariş seçilir: panelde satıcıdan kesilen kargo ücreti, Rexven'in kaydettiği etiket maliyeti
-            ve firmanın kendi panel dökümünde aynı etiket için kestiği (etiket − iade + ek ücret; şimdilik ShipHunt, etiket numarasıyla eşleşir). Firma
-            dökümü varsa fark ve marj ona göre hesaplanır; yoksa Rexven kaydına göre ve bu yalnız iç tutarlılıktır.
+            Örnekler yalnız kargo firmasının kendi panel dökümünden seçilir (Rexven'in iki kaydını birbiriyle kıyaslamaz). Döküm etiket numarası veriyorsa
+            (ShipHunt) sipariş sipariş: satıcıdan kesilen ↔ firmanın aynı gönderi için kestiği (etiket − iade + ek ücret) ↔ Rexven kaydı. Vermiyorsa
+            (Parknes, Nestshipper) rastgele haftalar, etiket başına; Rexven sipariş gününü firma etiket gününü yazdığı için Rexven haftası 1 gün geriden
+            alınır, hafta sınırında yine birkaç puan oynama olur.
           </p>
           {carriers.length ? (
             <div className="table-wrap">
@@ -918,11 +935,11 @@ function KargoChecks({ start, end, tick }: { start: string; end: string; tick: n
                     <th>Tarih</th>
                     <th>Sipariş</th>
                     <th>Platform</th>
-                    <th className="num">Panelde kesilen</th>
-                    <th className="num">Rexven kaydı</th>
+                    <th className="num">Satıcıdan kesilen</th>
                     <th className="num">Firmanın kestiği</th>
+                    <th className="num">Rexven kaydı</th>
                     <th className="num">Fark</th>
-                    <th className="num">Marj</th>
+                    <th className="num">Gerçek marj</th>
                     <th />
                   </tr>
                 </thead>
@@ -934,8 +951,10 @@ function KargoChecks({ start, end, tick }: { start: string; end: string; tick: n
                       <td className="tabular">{s.order_id}</td>
                       <td>{LABEL[s.platform] ?? s.platform}</td>
                       <td className="num">{money(s.kesilen, "USD", 2)}</td>
-                      <td className="num">{money(s.etiket, "USD", 2)}</td>
-                      <td className="num">{s.firma === null ? <span className="muted">döküm yok</span> : money(s.firma, "USD", 2)}</td>
+                      <td className="num">
+                        <strong>{money(s.firma, "USD", 2)}</strong>
+                      </td>
+                      <td className={`num ${s.etiket !== s.firma ? "neg" : "muted"}`}>{money(s.etiket, "USD", 2)}</td>
                       <td className={`num ${s.fark < 0 ? "neg" : ""}`}>{money(s.fark, "USD", 2)}</td>
                       <td className={`num ${s.marj < 0 ? "neg" : ""}`}>%{s.marj.toLocaleString("tr-TR")}</td>
                       <td>
@@ -946,92 +965,180 @@ function KargoChecks({ start, end, tick }: { start: string; end: string; tick: n
                 </tbody>
               </table>
             </div>
-          ) : (
-            <div className="empty">Bu dönemde eşleşen sipariş yok.</div>
-          )}
+          ) : null}
+          {data.weeks.length ? (
+            <>
+              <h3 className="fin-h3">Rastgele haftalar · etiket başına</h3>
+              <div className="table-wrap">
+                <table className="board fin-table">
+                  <thead>
+                    <tr>
+                      <th>Firma</th>
+                      <th>Hafta</th>
+                      <th className="num">Etiket (firma / Rexven)</th>
+                      <th className="num">Satıcıdan kesilen</th>
+                      <th className="num">Firmanın kestiği</th>
+                      <th className="num">Rexven kaydı</th>
+                      <th className="num">Kayda göre marj</th>
+                      <th className="num">Gerçek marj</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.weeks.map((w, i) => (
+                      <tr key={`${w.carrier}-${w.from}`} className={i > 0 && data.weeks[i - 1].carrier !== w.carrier ? "fin-sub" : undefined}>
+                        <td>{i === 0 || data.weeks[i - 1].carrier !== w.carrier ? <strong>{w.carrier}</strong> : ""}</td>
+                        <td>
+                          {day(w.from)} – {day(w.until)}
+                        </td>
+                        <td className="num">
+                          {w.firma_adet.toLocaleString("tr-TR")} / {w.rexven_adet.toLocaleString("tr-TR")}
+                        </td>
+                        <td className="num">{money(w.satici, "USD", 2)}</td>
+                        <td className="num">
+                          <strong>{money(w.firma, "USD", 2)}</strong>
+                        </td>
+                        <td className="num">{money(w.rexven, "USD", 2)}</td>
+                        <td className="num">{pct1(w.kayit_marj)}</td>
+                        <td className={`num ${w.gercek_marj < w.kayit_marj - 2 ? "neg" : ""}`}>
+                          <strong>{pct1(w.gercek_marj)}</strong>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          ) : null}
+          {!carriers.length && !data.weeks.length ? <div className="empty">Bu dönemde firma dökümü yok.</div> : null}
+          {data.dokum_yok.length ? (
+            <p className="muted fin-note">
+              Kendi dökümü yüklenmemiş, kontrol edilemeyen: {data.dokum_yok.join(", ")}. Panellerinden işlem dökümü gelince eklenir.
+            </p>
+          ) : null}
         </div>
       </section>
     </>
   );
 }
 
-interface ProductChecksData {
-  samples: {
-    platform: PlatformId;
-    day: string;
-    order_id: string;
-    currency: string;
-    uretici: string;
-    satis: number;
-    maliyet: number;
+interface ProducerChecksData {
+  denge: {
+    from: string;
+    until: string;
+    yazilan: number;
+    odenen: number;
+    bakiye_bas: number;
+    bakiye_son: number;
+    artis: number;
     fark: number;
-    marj: number;
-    durum: "ok" | "dusuk" | "zarar";
-  }[];
+    kisa: boolean;
+    uyari: boolean;
+  } | null;
+  odemeler: {
+    from: string | null;
+    until: string | null;
+    rows: {
+      day: string;
+      sirket: string;
+      alici: string;
+      tutar: number;
+      currency: string;
+      rexven_gun: string | null;
+      rexven_tutar: number | null;
+      uretici: string;
+      karar: string;
+    }[];
+  };
 }
 
-/** Platform başına dönemin beş diliminden rastgele birer sipariş: satıcıdan alınan ürün bedeli ↔ üreticiye ödenen. */
-function ProductChecks({ scope, start, end, tick, active }: { scope: string; start: string; end: string; tick: number; active: Pick }) {
+const KARAR: Record<string, string> = { guven: "güvenilir işaretli", riskli: "riskli işaretli", acik: "uyarı açık", kapandi: "kapandı" };
+
+/** Ürün tarafı bağımsız kontrol: üreticiye giden para bankadan izlenir (ürün maliyeti dışarıdan faturalanmaz). */
+function ProducerChecks({ start, end, tick }: { start: string; end: string; tick: number }) {
   const [seed, setSeed] = useState(() => new Date().toISOString().slice(0, 10));
-  const { data, error } = useFin<ProductChecksData>(`/api/finance/platforms/product-checks?company=${scope}&start=${start}&end=${end}&seed=${seed}`, tick);
-  if (!data) return error ? <div className="banner error">Ürün kontrolü alınamadı: {error.message}</div> : null;
-  const samples = data.samples.filter((s) => active === "tumu" || s.platform === active);
+  const { data, error } = useFin<ProducerChecksData>(`/api/finance/platforms/product-checks?start=${start}&end=${end}&seed=${seed}`, tick);
+  if (!data) return error ? <div className="banner error">Üretici kontrolü alınamadı: {error.message}</div> : null;
+  const d = data.denge;
+  const rows = data.odemeler.rows;
 
   return (
     <section className="card" data-share>
       <div className="card-head">
-        <h2>
-          Rastgele ürün kontrolü · platform başına 5 · {day(start)} – {day(end)}
-        </h2>
+        <h2>Üreticiye giden para · banka ↔ Rexven</h2>
         <button className="btn" data-share-skip onClick={() => setSeed(Math.random().toString(36).slice(2, 8))}>
           Yeni örnek
         </button>
-        {samples.length ? <ShareButton finans buyuk kart="urun-kontrol" baslik={`Rastgele ürün kontrolü · ${day(start)} – ${day(end)}`} /> : null}
+        {d || rows.length ? <ShareButton finans buyuk kart="uretici-kontrol" baslik={`Üreticiye giden para · ${day(start)} – ${day(end)}`} /> : null}
       </div>
       <div className="card-body">
         <p className="muted fin-note">
-          Dönem beş dilime bölünür, her dilimden rastgele bir sipariş seçilir: satıcının cüzdanından düşen ürün bedeli ile üreticinin cüzdanına geçen
-          tutar (iptaller düşülü). Üreticiye satıcıdan alınandan fazla ödenmişse zararına; marj %5'in altındaysa düşük. Sipariş numarasıyla Rexven
-          panelinde satıcı ve üretici cüzdanı açılıp elle doğrulanabilir.
+          Ürün maliyetinin dışarıda bağımsız bir izi yok; tek iz bankadan üreticiye giden ödeme. Denge: Rexven'in üreticilere yazdığı = bankadan ödenen +
+          üretici cüzdanlarındaki bakiye artışı (LLC, dolar; dönem uçları bakiye kayıt günlerine hizalanır). Açıklanmayan fark yazılanın %2'sini aşarsa
+          uyarı. Altta rastgele beş banka ödemesi: Rexven'de aynı tutarlı üretici cüzdan çekimi var mı.
         </p>
-        {samples.length ? (
-          <div className="table-wrap">
-            <table className="board fin-table">
-              <thead>
-                <tr>
-                  <th>Platform</th>
-                  <th>Tarih</th>
-                  <th>Sipariş</th>
-                  <th>Üretici</th>
-                  <th className="num">Satıcıdan alınan</th>
-                  <th className="num">Üreticiye ödenen</th>
-                  <th className="num">Fark</th>
-                  <th className="num">Marj</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {samples.map((s, i) => (
-                  <tr key={`${s.platform}-${s.order_id}`} className={i > 0 && samples[i - 1].platform !== s.platform ? "fin-sub" : undefined}>
-                    <td>{i === 0 || samples[i - 1].platform !== s.platform ? <strong>{LABEL[s.platform] ?? s.platform}</strong> : ""}</td>
-                    <td>{day(s.day)}</td>
-                    <td className="tabular">{s.order_id}</td>
-                    <td>{s.uretici || "—"}</td>
-                    <td className="num">{money(s.satis, s.currency, 2)}</td>
-                    <td className="num">{money(s.maliyet, s.currency, 2)}</td>
-                    <td className={`num ${s.fark < 0 ? "neg" : ""}`}>{money(s.fark, s.currency, 2)}</td>
-                    <td className={`num ${s.marj < 0 ? "neg" : ""}`}>%{s.marj.toLocaleString("tr-TR")}</td>
-                    <td>
-                      <span className={`badge ${CHECK_TONE[s.durum]}`}>{CHECK_LABEL[s.durum]}</span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {d?.kisa ? (
+          <p className="muted fin-note">
+            Dönem 60 günden kısa: bankadan çıkış ile Rexven'deki çekim arasında birkaç gün olduğundan dönem ucundaki tek büyük ödeme farkı ±%10
+            oynatabilir; uyarı uzun dönemde verilir.
+          </p>
+        ) : null}
+        {d ? (
+          <div className="tiles fin-tiles">
+            <StatTile label="Rexven'in üreticiye yazdığı" value={money(d.yazilan)} expected={`${day(d.from)} – ${day(d.until)}`} />
+            <StatTile label="Bankadan üreticiye giden" value={money(d.odenen)} expected="Tedarikçi + Üretici ödemesi" />
+            <StatTile label="Üretici bakiyesi artışı" value={money(d.artis)} expected={`${money(d.bakiye_bas)} → ${money(d.bakiye_son)}`} />
+            <StatTile
+              label="Açıklanmayan"
+              value={money(d.fark)}
+              tone={d.uyari ? "critical" : d.kisa ? undefined : "good"}
+              expected={`yazılanın ${pct(d.fark, d.yazilan)}'i · eksi: bankadan fazla gitmiş`}
+            />
           </div>
         ) : (
-          <div className="empty">Bu dönemde sipariş ayrıntısı yok (sipariş bazlı ürün kaydı Temmuz 2026'dan beri tutulur).</div>
+          <div className="empty">Dönem için üretici bakiyesi kaydı yok.</div>
         )}
+        {rows.length ? (
+          <>
+            <h3 className="fin-h3">
+              Rastgele banka ödemeleri · {day(data.odemeler.from)} – {day(data.odemeler.until)}
+            </h3>
+            <div className="table-wrap">
+              <table className="board fin-table">
+                <thead>
+                  <tr>
+                    <th>Tarih</th>
+                    <th>Alıcı (banka)</th>
+                    <th className="num">Bankadan giden</th>
+                    <th>Rexven çekimi</th>
+                    <th className="num">Rexven tutarı</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={`${r.day}-${r.alici}-${r.tutar}`}>
+                      <td>{day(r.day)}</td>
+                      <td>
+                        {r.alici}
+                        <div className="muted">{r.sirket === "tr" ? "Rexven TR" : "Rexven LLC"}</div>
+                      </td>
+                      <td className="num">{money(r.tutar, r.currency, 2)}</td>
+                      <td>{r.rexven_gun ? `${day(r.rexven_gun)} · ${r.uretici || "—"}` : <span className="muted">bulunamadı</span>}</td>
+                      <td className="num">{r.rexven_tutar === null ? "—" : money(r.rexven_tutar, r.currency, 2)}</td>
+                      <td>
+                        {r.rexven_gun ? (
+                          <span className="badge good">eşleşti</span>
+                        ) : (
+                          <span className={`badge ${r.karar === "guven" ? "good" : "warning"}`}>{KARAR[r.karar] ?? "karşılığı yok"}</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : null}
       </div>
     </section>
   );
