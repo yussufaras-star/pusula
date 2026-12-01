@@ -1235,3 +1235,31 @@ def kargo_status(conn: psycopg.Connection, fx: FxTable, today: date) -> dict[str
         "fatura": bills,
         "normal": not alerts and not borc and not stale,
     }
+
+
+# --- Lexware (GmbH muhasebesi): kargo firmasına ödenen faturalar → mutabakatta ödeme ------------
+
+# Fişteki karşı taraf adının başı → kargo firması. Deutsche Post da DHL Almanya faturası keser.
+LEXWARE_CARRIERS = (("dhl", "DHL Almanya (GmbH)"), ("deutsche post", "DHL Almanya (GmbH)"))
+LEXWARE_NOTE = "Lexware "
+
+
+def lexware_carrier(contact: str) -> str | None:
+    name = contact.strip().lower()
+    return next((carrier for prefix, carrier in LEXWARE_CARRIERS if name.startswith(prefix)), None)
+
+
+def save_lexware(conn: psycopg.Connection, vouchers: Iterable[Any]) -> int:
+    """Ödenmiş kargo faturaları elle kayıt tablosuna 'odeme' olarak; her senkronda Lexware
+    kayıtları silinip yeniden yazılır (fiş no notta, elle girilenlere dokunulmaz)."""
+    from pusula.finance.providers.lexware import PAID
+
+    rows = [(c, v) for v in vouchers if v.status in PAID and (c := lexware_carrier(v.contact))]
+    conn.execute(MANUAL_SQL)
+    conn.execute("DELETE FROM fin_kargo_manual WHERE kind = 'odeme' AND note LIKE %s", (LEXWARE_NOTE + "%",))
+    with conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO fin_kargo_manual (carrier, kind, day, amount, currency, note) VALUES (%s, 'odeme', %s, %s, %s, %s)",
+            [(c, v.day, v.amount, v.currency, f"{LEXWARE_NOTE}{v.number} · {v.contact}"[:200]) for c, v in rows],
+        )
+    return len(rows)

@@ -243,3 +243,13 @@ def test_kargo_notify_sends_each_alert_once(monkeypatch) -> None:
 def test_dhl_label_is_gmbh_account_not_parknes() -> None:
     assert platforms.LABEL_CARRIER["dhl"] == platforms.carrier_of("DHL Express Germany") == "DHL Almanya (GmbH)"
     assert platforms.LABEL_CARRIER["parkbey"] == "Parknes (DHL)"
+
+
+def test_lexware_carrier_and_voucher_parse() -> None:
+    from pusula.finance.providers import lexware
+
+    assert platforms.lexware_carrier("Dhl Paket GmbH") == platforms.lexware_carrier("Deutsche Post AG,") == "DHL Almanya (GmbH)"
+    assert platforms.lexware_carrier("Bmw Bank GmbH") is None
+    v = lexware.parse({"voucherType": "purchasecreditnote", "voucherNumber": "A1", "voucherDate": "2026-11-20T00:00:00.000+01:00",
+                       "contactName": "Dhl Paket GmbH", "totalAmount": 12.5, "currency": "EUR", "voucherStatus": "paid"})
+    assert v.day.isoformat() == "2026-11-20" and v.amount == -12.5 and v.status in lexware.PAID
