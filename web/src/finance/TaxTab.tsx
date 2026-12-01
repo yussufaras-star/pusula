@@ -3,7 +3,7 @@ import { Fragment, useState } from "react";
 import { api, ApiError } from "../api";
 import { StatTile } from "../components/StatTile";
 import { day, istanbulToday, money, short, usd } from "./format";
-import type { TaxPayload, TaxStructure, Wallet, WalletKind } from "./types";
+import type { TaxAdvice, TaxPayload, TaxStructure, Wallet, WalletKind } from "./types";
 import { Field, FxNote, Loading, Modal, useFin, type TabProps } from "./ui";
 
 // Şimdilik yalnız Rexven LLC: GmbH ve TR sonra.
@@ -69,6 +69,8 @@ export function TaxTab({ scope, start, end, tick }: TabProps) {
           title={usd(b.net_assets_usd)}
         />
       </div>
+
+      {data.advice.length ? <AdviceCard items={data.advice} /> : null}
 
       <section className="card">
         <div className="card-head">
@@ -538,5 +540,32 @@ function SettingsForm({ data, onClose, onSaved }: { data: TaxPayload; onClose: (
         </button>
       </div>
     </Modal>
+  );
+}
+
+const ADVICE_BADGE: Record<TaxAdvice["tone"], string> = { oneri: "good", dikkat: "warning", bilgi: "neutral" };
+const ADVICE_LABEL: Record<TaxAdvice["tone"], string> = { oneri: "Öneri", dikkat: "Dikkat", bilgi: "Bilgi" };
+
+function AdviceCard({ items }: { items: TaxAdvice[] }) {
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Öneriler · LLC mi, C-Corp mu?</h2>
+      </div>
+      <div className="card-body">
+        <ul className="fin-advice">
+          {items.map((a) => (
+            <li key={a.title}>
+              <span className={`badge ${ADVICE_BADGE[a.tone]}`}>{ADVICE_LABEL[a.tone]}</span> <strong>{a.title}</strong>
+              <p>{a.text}</p>
+            </li>
+          ))}
+        </ul>
+        <p className="muted fin-note">
+          Yalnız ABD federal vergisi; Türkiye tarafı ve eyalet vergisi dahil değil. Yıl sonu tahmini kâr üzerinden hesaplanır, kâr değiştikçe
+          güncellenir. Karar öncesi muhasebeciyle teyit edin.
+        </p>
+      </div>
+    </section>
   );
 }
