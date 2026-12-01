@@ -70,9 +70,9 @@ def test_card_names_each_stale_account_with_date() -> None:
 
 
 def test_kargo_lines_normal_and_attention() -> None:
-    ok = {"dokum": "2026-11-30", "dokum_eski": False, "uyarilar": [], "borc": [], "normal": True,
-          "fatura": [{"firma": "Parknes (DHL)", "fark": 120.0, "uyari": False, "until": "2026-11-29"}]}
-    assert fs.kargo_lines(ok) == ["her şey normal (etiket dökümü 30 Kasım)", "Parknes (DHL) faturası Rexven kaydıyla tutarlı (+$120)"]
+    ok = {"dokum": "2026-11-30", "dokum_eski": False, "uyarilar": [], "borc": [], "normal": True, "fatura": [],
+          "gercek": [{"firma": "Parknes (DHL)", "gercek": 27.3, "kayit": 27.7, "kaynak": "firma dökümü"}]}
+    assert fs.kargo_lines(ok) == ["her şey normal (etiket dökümü 30 Kasım)", "Parknes (DHL) gerçek marj %27,3 (Rexven kaydı %27,7; firma dökümü)"]
     bad = {"dokum": "2026-11-01", "dokum_eski": True, "normal": False, "fatura": [],
            "uyarilar": [{"firma": "Nestshipper", "tur": "Fiyat artışı", "metin": "etiket başı 6 $ → 8 $"}],
            "borc": [{"firma": "Parknes (DHL)", "usd": -1500.0, "tarih": "2026-11-30"}]}
@@ -94,3 +94,15 @@ def test_card_kargo_section() -> None:
     assert "Kargo" in html and "Her şey normal" in html
     s["kargo"] = None
     assert "Her şey normal" not in finance_card.render_html(s)  # hesaplanamazsa bölüm yok
+
+
+
+def test_real_margin_row_flags_when_carrier_charges_more() -> None:
+    from decimal import Decimal as D
+
+    from pusula.finance import platforms
+
+    ok = platforms._real_row("Parknes (DHL)", "firma dökümü", date(2026, 8, 21), date(2026, 11, 29), D("101"), 10, D("100"), D("140"))
+    assert ok["kayit_marj"] == 28.6 and ok["gercek_marj"] == 27.9 and not ok["uyari"]
+    bad = platforms._real_row("X", "avans bakiyesi", date(2026, 12, 1), date(2026, 12, 7), D("110"), 10, D("100"), D("140"))
+    assert bad["gercek_marj"] == 21.4 and bad["uyari"]  # firma kayıttan %10 fazla kesmiş: 7 puan düşük

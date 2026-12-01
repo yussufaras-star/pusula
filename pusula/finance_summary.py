@@ -237,7 +237,8 @@ def kargo_lines(k: dict[str, Any]) -> list[str]:
             out.append(f"{dokum}: kontroller eski, yeni döküm yüklenmeli")
         elif not k["uyarilar"]:
             out.append(f"fiyat ve marj normal ({dokum})")
-    for b in k.get("fatura", []):
-        if not b["uyari"]:  # fazla kesim uyarılarda zaten yazar
-            out.append(f"{b['firma']} faturası Rexven kaydıyla tutarlı ({usd(b['fark'], sign=True)})")
+    for g in k.get("gercek", []):
+        if g["gercek"] is not None:
+            real, rec = (f"{v:.1f}".replace(".", ",") for v in (g["gercek"], g["kayit"]))
+            out.append(f"{g['firma']} gerçek marj %{real} (Rexven kaydı %{rec}; {g['kaynak']})")
     return out

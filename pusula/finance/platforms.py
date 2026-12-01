@@ -677,6 +677,7 @@ def screen(
         "kargo_gelir_all_usd": round(sum(all_gelir.values(), Decimal("0")), 2),
         "labels": label_profit(conn, start, end, platforms),
         "mutabakat": reconciliation(conn, fx, start, end, balances, today),
+        "gercek": real_margin(conn, fx),
         "carriers": carrier_rows(carriers, balances, fx, today, *balances_on(conn, start - timedelta(days=1))),
         "balances": [
             {"label": r.label, "kind": r.kind, "currency": r.currency, "amount": r.amount, "usd": round(usd(r.amount, r.currency, today), 2)}
@@ -1189,7 +1190,8 @@ CREATE TABLE IF NOT EXISTS fin_kargo_alert_log (
 );
 ALTER TABLE fin_kargo_alert_log ENABLE ROW LEVEL SECURITY;
 """
-ALERT_KIND_LABEL = {"zarar": "Zararına etiket", "fiyat": "Fiyat artışı", "marj": "Marj düşüşü", "fatura": "Firma faturası fazla"}
+ALERT_KIND_LABEL = {"zarar": "Zararına etiket", "fiyat": "Fiyat artışı", "marj": "Marj düşüşü", "fatura": "Firma faturası fazla",
+                    "gercek": "Gerçek marj düşük"}
 
 
 def alert_key(a: Mapping[str, Any], until: date) -> str:
@@ -1204,7 +1206,8 @@ def kargo_notify(conn: psycopg.Connection, now: datetime, send: Any) -> int:
     if not users:
         return 0
     data = kargo_alerts(conn)
-    if not data["alerts"]:
+    data["alerts"] += real_alerts(conn)
+    if not data["alerts"] or not data["until"]:
         return 0
     conn.execute(ALERT_LOG_SQL)
     sent = {r[0] for r in conn.execute("SELECT key FROM fin_kargo_alert_log").fetchall()}
@@ -1253,7 +1256,13 @@ def kargo_status(conn: psycopg.Connection, fx: FxTable, today: date) -> dict[str
         for b in bill_check(conn, date(2000, 1, 1), until or today)
     ]
     stale = until is None or (today - until).days > STALE_DUMP_DAYS
+    real = real_margin(conn, fx)["rows"]
+    for r in real:
+        if r["uyari"]:
+            alerts.append({"firma": r["carrier"], "tur": ALERT_KIND_LABEL["gercek"],
+                           "metin": f"firmanın kestiğine göre marj %{r['gercek_marj']:.1f}, Rexven kaydına göre %{r['kayit_marj']:.1f}"})
     return {
+        "gercek": [{"firma": r["carrier"], "gercek": r["gercek_marj"], "kayit": r["kayit_marj"], "kaynak": r["kaynak"]} for r in real],
         "dokum": until.isoformat() if until else None,
         "dokum_eski": stale,
         "uyarilar": alerts,
@@ -1389,3 +1398,118 @@ def product_checks(conn: psycopg.Connection, start: date, end: date, seed: str, 
             }
         )
     return out
+
+
+# --- gerçek kargo marjı: kargo firmasının kendi kaydına göre (Rexven'den bağımsız) ----------------
+#
+# Rexven'in etiket kaydı ile satıcıdan kesilen ikisi de Rexven'in kaydı. Firmanın gerçekte ne
+# kestiği üç bağımsız kaynaktan biriyle bulunur: (1) firmanın gönderi dökümü (Parknes defteri),
+# (2) firmanın faturaları (DHL Almanya, Lexware), (3) firma panelindeki iki tarihli avans bakiyesi
+# ve bankadan giden yüklemeler: kullanım = açılış + yükleme − kapanış.
+
+# Lexware faturası hangi etiket satırına ait; fatura gönderiden sonra kesilir (ayda ~2 kez)
+INVOICE_LABELS = {"DHL Almanya (GmbH)": ("dhl",)}
+INVOICE_LAG = timedelta(days=5)
+REAL_GAP_POINTS = Decimal("2")  # gerçek marj kayıttakinden bu kadar puan düşükse uyarı
+
+
+def _label_side(conn: psycopg.Connection, keys: Sequence[str], a: date, b: date, tz: str = "Europe/Istanbul") -> tuple[int, Decimal, Decimal]:
+    """Etiket adedi, Rexven etiket maliyeti, bu etiketlerin siparişlerinde satıcıdan kesilen kargo."""
+    row = conn.execute(
+        f"""
+        WITH o AS (SELECT order_id, sum(kargo_gelir) AS g FROM fin_platform_orders GROUP BY order_id)
+        SELECT count(*), coalesce(sum(l.cost), 0), coalesce(sum(o.g), 0)
+        FROM fin_shipping_labels l LEFT JOIN o USING (order_id)
+        WHERE l.carrier = ANY(%s) AND (l.ordered_at AT TIME ZONE '{tz}')::date BETWEEN %s AND %s
+        """,
+        (list(keys), a, b),
+    ).fetchone()
+    return int(row[0]), Decimal(row[1]), Decimal(row[2])
+
+
+def _real_row(carrier: str, kaynak: str, a: date, b: date, firma: Decimal, n: int, rexven: Decimal, satici: Decimal) -> dict[str, Any]:
+    kayit = (satici - rexven) / satici * 100 if satici else None
+    gercek = (satici - firma) / satici * 100 if satici else None
+    return {
+        "carrier": carrier, "kaynak": kaynak, "from": a, "until": b, "etiket": n,
+        "firma": round(firma, 2), "rexven": round(rexven, 2), "satici": round(satici, 2), "fark": round(firma - rexven, 2),
+        "kayit_marj": float(round(kayit, 1)) if kayit is not None else None,
+        "gercek_marj": float(round(gercek, 1)) if gercek is not None else None,
+        "uyari": kayit is not None and gercek is not None and kayit - gercek >= REAL_GAP_POINTS,
+    }
+
+
+def real_margin(conn: psycopg.Connection, fx: FxTable) -> dict[str, Any]:
+    conn.execute(ORDER_SQL)
+    conn.execute(BILL_SQL)
+    conn.execute(MANUAL_SQL)
+    rows: list[dict[str, Any]] = []
+
+    def usd(amount: Decimal, cur: str, d: date) -> Decimal:
+        return fx.to_usd(amount, cur, d) if cur != "USD" else amount
+
+    # (1) Firmanın gönderi dökümü: bill_check ile aynı kapsam (Rexven'in yarım son günü hariç)
+    for bc in bill_check(conn, date(2000, 1, 1), date(2100, 1, 1)):
+        n, rex, sat = _label_side(conn, BILL_LABELS[bc["carrier"]], bc["from"], bc["until"], BILL_TZ)
+        rows.append(_real_row(bc["carrier"], "firma dökümü", bc["from"], bc["until"], Decimal(bc["fatura"]), n, rex, sat))
+
+    # (2) Firmanın faturaları (Lexware): tam aylar; fatura INVOICE_LAG kadar sonra
+    for carrier, keys in INVOICE_LABELS.items():
+        inv = conn.execute(
+            "SELECT day, amount, currency FROM fin_kargo_manual WHERE kind = 'odeme' AND carrier = %s AND note LIKE %s",
+            (carrier, LEXWARE_NOTE + "%"),
+        ).fetchall()
+        if not inv:
+            continue
+        a = ORDER_DETAIL_FROM
+        b = max(r[0] for r in inv).replace(day=1) - timedelta(days=1)
+        if b <= a:
+            continue
+        firma = sum((usd(Decimal(r[1]), r[2], r[0]) for r in inv if a + INVOICE_LAG <= r[0] <= b + INVOICE_LAG), Decimal("0"))
+        n, rex, sat = _label_side(conn, keys, a, b)
+        rows.append(_real_row(carrier, "firma faturası", a, b, firma, n, rex, sat))
+
+    # (3) Avans bakiyesi: firma panelinden en az iki günlük bakiye girilmiş firmalar
+    covered = {r["carrier"] for r in rows}
+    days: dict[str, list[date]] = defaultdict(list)
+    for m in manual_entries(conn):
+        if m["kind"] == "bakiye" and m["day"] not in days[m["carrier"]]:
+            days[m["carrier"]].append(m["day"])
+    manual = manual_entries(conn)
+    waiting = []
+    label_keys: dict[str, list[str]] = defaultdict(list)
+    for k, name in LABEL_CARRIER.items():
+        label_keys[name].append(k)
+    for carrier, ds in sorted(days.items()):
+        if carrier in covered or carrier not in label_keys:
+            continue
+        if len(ds) < 2:
+            waiting.append({"carrier": carrier, "day": max(ds)})
+            continue
+        d1, d2 = min(ds), max(ds)
+
+        def bal(d: date) -> Decimal:
+            return sum((usd(Decimal(m["amount"]), m["currency"], d) for m in manual if m["kind"] == "bakiye" and m["carrier"] == carrier and m["day"] == d), Decimal("0"))
+
+        paid = sum((usd(v, cur, d) for d, cur, cp, v in kargo_costs(conn, d1 + timedelta(days=1), d2) if carrier_of(cp) == carrier), Decimal("0"))
+        paid += sum(
+            (usd(Decimal(m["amount"]), m["currency"], m["day"]) for m in manual if m["kind"] == "odeme" and m["carrier"] == carrier and d1 < m["day"] <= d2),
+            Decimal("0"),
+        )
+        firma = bal(d1) + paid - bal(d2)
+        n, rex, sat = _label_side(conn, label_keys[carrier], d1 + timedelta(days=1), d2)
+        rows.append(_real_row(carrier, "avans bakiyesi", d1 + timedelta(days=1), d2, firma, n, rex, sat))
+    return {"rows": rows, "bekleyen": waiting}
+
+
+def real_alerts(conn: psycopg.Connection) -> list[dict[str, Any]]:
+    """Gerçek marjı Rexven kaydındakinden REAL_GAP_POINTS puan düşük firmalar (Cliq uyarısı için)."""
+    from pusula.finance.fx import load_fx
+
+    return [
+        {"carrier": r["carrier"], "kind": "gercek", "orders": [],
+         "text": f"{r['kaynak']} ({day_text(r['from'])}–{day_text(r['until'])}): firmanın kestiğine göre marj "
+                 f"%{r['gercek_marj']:.1f}, Rexven kaydına göre %{r['kayit_marj']:.1f}"}
+        for r in real_margin(conn, load_fx(conn, ORDER_DETAIL_FROM))["rows"]
+        if r["uyari"]
+    ]

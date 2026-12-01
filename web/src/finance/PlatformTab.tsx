@@ -441,6 +441,8 @@ function CargoView({
 
   return (
     <>
+      <RealMarginCard data={data} />
+
       <div className="tiles fin-tiles">
         <StatTile label="Kargo geliri" value={money(t.kargoGelir)} expected="satıcı cüzdanlarından alınan kargo, iptaller düşülü" />
         <StatTile
@@ -1023,6 +1025,78 @@ function ProductChecks({ scope, start, end, tick, active }: { scope: string; sta
         ) : (
           <div className="empty">Bu dönemde sipariş ayrıntısı yok (sipariş bazlı ürün kaydı Temmuz 2026'dan beri tutulur).</div>
         )}
+      </div>
+    </section>
+  );
+}
+
+/** Kargo firmasının kendi kaydına göre gerçek marj: Rexven'in etiket kaydından bağımsız. */
+function RealMarginCard({ data }: { data: PlatformScreen }) {
+  const g = data.gercek;
+  if (!g || (!g.rows.length && !g.bekleyen.length)) return null;
+  const f1 = (v: number | null) => (v === null ? "—" : `%${v.toLocaleString("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`);
+  return (
+    <section className="card" data-share>
+      <div className="card-head">
+        <h2>Gerçek kargo marjı · kargo firmasının kendi kaydına göre</h2>
+        {g.rows.length ? <ShareButton finans buyuk kart="gercek-kargo-marji" baslik="Gerçek kargo marjı" /> : null}
+      </div>
+      <div className="card-body">
+        <p className="muted fin-note">
+          Rexven'in etiket kaydı da satıcıdan kesilen de Rexven'in kaydıdır; asıl soru kargo firmasının gerçekte ne kestiği. Firmanın kendi kaydı üç yoldan
+          gelir: gönderi dökümü (Parknes defteri), faturası (DHL Almanya, Lexware) ya da firma panelinden girilen iki tarihli avans bakiyesi ve bankadan
+          giden yüklemeler (kullanım = açılış + yükleme − kapanış). Gerçek marj kayıttakinden 2 puan düşükse uyarı çıkar ve Cliq'e gelir.
+        </p>
+        {g.rows.length ? (
+          <div className="table-wrap">
+            <table className="board fin-table">
+              <thead>
+                <tr>
+                  <th>Firma</th>
+                  <th>Kaynak</th>
+                  <th>Dönem</th>
+                  <th className="num">Satıcıdan kesilen</th>
+                  <th className="num">Firmanın kestiği</th>
+                  <th className="num">Rexven kaydı</th>
+                  <th className="num">Fark</th>
+                  <th className="num">Kayda göre marj</th>
+                  <th className="num">Gerçek marj</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {g.rows.map((r) => (
+                  <tr key={r.carrier}>
+                    <td>
+                      <strong>{r.carrier}</strong>
+                    </td>
+                    <td className="muted">{r.kaynak}</td>
+                    <td>
+                      {day(r.from)} – {day(r.until)}
+                    </td>
+                    <td className="num">{money(r.satici)}</td>
+                    <td className="num">{money(r.firma)}</td>
+                    <td className="num">{money(r.rexven)}</td>
+                    <td className={`num ${r.fark > 0 ? "neg" : ""}`}>{money(r.fark)}</td>
+                    <td className="num">{f1(r.kayit_marj)}</td>
+                    <td className="num">
+                      <strong>{f1(r.gercek_marj)}</strong>
+                    </td>
+                    <td>
+                      <span className={`badge ${r.uyari ? "warning" : "good"}`}>{r.uyari ? "marj korunmuyor" : "marj korunuyor"}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+        {g.bekleyen.length ? (
+          <p className="muted fin-note">
+            İkinci bakiye bekleniyor: {g.bekleyen.map((b) => `${b.carrier} (${day(b.day)})`).join(", ")}. Firma panelindeki güncel bakiyeyi aşağıdaki elle
+            kayıt formundan girdiğinde aradaki gerçek kullanım hesaplanır.
+          </p>
+        ) : null}
       </div>
     </section>
   );
