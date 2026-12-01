@@ -862,8 +862,8 @@ function KargoChecks({ start, end, tick }: { start: string; end: string; tick: n
         <div className="card-body">
           <p className="muted fin-note">
             Etiket dökümünün son haftası, önceki dört haftayla karşılaştırılır: zararına etiket (etiket, satıcıdan kesilen kargodan pahalı), etiket başı
-            maliyette %15 üstü artış, marjda 5 puandan fazla düşüş. Satıcıdan kesilen de aynı oranda arttıysa büyük ihtimalle gönderi karışımı değişmiştir
-            (ağır ürün, uzak ülke). Firmanın kendi gönderi dökümü yüklüyse (Parknes) firmanın kestiği Rexven kaydıyla da karşılaştırılır. Uyarılar yeni
+            maliyette %15 üstü artış, marjda 5 puandan fazla düşüş. Satıcıdan kesilen de neredeyse aynı oranda arttıysa (5 puan içinde) fiyat uyarısı
+            çıkmaz: gönderi karışımı değişmiştir (ör. küçükler InkTeo'ya, büyükler Nestshipper'a geçti). Firmanın kendi gönderi dökümü yüklüyse (Parknes) firmanın kestiği Rexven kaydıyla da karşılaştırılır. Uyarılar yeni
             döküm yüklendikçe güncellenir ve yeni olanlar Cliq'ten kişisel mesajla gelir.
           </p>
           {data.alerts.length ? (
