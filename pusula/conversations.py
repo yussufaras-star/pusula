@@ -830,6 +830,8 @@ Puanlama ("sonar"):
   Sonraki adım: …"), yalnız transkriptteki olgularla.
 - B39 CRM notudur: not yoksa (ve görüşme analiz edilebilirse) B39 = 1, alıntı olarak görüşmenin
   son cümlesini ver. Not varsa notun içeriğine göre puanla; alıntı transkriptten.
+- Müşteri müsait olmadığını söylediyse ve görüşme 2 dk altındaysa B39'u puanlama: geri arama
+  randevuya/etikete işlenir, ayrıca not beklenmez. Geri aramanın netliği B34 ve musaitlik'te ölçülür.
 
 CRM notu ("crm"):
 - Temsilcinin bu görüşme için notu yoksa not_var=false, C1-C6 hepsi 0, yorum kısa.
@@ -871,8 +873,16 @@ def _clamp(value: Any, low: int, high: int) -> int:
     return max(low, min(high, number))
 
 
-def normalize_analysis(raw: dict[str, Any]) -> dict[str, Any]:
-    """Model çıktısını sınırlar içine alır (şema aralık kısıtı taşımaz)."""
+def note_expected(analysis: dict[str, Any], duration_sec: float | None) -> bool:
+    """Bu görüşme için CRM notu beklenir mi. Müşteri müsait değilken kısa (2 dk altı) görüşmede
+    geri arama randevu/etiketle işlenir, ayrıca not beklenmez (yönetici, 1 Aralık 2026)."""
+    hold = analysis.get("musaitlik") or {}
+    return not (hold.get("musait_degil") and (duration_sec or 0) < LONG_MIN_SEC)
+
+
+def normalize_analysis(raw: dict[str, Any], duration_sec: float | None = None) -> dict[str, Any]:
+    """Model çıktısını sınırlar içine alır (şema aralık kısıtı taşımaz). Süre verilirse, not
+    beklenmeyen görüşmede B39 puanlanmaz ve crm.gerekmez işaretlenir."""
     out = dict(raw)
     seen: dict[str, dict[str, Any]] = {}
     for row in raw.get("sonar") or []:
@@ -906,6 +916,9 @@ def normalize_analysis(raw: dict[str, Any]) -> dict[str, Any]:
     out["musteri"] = musteri
     if out.get("tur") not in TYPES:
         out["tur"] = "diger"
+    if duration_sec is not None and not note_expected(out, duration_sec):
+        out["sonar"] = [row for row in out["sonar"] if row["kod"] != NOTE_CODE]
+        crm["gerekmez"] = True
     return out
 
 
@@ -1084,6 +1097,11 @@ def reset_old_analyses(conn: Any, week_start: date) -> int:
     return cur.rowcount or 0
 
 
+def _duration(conn: Any, item_id: int) -> float:
+    row = conn.execute("SELECT duration_sec FROM conv_items WHERE id = %s", (item_id,)).fetchone()
+    return float((row[0] if row else 0) or 0)
+
+
 def _save_analysis(conn: Any, item_id: int, raw: dict[str, Any] | None, used: dict[str, Any] | None,
                    error: str | None) -> bool:
     usage_json = json.dumps(used, ensure_ascii=False) if used else None
@@ -1106,8 +1124,8 @@ def _save_analysis(conn: Any, item_id: int, raw: dict[str, Any] | None, used: di
                usage = %s::jsonb, cost_usd = coalesce(cost_usd, 0) + coalesce(%s, 0)
         WHERE id = %s
         """,
-        (json.dumps(normalize_analysis(raw), ensure_ascii=False), (used or {}).get("model") or llm.model_name(),
-         usage_json, cost, item_id),
+        (json.dumps(normalize_analysis(raw, _duration(conn, item_id)), ensure_ascii=False),
+         (used or {}).get("model") or llm.model_name(), usage_json, cost, item_id),
     )
     conn.commit()
     return True
@@ -1209,7 +1227,7 @@ def aggregate(items: list[dict[str, Any]]) -> dict[str, Any]:
     types = Counter[str]()
     risks = Counter[str]()
     interest: list[float] = []
-    next_step = dated = noted = 0
+    next_step = dated = noted = expected = 0
     hold: Counter[str] = Counter()
     for item in usable:
         a = item["analysis"]
@@ -1225,7 +1243,9 @@ def aggregate(items: list[dict[str, Any]]) -> dict[str, Any]:
             if (row.get("puan") or 0) > 0:
                 behaviors[row["kod"]].append(float(row["puan"]))
         crm = a.get("crm") or {}
-        if crm.get("not_var"):
+        # Not beklenmeyen görüşme (kısa, müşteri müsait değil) not oranına girmez.
+        expected += 0 if crm.get("gerekmez") else 1
+        if crm.get("not_var") and not crm.get("gerekmez"):
             noted += 1
             for key in sonar41.CRM_KEYS:
                 value = (crm.get("puanlar") or {}).get(key) or 0
@@ -1268,7 +1288,7 @@ def aggregate(items: list[dict[str, Any]]) -> dict[str, Any]:
         },
         "crm": {
             "notlu": noted,
-            "oran": round(100.0 * noted / n, 1) if n else None,
+            "oran": round(100.0 * noted / expected, 1) if expected else None,
             "puanlar": {k: _avg(v) for k, v in crm_scores.items()},
         },
         "ilgi_ort": _avg(interest),
@@ -1370,7 +1390,8 @@ def _notes(items: list[dict[str, Any]], cap: int = 60) -> str:
                 name = sonar41.BEHAVIORS.get(row.get("kod") or "", {}).get("name", "")
                 parts.append(f"  bug {row.get('kod')} {name} ({row.get('puan')}): \"{row.get('alinti')}\"")
         crm = a.get("crm") or {}
-        parts.append(f"  CRM notu: {'var · ' + crm.get('yorum', '') if crm.get('not_var') else 'yok'}")
+        note = "gerekmez (kısa, müşteri müsait değil)" if crm.get("gerekmez") else "yok"
+        parts.append(f"  CRM notu: {'var · ' + crm.get('yorum', '') if crm.get('not_var') else note}")
         out.append("\n".join(parts))
     return "\n".join(out)
 
@@ -1641,7 +1662,8 @@ def _item_summary(row: dict[str, Any]) -> dict[str, Any]:
         "puan": round(sum(scores) / len(scores), 1) if scores else None,
         "ilgi": (a.get("musteri") or {}).get("ilgi") or None,
         "sonraki_adim": (a.get("sonraki_adim") or {}).get("var"),
-        "crm_not": (a.get("crm") or {}).get("not_var"),
+        # Not beklenmeyen görüşmede "yok" değil boş.
+        "crm_not": None if (a.get("crm") or {}).get("gerekmez") else (a.get("crm") or {}).get("not_var"),
         "itirazlar": sorted({o.get("tip") for o in a.get("itirazlar") or [] if o.get("tip")}),
         "risk": len(a.get("riskler") or []),
     }
