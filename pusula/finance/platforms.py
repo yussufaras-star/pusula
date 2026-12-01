@@ -82,6 +82,20 @@ CREATE TABLE IF NOT EXISTS fin_platform_orders (
 );
 CREATE INDEX IF NOT EXISTS fin_platform_orders_day ON fin_platform_orders (day);
 
+-- Sipariş başı ürün: satıcıdan alınan ↔ üreticiye ödenen (rastgele ürün kontrolü için; girişimci)
+CREATE TABLE IF NOT EXISTS fin_platform_order_products (
+    order_id    text NOT NULL,
+    day         date NOT NULL,
+    platform    text NOT NULL,
+    currency    text NOT NULL,
+    satis       numeric(12, 2) NOT NULL,
+    maliyet     numeric(12, 2) NOT NULL,
+    supplier_id bigint NOT NULL,
+    PRIMARY KEY (order_id, day)
+);
+CREATE INDEX IF NOT EXISTS fin_platform_order_products_day ON fin_platform_order_products (day);
+ALTER TABLE fin_platform_order_products ENABLE ROW LEVEL SECURITY;
+
 -- Rexven'in satın aldığı kargo etiketleri (sipariş başı gerçek maliyet, dolar)
 CREATE TABLE IF NOT EXISTS fin_shipping_labels (
     order_id   text PRIMARY KEY,
@@ -293,6 +307,8 @@ class Aggregate:
     names: dict[int, str] = field(default_factory=dict)
     # (gün, sipariş, platform) → dolar kargo geliri; etiket maliyetiyle eşleştirmek için
     orders: dict[tuple[date, str, str], Decimal] = field(default_factory=lambda: defaultdict(Decimal))
+    # (gün, sipariş, platform, para birimi) → (satıcıdan alınan ürün, üreticilere ödenen, ana üretici)
+    products: dict[tuple[date, str, str, str], tuple[Decimal, Decimal, int]] = field(default_factory=dict)
 
     def supplier(self, key: tuple[date, str, str, str, int]) -> list[Any]:
         return self.suppliers.setdefault(key, [Decimal("0"), Decimal("0"), 0])
@@ -345,6 +361,8 @@ def aggregate(logs: Iterable[Mapping[str, Any]], own: frozenset[int] = frozenset
         total_cost = sum(cost_by.values(), Decimal("0"))
         shares = cost_by or {0: Decimal("0")}
         top = max(shares, key=lambda s: abs(shares[s]))
+        if kanal == "girisimci" and not order_id.startswith("#") and (sale or total_cost):
+            agg.products[(day, order_id, platform, currency)] = (sale, total_cost, top)
         for sid, cost in shares.items():
             row = agg.supplier((day, platform, kanal, currency, sid))
             row[0] += sale * cost / total_cost if total_cost else (sale if sid == top else Decimal("0"))
@@ -380,6 +398,7 @@ def save_days(conn: psycopg.Connection, agg: Aggregate, start: date, end: date) 
     conn.execute("DELETE FROM fin_platform_supplier_days WHERE day >= %s AND day < %s", (start, end))
     conn.execute(ORDER_SQL)
     conn.execute("DELETE FROM fin_platform_orders WHERE day >= %s AND day < %s", (start, end))
+    conn.execute("DELETE FROM fin_platform_order_products WHERE day >= %s AND day < %s", (start, end))
     rows = [(k[0], k[1], k[2], k[3], k[4], round(v, 2)) for k, v in agg.days.items() if start <= k[0] < end and v]
     with conn.cursor() as cur:
         cur.executemany(
@@ -402,6 +421,10 @@ def save_days(conn: psycopg.Connection, agg: Aggregate, start: date, end: date) 
             for (day, order_id, platform), v in agg.orders.items():
                 if start <= day < end and day >= ORDER_DETAIL_FROM and v:
                     copy.write_row((order_id, day, platform, round(v, 2)))
+        with cur.copy("COPY fin_platform_order_products (order_id, day, platform, currency, satis, maliyet, supplier_id) FROM STDIN") as copy:
+            for (day, order_id, platform, currency), (sale, cost, sid) in agg.products.items():
+                if start <= day < end and day >= ORDER_DETAIL_FROM:
+                    copy.write_row((order_id, day, platform, currency, round(sale, 2), round(cost, 2), sid))
     return len(rows)
 
 
@@ -1298,7 +1321,14 @@ def spot_notify(conn: psycopg.Connection, now: datetime, send: Any) -> int:
                          "Kesilen": f"{s['kesilen']:.2f} $", "Etiket": f"{s['etiket']:.2f} $", "Marj": f"%{s['marj']:.0f}"})
     stale_key = f"dokum|{until.isoformat()}|{today.isocalendar()[1]}"
     stale = (today - until).days > STALE_DUMP_DAYS and stale_key not in sent
-    if not rows and not stale:
+    products = []
+    for s in product_checks(conn, today - timedelta(days=SPOT_DAYS), today - timedelta(days=1), today.isoformat(), PLATFORMS):
+        key = f"urun|{s['order_id']}"
+        if s["durum"] == "zarar" and key not in sent:
+            keys.append(key)
+            products.append({"Platform": s["platform"], "Tarih": day_text(s["day"]), "Sipariş": s["order_id"], "Üretici": s["uretici"],
+                             "Alınan": f"{s['satis']:.2f} {s['currency']}", "Ödenen": f"{s['maliyet']:.2f} {s['currency']}", "Marj": f"%{s['marj']:.0f}"})
+    if not rows and not stale and not products:
         return 0
     panel = os.environ.get("PUSULA_PANEL_URL", "")
     link = f" · [Kârlılık › Kargo]({panel.rstrip('/')}/#/finans/karlilik)" if panel else ""
@@ -1307,10 +1337,55 @@ def spot_notify(conn: psycopg.Connection, now: datetime, send: Any) -> int:
                    "data": {"headers": list(rows[0]), "rows": rows}}]
         send(f"*Rastgele kargo kontrolü:* {len(rows)} siparişte etiket, satıcıdan kesilen kargodan pahalı{link}", users,
              card={"title": f"Kargo kontrolü · {now:%d.%m.%Y}", "theme": "modern-inline"}, slides=slides)
+    if products:
+        slides = [{"type": "table", "title": f"Zararına ürün · {len(products)}", "data": {"headers": list(products[0]), "rows": products}}]
+        send(f"*Rastgele ürün kontrolü:* {len(products)} siparişte üreticiye satıcıdan alınandan fazla ödenmiş{link}", users,
+             card={"title": f"Ürün kontrolü · {now:%d.%m.%Y}", "theme": "modern-inline"}, slides=slides)
     if stale:
         keys.append(stale_key)
         send(f"*Kargo etiket dökümü {day_text(until)} tarihli* ({(today - until).days} gün): rastgele kontroller ve kargo uyarıları "
              f"güncel değil. Rexven'den yeni rexven-shipping.csv alınıp yüklenmeli.{link}", users)
     with conn.cursor() as cur:
         cur.executemany("INSERT INTO fin_kargo_alert_log (key) VALUES (%s) ON CONFLICT DO NOTHING", [(k,) for k in keys])
-    return len(rows) + int(stale)
+    return len(rows) + len(products) + int(stale)
+
+
+# --- rastgele ürün kontrolü: satıcıdan alınan ↔ üreticiye ödenen --------------------------------
+
+PRODUCT_LOW_MARGIN = Decimal("0.05")
+
+
+def product_checks(conn: psycopg.Connection, start: date, end: date, seed: str, plats: Sequence[str]) -> list[dict[str, Any]]:
+    """Platform başına dönemi SPOT_BUCKETS dilime böler, her dilimden rastgele bir sipariş:
+    satıcının cüzdanından düşen ürün bedeli ↔ üreticinin cüzdanına geçen tutar. İptal edilmiş
+    (net sıfır) siparişler alınmaz. Aynı tohum aynı örnekleri verir."""
+    conn.execute(ORDER_SQL)
+    rows = conn.execute(
+        """
+        WITH o AS (
+            SELECT order_id, min(day) AS d, min(platform) AS platform, min(currency) AS currency,
+                   sum(satis) AS satis, sum(maliyet) AS maliyet, max(supplier_id) AS sid
+            FROM fin_platform_order_products WHERE day BETWEEN %(a)s AND %(b)s AND platform = ANY(%(p)s) GROUP BY order_id
+        ), m AS (
+            SELECT *, floor((d - %(a)s::date) * %(n)s::numeric / (%(b)s::date - %(a)s::date + 1)) AS dilim FROM o WHERE satis > 0
+        ), r AS (
+            SELECT *, row_number() OVER (PARTITION BY platform, dilim ORDER BY md5(order_id || %(seed)s)) AS sira FROM m
+        )
+        SELECT r.platform, r.d, r.order_id, r.currency, r.satis, r.maliyet, coalesce(s.name, '') FROM r
+        LEFT JOIN fin_platform_suppliers s ON s.supplier_id = r.sid WHERE sira = 1 ORDER BY r.platform, r.d
+        """,
+        {"a": start, "b": end, "n": SPOT_BUCKETS, "seed": seed, "p": list(plats)},
+    ).fetchall()
+    out = []
+    for platform, d, order_id, currency, satis, maliyet, supplier in rows:
+        satis, maliyet = Decimal(satis), Decimal(maliyet)
+        margin = (satis - maliyet) / satis if satis else Decimal("0")
+        out.append(
+            {
+                "platform": platform, "day": d, "order_id": order_id, "currency": currency, "uretici": supplier,
+                "satis": round(satis, 2), "maliyet": round(maliyet, 2), "fark": round(satis - maliyet, 2),
+                "marj": float(round(margin * 100, 1)),
+                "durum": "zarar" if maliyet > satis else "dusuk" if margin < PRODUCT_LOW_MARGIN else "ok",
+            }
+        )
+    return out

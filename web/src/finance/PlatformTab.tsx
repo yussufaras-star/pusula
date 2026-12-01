@@ -125,7 +125,10 @@ export function PlatformTab({ scope, start, end, tick, reload }: TabProps) {
       {!available.length ? <div className="empty">Bu şirketin Rexven'de platform satışı yok.</div> : null}
 
       {view === "urun" ? (
-        <ProductView data={data} rows={rows} active={active} inUsd={inUsd} cur={cur} />
+        <>
+          <ProductView data={data} rows={rows} active={active} inUsd={inUsd} cur={cur} />
+          <ProductChecks scope={scope} start={start} end={end} tick={tick} active={active} />
+        </>
       ) : (
         <CargoView data={data} rows={rows} active={active} reload={reload} range={[start, end]} tick={tick} />
       )}
@@ -733,7 +736,6 @@ function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void 
                     <th className="num">Firmanın kestiği</th>
                     <th className="num">Rexven kaydı</th>
                     <th className="num">Fark</th>
-                    <th className="num">Marj</th>
                     <th />
                   </tr>
                 </thead>
@@ -893,7 +895,7 @@ function KargoChecks({ start, end, tick }: { start: string; end: string; tick: n
           <button className="btn" data-share-skip onClick={() => setSeed(Math.random().toString(36).slice(2, 8))}>
             Yeni örnek
           </button>
-          {carriers.length ? <ShareButton finans kart="kargo-kontrol" baslik={`Rastgele kargo kontrolü · ${day(start)} – ${day(end)}`} /> : null}
+          {carriers.length ? <ShareButton finans buyuk kart="kargo-kontrol" baslik={`Rastgele kargo kontrolü · ${day(start)} – ${day(end)}`} /> : null}
         </div>
         <div className="card-body">
           <p className="muted fin-note">
@@ -912,6 +914,7 @@ function KargoChecks({ start, end, tick }: { start: string; end: string; tick: n
                     <th className="num">Panelde kesilen</th>
                     <th className="num">Etiket maliyeti</th>
                     <th className="num">Fark</th>
+                    <th className="num">Marj</th>
                     <th />
                   </tr>
                 </thead>
@@ -940,5 +943,87 @@ function KargoChecks({ start, end, tick }: { start: string; end: string; tick: n
         </div>
       </section>
     </>
+  );
+}
+
+interface ProductChecksData {
+  samples: {
+    platform: PlatformId;
+    day: string;
+    order_id: string;
+    currency: string;
+    uretici: string;
+    satis: number;
+    maliyet: number;
+    fark: number;
+    marj: number;
+    durum: "ok" | "dusuk" | "zarar";
+  }[];
+}
+
+/** Platform başına dönemin beş diliminden rastgele birer sipariş: satıcıdan alınan ürün bedeli ↔ üreticiye ödenen. */
+function ProductChecks({ scope, start, end, tick, active }: { scope: string; start: string; end: string; tick: number; active: Pick }) {
+  const [seed, setSeed] = useState(() => new Date().toISOString().slice(0, 10));
+  const { data, error } = useFin<ProductChecksData>(`/api/finance/platforms/product-checks?company=${scope}&start=${start}&end=${end}&seed=${seed}`, tick);
+  if (!data) return error ? <div className="banner error">Ürün kontrolü alınamadı: {error.message}</div> : null;
+  const samples = data.samples.filter((s) => active === "tumu" || s.platform === active);
+
+  return (
+    <section className="card" data-share>
+      <div className="card-head">
+        <h2>
+          Rastgele ürün kontrolü · platform başına 5 · {day(start)} – {day(end)}
+        </h2>
+        <button className="btn" data-share-skip onClick={() => setSeed(Math.random().toString(36).slice(2, 8))}>
+          Yeni örnek
+        </button>
+        {samples.length ? <ShareButton finans buyuk kart="urun-kontrol" baslik={`Rastgele ürün kontrolü · ${day(start)} – ${day(end)}`} /> : null}
+      </div>
+      <div className="card-body">
+        <p className="muted fin-note">
+          Dönem beş dilime bölünür, her dilimden rastgele bir sipariş seçilir: satıcının cüzdanından düşen ürün bedeli ile üreticinin cüzdanına geçen
+          tutar (iptaller düşülü). Üreticiye satıcıdan alınandan fazla ödenmişse zararına; marj %5'in altındaysa düşük. Sipariş numarasıyla Rexven
+          panelinde satıcı ve üretici cüzdanı açılıp elle doğrulanabilir.
+        </p>
+        {samples.length ? (
+          <div className="table-wrap">
+            <table className="board fin-table">
+              <thead>
+                <tr>
+                  <th>Platform</th>
+                  <th>Tarih</th>
+                  <th>Sipariş</th>
+                  <th>Üretici</th>
+                  <th className="num">Satıcıdan alınan</th>
+                  <th className="num">Üreticiye ödenen</th>
+                  <th className="num">Fark</th>
+                  <th className="num">Marj</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {samples.map((s, i) => (
+                  <tr key={`${s.platform}-${s.order_id}`} className={i > 0 && samples[i - 1].platform !== s.platform ? "fin-sub" : undefined}>
+                    <td>{i === 0 || samples[i - 1].platform !== s.platform ? <strong>{LABEL[s.platform] ?? s.platform}</strong> : ""}</td>
+                    <td>{day(s.day)}</td>
+                    <td className="tabular">{s.order_id}</td>
+                    <td>{s.uretici || "—"}</td>
+                    <td className="num">{money(s.satis, s.currency, 2)}</td>
+                    <td className="num">{money(s.maliyet, s.currency, 2)}</td>
+                    <td className={`num ${s.fark < 0 ? "neg" : ""}`}>{money(s.fark, s.currency, 2)}</td>
+                    <td className={`num ${s.marj < 0 ? "neg" : ""}`}>%{s.marj.toLocaleString("tr-TR")}</td>
+                    <td>
+                      <span className={`badge ${CHECK_TONE[s.durum]}`}>{CHECK_LABEL[s.durum]}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="empty">Bu dönemde sipariş ayrıntısı yok (sipariş bazlı ürün kaydı Temmuz 2026'dan beri tutulur).</div>
+        )}
+      </div>
+    </section>
   );
 }

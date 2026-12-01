@@ -4704,3 +4704,33 @@ details.cp-details[open] > summary h2::before {
 .pr-empty {
   margin-top: 8px;
 }
+
+/* Cliq'e büyük gönderim (ShareButton buyuk): uzun tablo dar ve iri yazıyla çekilir; Cliq
+   görseli ekran genişliğine sığdırınca yazı okunur kalır. Yalnız çekim süresince takılır. */
+.share-big {
+  width: max-content !important;
+  min-width: 900px;
+  max-width: none !important;
+}
+.share-big h2,
+.share-big .fin-note {
+  max-width: 1000px;
+}
+.share-big h2 {
+  font-size: 24px !important;
+}
+.share-big th,
+.share-big td,
+.share-big .fin-note {
+  font-size: 17px !important;
+}
+.share-big th,
+.share-big td {
+  padding: 9px 12px !important;
+}
+.share-big .badge {
+  font-size: 14px !important;
+}
+.share-big .table-wrap {
+  overflow: visible !important;
+}
