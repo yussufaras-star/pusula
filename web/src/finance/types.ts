@@ -726,6 +726,17 @@ export interface PlatformScreen {
       acilis: number;
     }[];
     manual: { id: number; carrier: string; kind: "odeme" | "bakiye"; day: string; amount: number; currency: string; note: string }[];
+    bills: {
+      carrier: string;
+      from: string;
+      until: string;
+      fatura_adet: number;
+      fatura: number;
+      rexven_adet: number;
+      rexven: number;
+      fark: number;
+      uyari: boolean;
+    }[];
   };
   labels: {
     from: string | null;

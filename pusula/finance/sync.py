@@ -253,6 +253,8 @@ def refresh_alerts(now: datetime, send: Callable[[str, str], Any] | None = None)
     try:
         with connect() as conn:
             report["notified"] = alerts.notify(conn, now, send)
+        with connect() as conn:
+            report["kargo_notified"] = platforms.kargo_notify(conn, now, send)
     except Exception as exc:
         logger.warning("uyari bildirimi basarisiz (%s)", type(exc).__name__)
         report["notify_error"] = short_error(exc)

@@ -713,6 +713,52 @@ function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void 
           </table>
         </div>
 
+        {mt.bills.length ? (
+          <>
+            <h3 className="fin-h3">Firma faturası ↔ Rexven kaydı</h3>
+            <p className="muted fin-note">
+              Firmanın kendi gönderi dökümünde kestiği etiketler, Rexven'in aynı günlerdeki etiket kaydıyla. Rexven sipariş gününü, firma etiket gününü yazdığı
+              için gün gün değil, dökümün tamamı karşılaştırılır; %1 ve 500 $ üstü fazla kesim uyarı üretir.
+            </p>
+            <div className="table-wrap">
+              <table className="board fin-table">
+                <thead>
+                  <tr>
+                    <th>Firma</th>
+                    <th>Dönem</th>
+                    <th className="num">Firmanın kestiği</th>
+                    <th className="num">Rexven kaydı</th>
+                    <th className="num">Fark</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {mt.bills.map((b) => (
+                    <tr key={b.carrier}>
+                      <td>{b.carrier}</td>
+                      <td>
+                        {day(b.from)} – {day(b.until)}
+                      </td>
+                      <td className="num">
+                        {money(b.fatura)} <span className="muted">· {b.fatura_adet.toLocaleString("tr-TR")} etiket</span>
+                      </td>
+                      <td className="num">
+                        {money(b.rexven)} <span className="muted">· {b.rexven_adet.toLocaleString("tr-TR")} etiket</span>
+                      </td>
+                      <td className={`num ${b.fark > 0 ? "neg" : ""}`}>
+                        {money(b.fark)} <span className="muted">· {pct(b.fark, b.rexven)}</span>
+                      </td>
+                      <td>
+                        <span className={`badge ${b.uyari ? "warning" : "good"}`}>{b.uyari ? "fazla kesim" : "tutarlı"}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : null}
+
         <h3 className="fin-h3">Elle kayıt</h3>
         <p className="muted fin-note">
           Pusula'ya bağlı olmayan ödemeler (ör. FedEx, Kuveyt kartı) ve firmaların panelindeki güncel bakiye (Rexven "Kargo Wallet Bakiyeleri", Parknes
@@ -782,12 +828,12 @@ interface KargoChecksData {
   samples: { carrier: string; day: string; order_id: string; platform: PlatformId; kesilen: number; etiket: number; fark: number; durum: "ok" | "dusuk" | "zarar" }[];
   from: string | null;
   until: string | null;
-  alerts: { carrier: string; kind: "zarar" | "fiyat" | "marj"; text: string; orders: { day: string; order_id: string; kesilen: number; etiket: number }[] }[];
+  alerts: { carrier: string; kind: "zarar" | "fiyat" | "marj" | "fatura"; text: string; orders: { day: string; order_id: string; kesilen: number; etiket: number }[] }[];
 }
 
 const CHECK_LABEL = { ok: "doğru", dusuk: "marj düşük", zarar: "zararına" } as const;
 const CHECK_TONE = { ok: "good", dusuk: "warning", zarar: "critical" } as const;
-const ALERT_LABEL = { zarar: "Zararına etiket", fiyat: "Fiyat artışı", marj: "Marj düşüşü" } as const;
+const ALERT_LABEL = { zarar: "Zararına etiket", fiyat: "Fiyat artışı", marj: "Marj düşüşü", fatura: "Firma faturası fazla" } as const;
 
 /** Firma başına dönemin beş diliminden rastgele birer sipariş ve son haftanın kargo uyarıları. */
 function KargoChecks({ start, end, tick }: { start: string; end: string; tick: number }) {
@@ -806,7 +852,8 @@ function KargoChecks({ start, end, tick }: { start: string; end: string; tick: n
           <p className="muted fin-note">
             Etiket dökümünün son haftası, önceki dört haftayla karşılaştırılır: zararına etiket (etiket, satıcıdan kesilen kargodan pahalı), etiket başı
             maliyette %15 üstü artış, marjda 5 puandan fazla düşüş. Satıcıdan kesilen de aynı oranda arttıysa büyük ihtimalle gönderi karışımı değişmiştir
-            (ağır ürün, uzak ülke). Uyarılar yeni etiket dökümü yüklendikçe güncellenir.
+            (ağır ürün, uzak ülke). Firmanın kendi gönderi dökümü yüklüyse (Parknes) firmanın kestiği Rexven kaydıyla da karşılaştırılır. Uyarılar yeni
+            döküm yüklendikçe güncellenir ve yeni olanlar Cliq'ten kişisel mesajla gelir.
           </p>
           {data.alerts.length ? (
             data.alerts.map((a) => (

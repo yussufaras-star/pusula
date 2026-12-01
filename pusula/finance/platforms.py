@@ -63,9 +63,9 @@ KARGO_CATEGORY = "kargo"
 ORDER_DETAIL_FROM = date(2026, 7, 1)
 # Etiket dökümündeki sold_platform → kargo firması adı
 LABEL_CARRIER = {
-    # Parkbey, Parknes ve DHL aynı firma (yönetim teyidi)
+    # Parkbey = Parknes (DHL taşır). Dökümdeki "dhl" satırı Parknes faturasında yok: ayrı hesap
     "nestshipper": "Nestshipper", "parkbey": "Parknes (DHL)", "shiphunt": "ShipHunt", "mysys": "Mysys Shipping",
-    "shipstation": "ShipStation / Stamps.com", "dhl": "Parknes (DHL)", "inkteo": "InkTeo", "shipentegra": "Shipentegra",
+    "shipstation": "ShipStation / Stamps.com", "dhl": "DHL", "inkteo": "InkTeo", "shipentegra": "Shipentegra",
     "manual_upload": "Elle yüklenen", "shipink": "Shipink", "fedex": "FedEx", "domestic": "Yurt içi",
 }
 
@@ -99,7 +99,7 @@ ALTER TABLE fin_shipping_labels ENABLE ROW LEVEL SECURITY;
 CARRIERS = (
     (("shipstation", "stamps", "auctane"), "ShipStation / Stamps.com"),
     (("nestshipper", "una tx"), "Nestshipper"),
-    (("amazon shipping", "parknes", "parkbey", "dhl"), "Parknes (DHL)"),  # Amazon Shipping: tablodaki eski ad
+    (("amazon shipping", "parknes", "parkbey"), "Parknes (DHL)"),  # Amazon Shipping: tablodaki eski ad
     (("shiphunt", "lorenda", "primeway"), "ShipHunt"),  # Primeway: Kasım 2026 sonrası ödeme hesabı
     (("mysys", "yelmer"), "Mysys Shipping"),
     (("fedex",), "FedEx"),
@@ -107,6 +107,7 @@ CARRIERS = (
     (("inkteo", "mura llc", " mura "), "InkTeo"),  # Mura LLC / MURA: ödeme hesabı
     (("shipink",), "Shipink"),
     (("17track", "17returns"), "17track"),
+    (("dhl",), "DHL"),
     ((" ups ",), "UPS"),
     (("usps",), "USPS"),
 )
@@ -913,7 +914,7 @@ def reconciliation(
             Decimal("0"),
         )
         balance[name] = (total, "elle", d)
-    return {"from": a, "until": b, "rows": reconcile(used, paid, balance), "manual": manual}
+    return {"from": a, "until": b, "rows": reconcile(used, paid, balance), "manual": manual, "bills": bill_check(conn, a, b)}
 
 
 # --- kargo kontrolleri: rastgele sipariş örnekleri ve fiyat uyarıları ---------------------------
@@ -971,6 +972,10 @@ def spot_checks(conn: psycopg.Connection, start: date, end: date, seed: str) -> 
     return out
 
 
+def day_text(d: date) -> str:
+    return d.strftime("%d.%m")
+
+
 def kargo_alerts(conn: psycopg.Connection) -> dict[str, Any]:
     """Son ALERT_RECENT_DAYS gün ile önceki ALERT_BASE_DAYS gün (etiket dökümünün son gününe göre):
     zararına etiket, etiket başı maliyet artışı, marj düşüşü. Her uyarıda en kötü üç sipariş."""
@@ -1017,7 +1022,18 @@ def kargo_alerts(conn: psycopg.Connection) -> dict[str, Any]:
             if m_old - m_new >= MARGIN_DROP:
                 alerts.append({"carrier": name, "kind": "marj", "carrier_key": carrier,
                                "text": f"Kargo marjı %{m_old:.1f} → %{m_new:.1f} ({m_old - m_new:.1f} puan düşüş)"})
+    # Firma faturası tüm kapsamıyla: Rexven sipariş gününü, firma etiket gününü yazar; kısa
+    # pencerede gönderiler sınırdan kayar ve fark büyük görünür
+    for bc in bill_check(conn, date(2000, 1, 1), b):
+        if bc["uyari"]:
+            alerts.append({"carrier": bc["carrier"], "kind": "fatura", "carrier_key": None,
+                           "text": f"Firma {day_text(bc['from'])}–{day_text(bc['until'])} arasında {bc['fatura_adet']} etiket / {bc['fatura']:.0f} $ kesmiş, "
+                                   f"Rexven'de {bc['rexven_adet']} etiket / {bc['rexven']:.0f} $ var: {bc['fark']:.0f} $ fazla"})
     for al in alerts:
+        if al["carrier_key"] is None:
+            al.pop("carrier_key")
+            al["orders"] = []
+            continue
         al["orders"] = [
             {"day": r[0], "order_id": r[1], "kesilen": round(Decimal(r[2]), 2), "etiket": round(Decimal(r[3]), 2)}
             for r in conn.execute(
@@ -1031,3 +1047,151 @@ def kargo_alerts(conn: psycopg.Connection) -> dict[str, Any]:
             ).fetchall()
         ]
     return {"from": a, "until": b, "alerts": alerts}
+
+
+
+# --- kargo firmasının kendi faturası (ör. Parknes gönderi dökümü) ↔ Rexven etiket kaydı ---------
+
+BILL_SQL = """
+CREATE TABLE IF NOT EXISTS fin_carrier_bills (
+    carrier  text NOT NULL,
+    day      date NOT NULL,
+    labels   integer NOT NULL,
+    amount   numeric(14, 2) NOT NULL,
+    source   text NOT NULL DEFAULT '',
+    PRIMARY KEY (carrier, day)
+);
+ALTER TABLE fin_carrier_bills ENABLE ROW LEVEL SECURITY;
+"""
+# Firma faturası hangi Rexven etiket satırıyla karşılaştırılır (etiket dökümündeki sold_platform)
+BILL_LABELS = {"Parknes (DHL)": ("parkbey",)}
+BILL_GAP_SHARE = Decimal("0.01")
+BILL_GAP_USD = Decimal("500")
+# Firma faturası ABD saatine göre (Parknes Teksas): gün sınırı kaymasın
+BILL_TZ = "America/Chicago"
+
+
+def save_bills(conn: psycopg.Connection, carrier: str, days: Mapping[date, tuple[int, Decimal]], source: str) -> int:
+    """Dosyanın kapsadığı günler silinip yeniden yazılır (aynı döküm tekrar yüklenebilir)."""
+    conn.execute(BILL_SQL)
+    if not days:
+        return 0
+    conn.execute("DELETE FROM fin_carrier_bills WHERE carrier = %s AND day BETWEEN %s AND %s", (carrier, min(days), max(days)))
+    with conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO fin_carrier_bills (carrier, day, labels, amount, source) VALUES (%s, %s, %s, %s, %s)",
+            [(carrier, d, n, round(v, 2), source) for d, (n, v) in sorted(days.items())],
+        )
+    return len(days)
+
+
+def bill_check(conn: psycopg.Connection, start: date, end: date) -> list[dict[str, Any]]:
+    """Firma başına, faturanın kapsadığı günlerde: firmanın kestiği ↔ Rexven'in kaydettiği etiket."""
+    conn.execute(BILL_SQL)
+    # Rexven dökümünün son günü yarım olabilir (döküm gün içinde alınır): bir gün öncesine kadar
+    last = conn.execute(f"SELECT max((ordered_at AT TIME ZONE '{BILL_TZ}')::date) FROM fin_shipping_labels").fetchone()
+    if not last or not last[0]:
+        return []
+    end = min(end, last[0] - timedelta(days=1))
+    out = []
+    for carrier, keys in BILL_LABELS.items():
+        row = conn.execute(
+            "SELECT min(day), max(day), coalesce(sum(labels), 0), coalesce(sum(amount), 0) FROM fin_carrier_bills"
+            " WHERE carrier = %s AND day BETWEEN %s AND %s",
+            (carrier, start, end),
+        ).fetchone()
+        if not row or not row[0]:
+            continue
+        a, b, n, billed = row
+        used = conn.execute(
+            f"""
+            SELECT count(*), coalesce(sum(cost), 0) FROM fin_shipping_labels
+            WHERE carrier = ANY(%s) AND (ordered_at AT TIME ZONE '{BILL_TZ}')::date BETWEEN %s AND %s
+            """,
+            (list(keys), a, b),
+        ).fetchone()
+        billed, rex = Decimal(billed), Decimal(used[1])
+        out.append(
+            {
+                "carrier": carrier, "from": a, "until": b,
+                "fatura_adet": int(n), "fatura": round(billed, 2),
+                "rexven_adet": int(used[0]), "rexven": round(rex, 2),
+                "fark": round(billed - rex, 2),
+                "uyari": billed - rex >= BILL_GAP_USD and rex > 0 and (billed - rex) / rex >= BILL_GAP_SHARE,
+            }
+        )
+    return out
+
+
+def parse_parknes(sheets: Iterable[tuple[str, Iterable[Sequence[Any]]]]) -> tuple[dict[date, tuple[int, Decimal]], tuple[date, Decimal] | None]:
+    """Parknes "Shipping Credit Ledger" dosyası: gönderi sayfaları (Date, Client, Carrier, Service,
+    Tracking Number, From ZIP, To ZIP, Cost) → gün başına adet ve tutar; Credit_Ledger sayfasının
+    son satırındaki yürüyen bakiye (eksi: Parknes'e borç)."""
+    days: dict[date, list[Any]] = defaultdict(lambda: [0, Decimal("0")])
+    balance: tuple[date, Decimal] | None = None
+    for title, rows in sheets:
+        if title.strip().lower().startswith("credit"):
+            for r in rows:
+                if len(r) > 5 and isinstance(r[1], datetime) and isinstance(r[5], (int, float)):
+                    balance = (r[1].date(), Decimal(str(r[5])).quantize(Decimal("0.01")))
+            continue
+        for r in rows:
+            if len(r) < 8 or r[7] is None or not isinstance(r[7], (int, float)):
+                continue
+            raw = r[0]
+            d = raw.date() if isinstance(raw, datetime) else _date_or_none(str(raw)[:10])
+            if d is None:
+                continue
+            days[d][0] += 1
+            days[d][1] += Decimal(str(r[7]))
+    return {d: (v[0], v[1]) for d, v in days.items()}, balance
+
+
+def _date_or_none(text: str) -> date | None:
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+# --- kargo uyarıları Cliq'e (finans uyarılarıyla aynı alıcılar, her uyarı bir kez) ----------------
+
+ALERT_LOG_SQL = """
+CREATE TABLE IF NOT EXISTS fin_kargo_alert_log (
+    key     text PRIMARY KEY,
+    sent_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE fin_kargo_alert_log ENABLE ROW LEVEL SECURITY;
+"""
+ALERT_KIND_LABEL = {"zarar": "Zararına etiket", "fiyat": "Fiyat artışı", "marj": "Marj düşüşü", "fatura": "Firma faturası fazla"}
+
+
+def alert_key(a: Mapping[str, Any], until: date) -> str:
+    """Aynı firma ve türdeki uyarı aynı döküm gününde bir kez gider."""
+    return f"{a['carrier']}|{a['kind']}|{until.isoformat()}"
+
+
+def kargo_notify(conn: psycopg.Connection, now: datetime, send: Any) -> int:
+    from pusula.finance import alerts as fin_alerts
+
+    users = fin_alerts.recipients()
+    if not users:
+        return 0
+    data = kargo_alerts(conn)
+    if not data["alerts"]:
+        return 0
+    conn.execute(ALERT_LOG_SQL)
+    sent = {r[0] for r in conn.execute("SELECT key FROM fin_kargo_alert_log").fetchall()}
+    fresh = [a for a in data["alerts"] if alert_key(a, data["until"]) not in sent]
+    if not fresh:
+        return 0
+    rows = [{"Firma": a["carrier"], "Tür": ALERT_KIND_LABEL.get(a["kind"], a["kind"]), "Ne oldu": a["text"]} for a in fresh]
+    slides = [{"type": "table", "title": f"Kargo uyarıları · {len(fresh)}", "data": {"headers": ["Firma", "Tür", "Ne oldu"], "rows": rows}}]
+    text = f"*{len(fresh)} kargo uyarısı* · etiket dökümü {data['from']:%d.%m}–{data['until']:%d.%m}"
+    panel = os.environ.get("PUSULA_PANEL_URL", "")
+    if panel:
+        text += f" · [Kârlılık › Kargo]({panel.rstrip('/')}/#/finans/karlilik)"
+    send(text, users, card={"title": f"Kargo uyarıları · {now:%d.%m.%Y}", "theme": "modern-inline"}, slides=slides)
+    with conn.cursor() as cur:
+        cur.executemany("INSERT INTO fin_kargo_alert_log (key) VALUES (%s) ON CONFLICT DO NOTHING", [(alert_key(a, data["until"]),) for a in fresh])
+    return len(fresh)
