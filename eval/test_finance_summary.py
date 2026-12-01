@@ -67,3 +67,30 @@ def test_card_names_each_stale_account_with_date() -> None:
     assert fs.stale_note({"eski_hesaplar": [{"ad": "Commerzbank", "tarih": None}]}) == "eski bakiye: Commerzbank hiç güncellenmedi"
     assert fs.stale_note({"eski_veri": None, "eski_hesaplar": []}) == ""
     assert fs.no_data({"veri_yok": True}) == "veri yok (bakiye hiç yüklenmedi)"
+
+
+def test_kargo_lines_normal_and_attention() -> None:
+    ok = {"dokum": "2026-11-30", "dokum_eski": False, "uyarilar": [], "borc": [], "normal": True,
+          "fatura": [{"firma": "Parknes (DHL)", "fark": 120.0, "uyari": False, "until": "2026-11-29"}]}
+    assert fs.kargo_lines(ok) == ["her şey normal (etiket dökümü 30 Kasım)", "Parknes (DHL) faturası Rexven kaydıyla tutarlı (+$120)"]
+    bad = {"dokum": "2026-11-01", "dokum_eski": True, "normal": False, "fatura": [],
+           "uyarilar": [{"firma": "Nestshipper", "tur": "Fiyat artışı", "metin": "etiket başı 6 $ → 8 $"}],
+           "borc": [{"firma": "Parknes (DHL)", "usd": -1500.0, "tarih": "2026-11-30"}]}
+    lines = fs.kargo_lines(bad)
+    assert lines[0] == "Nestshipper · Fiyat artışı: etiket başı 6 $ → 8 $"
+    assert lines[1] == "Parknes (DHL) bakiyesi −$1,5 bin: firmaya borç (30 Kasım)"
+    assert "kontroller eski" in lines[2]
+
+
+def test_card_kargo_section() -> None:
+    s = {
+        "first": "2026-12-01", "last": "2026-12-01", "nakit": 1.0, "nakit_degisim": 0.0, "giris": 0.0, "cikis": 0.0,
+        "hareketler": [], "ay": {"ad": "Aralık", "giris": 0.0, "cikis": 0.0, "net": 0.0}, "sirketler": [],
+        "projeksiyon": {"en_dusuk_hafta": None, "en_dusuk": None, "acik_hafta": None},
+        "uyarilar": {"geciken": 0, "geciken_usd": 0.0, "hata": [], "eski": [], "aksiyon": 0}, "kur_eksik": [],
+        "kargo": {"dokum": "2026-11-30", "dokum_eski": False, "uyarilar": [], "borc": [], "fatura": [], "normal": True},
+    }
+    html = finance_card.render_html(s)
+    assert "Kargo" in html and "Her şey normal" in html
+    s["kargo"] = None
+    assert "Her şey normal" not in finance_card.render_html(s)  # hesaplanamazsa bölüm yok

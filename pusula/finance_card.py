@@ -7,7 +7,7 @@ from html import escape
 from typing import Any
 
 from pusula.ceo_card import BAD, GOOD, INK, MUTED, WIDTH, render_png  # noqa: F401 — render_png dışarı açılır
-from pusula.finance_summary import TITLE, no_data, period_label, stale_note, usd
+from pusula.finance_summary import TITLE, kargo_lines, no_data, period_label, stale_note, usd
 
 HEAD = "linear-gradient(120deg, #0d3b36 0%, #12806f 100%)"
 
@@ -54,6 +54,11 @@ def render_html(s: dict[str, Any]) -> str:
         chips.append(("info", f"{u['aksiyon']} açık aksiyon kararı"))
     if s.get("kur_eksik"):
         chips.append(("warn", f"Kur eksik: {', '.join(s['kur_eksik'])}"))
+    k = s.get("kargo")
+    kargo_html = ""
+    if k:
+        head = '<span class="chip ok">Her şey normal</span>' if k.get("normal") else '<span class="chip warn">Dikkat</span>'
+        kargo_html = f'<div class="section"><div class="h">Kargo</div>{head}' + "".join(f'<div class="kline">{escape(t)}</div>' for t in kargo_lines(k)) + "</div>"
     chip_html = "".join(f'<span class="chip {k}">{escape(t)}</span>' for k, t in chips) or '<span class="chip ok">Uyarı yok</span>'
     return f"""<!doctype html><html lang="tr"><head><meta charset="utf-8"><style>
 * {{ box-sizing: border-box; }}
@@ -83,6 +88,8 @@ tr:last-child td {{ border-bottom: 0; }}
 .chip.ok {{ background: #e5f5ea; color: {GOOD}; }}
 .chip.warn {{ background: #fdeeed; color: {BAD}; }}
 .chip.info {{ background: #e8f0fb; color: #2a5fa8; }}
+.kline {{ font-size: 14px; padding: 6px 0; border-bottom: 1px solid #f0f2f6; }}
+.kline:last-child {{ border-bottom: 0; }}
 .foot {{ padding: 10px 28px 14px; font-size: 11.5px; color: {MUTED}; background: #f8f9fc; }}
 </style></head><body><div class="card" id="card">
   <div class="top">
@@ -113,5 +120,6 @@ tr:last-child td {{ border-bottom: 0; }}
     <div class="h">Uyarılar</div>
     {chip_html}
   </div>
+  {kargo_html}
   <div class="foot">Tutarlar USD; hareketler işlem gününün kuruyla. Değişim kur ve şirket içi transferleri de içerir · Pusula</div>
 </div></body></html>"""

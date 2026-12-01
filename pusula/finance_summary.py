@@ -8,6 +8,7 @@ para da yazılır. Sayıları kod hesaplar; #headquarters'a görsel kart gider.
 
 from __future__ import annotations
 
+import logging
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -73,6 +74,7 @@ def build_summary(conn: Any, today: date, now: datetime) -> dict[str, Any]:
     low = analytics.lowest_week(proj)
     alerts = analytics.overview_alerts(accounts, planned, proj, fx, now)
     company_names = {c.id: c.name for c in companies}
+    kargo = kargo_section(conn, fx, today)
 
     rows = []
     for c in companies:
@@ -136,7 +138,20 @@ def build_summary(conn: Any, today: date, now: datetime) -> dict[str, Any]:
             "aksiyon": sum(1 for d in decisions if d.status == "aksiyon"),
         },
         "kur_eksik": sorted(fx.missing),
+        "kargo": kargo,
     }
+
+
+def kargo_section(conn: Any, fx: Any, today: date) -> dict[str, Any] | None:
+    """Kargo durumu; hesaplanamazsa özet yine gider (bölüm yazılmaz)."""
+    from pusula.finance import platforms
+
+    try:
+        return platforms.kargo_status(conn, fx, today)
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).exception("Kargo durumu hesaplanamadı")
+        conn.rollback()
+        return None
 
 
 # --- metin -----------------------------------------------------------------------
@@ -205,4 +220,24 @@ def render(s: dict[str, Any]) -> str:
     if u["aksiyon"]:
         notes.append(f"{u['aksiyon']} açık aksiyon kararı")
     lines.append("*Uyarılar:* " + ("; ".join(notes) if notes else "yok"))
+    if s.get("kargo"):
+        lines.append("*Kargo:* " + "; ".join(kargo_lines(s["kargo"])))
     return "\n".join(lines)
+
+
+def kargo_lines(k: dict[str, Any]) -> list[str]:
+    """Kargo bölümünün satırları; sorun yoksa tek satır "her şey normal"."""
+    dokum = f"etiket dökümü {short_day(date.fromisoformat(k['dokum']))}" if k.get("dokum") else "etiket dökümü yok"
+    if k.get("normal"):
+        out = [f"her şey normal ({dokum})"]
+    else:
+        out = [f"{a['firma']} · {a['tur']}: {a['metin']}" for a in k["uyarilar"]]
+        out += [f"{b['firma']} bakiyesi {usd(b['usd'])}: firmaya borç ({short_day(date.fromisoformat(b['tarih']))})" for b in k["borc"]]
+        if k.get("dokum_eski"):
+            out.append(f"{dokum}: kontroller eski, yeni döküm yüklenmeli")
+        elif not k["uyarilar"]:
+            out.append(f"fiyat ve marj normal ({dokum})")
+    for b in k.get("fatura", []):
+        if not b["uyari"]:  # fazla kesim uyarılarda zaten yazar
+            out.append(f"{b['firma']} faturası Rexven kaydıyla tutarlı ({usd(b['fark'], sign=True)})")
+    return out
