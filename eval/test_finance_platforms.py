@@ -253,3 +253,45 @@ def test_lexware_carrier_and_voucher_parse() -> None:
     v = lexware.parse({"voucherType": "purchasecreditnote", "voucherNumber": "A1", "voucherDate": "2026-11-20T00:00:00.000+01:00",
                        "contactName": "Dhl Paket GmbH", "totalAmount": 12.5, "currency": "EUR", "voucherStatus": "paid"})
     assert v.day.isoformat() == "2026-11-20" and v.amount == -12.5 and v.status in lexware.PAID
+
+
+def test_spot_notify_sends_loss_and_stale_dump_once(monkeypatch) -> None:
+    from datetime import datetime
+
+    sample = {"carrier": "ShipHunt", "day": date(2026, 11, 2), "order_id": "123", "platform": "etsy",
+              "kesilen": 4.0, "etiket": 5.0, "fark": -1.0, "marj": -25.0, "durum": "zarar"}
+    ok = {**sample, "order_id": "456", "etiket": 3.0, "fark": 1.0, "marj": 25.0, "durum": "ok"}
+    monkeypatch.setattr(platforms, "spot_checks", lambda conn, a, b, seed: [sample, ok])
+    monkeypatch.setenv("FIN_ALERT_CLIQ_USERS", "u1")
+    log: set[str] = set()
+
+    class Conn:
+        def execute(self, sql, args=None):
+            class R:
+                def fetchone(self_inner):
+                    return (date(2026, 11, 20),)
+
+                def fetchall(self_inner):
+                    return [(k,) for k in log]
+
+            return R()
+
+        def cursor(self):
+            class C:
+                def __enter__(self_inner):
+                    return self_inner
+
+                def __exit__(self_inner, *a):
+                    return False
+
+                def executemany(self_inner, sql, rows):
+                    log.update(r[0] for r in rows)
+
+            return C()
+
+    sent = []
+    send = lambda text, users, **kw: sent.append((text, users, kw))  # noqa: E731
+    now = datetime(2026, 12, 1, 9)
+    assert platforms.spot_notify(Conn(), now, send) == 2  # zararına sipariş + 11 günlük döküm
+    assert sent[0][2]["slides"][0]["data"]["rows"][0]["Sipariş"] == "123" and "20.11 tarihli" in sent[1][0]
+    assert platforms.spot_notify(Conn(), now, send) == 0  # aynısı ikinci kez gitmez

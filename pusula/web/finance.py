@@ -1121,3 +1121,31 @@ def kargo_checks(start: str | None = None, end: str | None = None, seed: str = "
         samples = platforms.spot_checks(conn, first, last, seed or today.isoformat())
         alerts = platforms.kargo_alerts(conn)
     return jsonable_encoder({"samples": samples, **alerts})
+
+
+# Finans kartları ekip koordinasyonu için yalnız bu kanala gider (başka kanal seçilemez)
+FINANCE_CHANNEL = "headquarters"
+
+
+class FinanceShareBody(BaseModel):
+    kart: str = Field(min_length=1, max_length=60)
+    baslik: str = Field(min_length=1, max_length=160)
+    png: str  # base64
+
+
+@router.post("/share-card")
+def finance_share_card(body: FinanceShareBody) -> dict[str, Any]:
+    """Finans panelindeki kartın görselini #headquarters kanalına gönderir. Buton = onay."""
+    from pusula.card_share import post_channel_image, validate_png
+
+    try:
+        data = base64.b64decode(body.png.split(",", 1)[-1], validate=True)
+        validate_png(data)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=f"Görsel geçersiz: {exc}") from exc
+    slug = "".join(c for c in body.kart.lower() if c.isalnum() or c == "-")[:40] or "kart"
+    try:
+        ids = post_channel_image(data, f"finans-{slug}.png", f"{body.baslik} · {_now():%d.%m %H:%M}", channel=FINANCE_CHANNEL)
+    except Exception as exc:  # noqa: BLE001 — Cliq hatası kullanıcıya dönsün
+        raise HTTPException(status_code=502, detail=f"Cliq'e gönderilemedi: {exc}") from exc
+    return {"ok": True, "channel": FINANCE_CHANNEL, "message_ids": ids}

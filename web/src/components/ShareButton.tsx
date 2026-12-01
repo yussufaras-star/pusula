@@ -8,15 +8,17 @@ const SKIP = "[data-share-skip], .link-btn, .cm-orphans";
 
 /** Kartın görselini ekip Cliq kanalına gönderir. Butonun içinde bulunduğu
  * [data-share] kartını çeker; panel eylemleri (bağlantı butonları vb.) görselde yer almaz.
- * donem: haftalık kartın haftası; sunucu gönderimi kaydeder (otomatik iş tekrar göndermez). */
-export function ShareButton({ kart, baslik, donem }: { kart: string; baslik: string; donem?: string }) {
+ * donem: haftalık kartın haftası; sunucu gönderimi kaydeder (otomatik iş tekrar göndermez).
+ * finans: finans paneli kartı; sunucu yalnız #headquarters kanalına gönderir. */
+export function ShareButton({ kart, baslik, donem, finans }: { kart: string; baslik: string; donem?: string; finans?: boolean }) {
   const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
   const [error, setError] = useState("");
+  const target = finans ? "#headquarters kanalına" : "ekip Cliq kanalına";
 
   async function share(button: HTMLButtonElement) {
     const card = button.closest<HTMLElement>("[data-share]");
     if (!card) return;
-    if (!window.confirm(`"${baslik}" kartının görseli ekip Cliq kanalına gönderilsin mi?`)) return;
+    if (!window.confirm(`"${baslik}" kartının görseli ${target} gönderilsin mi?`)) return;
     setState("busy");
     setError("");
     try {
@@ -28,7 +30,8 @@ export function ShareButton({ kart, baslik, donem }: { kart: string; baslik: str
       let png = await toPng(card, { ...options, pixelRatio: 2 });
       // Base64 ~4/3 büyür; sunucu sınırı 3 MB.
       if (png.length > 3.9e6) png = await toPng(card, { ...options, pixelRatio: 1 });
-      await api("/api/share-card", { method: "POST", body: JSON.stringify({ kart, baslik, png, donem }) });
+      if (finans) await api("/api/finance/share-card", { method: "POST", body: JSON.stringify({ kart, baslik, png }) });
+      else await api("/api/share-card", { method: "POST", body: JSON.stringify({ kart, baslik, png, donem }) });
       setState("done");
       window.setTimeout(() => setState("idle"), 4000);
     } catch (err) {
@@ -42,7 +45,7 @@ export function ShareButton({ kart, baslik, donem }: { kart: string; baslik: str
       className="btn share-btn"
       data-share-skip
       disabled={state === "busy"}
-      title={state === "error" ? error : "Kartın görselini ekip Cliq kanalına gönder"}
+      title={state === "error" ? error : `Kartın görselini ${target} gönder`}
       onClick={(e) => share(e.currentTarget)}
     >
       {state === "busy" ? "Gönderiliyor…" : state === "done" ? "Cliq'e gönderildi ✓" : state === "error" ? "Gönderilemedi — tekrar dene" : "Cliq'e gönder"}

@@ -966,6 +966,7 @@ def spot_checks(conn: psycopg.Connection, start: date, end: date, seed: str) -> 
             {
                 "carrier": LABEL_CARRIER.get(carrier, carrier), "day": d, "order_id": order_id, "platform": platform,
                 "kesilen": round(gelir, 2), "etiket": round(cost, 2), "fark": round(gelir - cost, 2),
+                "marj": float(round(margin * 100, 1)),
                 "durum": "zarar" if cost > gelir else "dusuk" if margin < LOW_MARGIN else "ok",
             }
         )
@@ -1263,3 +1264,51 @@ def save_lexware(conn: psycopg.Connection, vouchers: Iterable[Any]) -> int:
             [(c, v.day, v.amount, v.currency, f"{LEXWARE_NOTE}{v.number} · {v.contact}"[:200]) for c, v in rows],
         )
     return len(rows)
+
+
+# --- günlük otomatik rastgele kontrol: her gün yeni örnekler, sorun varsa Cliq'e ----------------
+
+SPOT_DAYS = 30
+
+
+def spot_notify(conn: psycopg.Connection, now: datetime, send: Any) -> int:
+    """Etiket dökümünün son SPOT_DAYS gününden günün tohumuyla örnekler; zararına çıkan sipariş
+    ve 7 günden eski döküm (haftada bir) finans uyarı alıcılarına bir kez gider."""
+    from pusula.finance import alerts as fin_alerts
+
+    users = fin_alerts.recipients()
+    if not users:
+        return 0
+    conn.execute(ORDER_SQL)
+    last = conn.execute("SELECT max((ordered_at AT TIME ZONE 'Europe/Istanbul')::date) FROM fin_shipping_labels").fetchone()
+    if not last or not last[0]:
+        return 0
+    until, today = last[0], now.date()
+    conn.execute(ALERT_LOG_SQL)
+    sent = {r[0] for r in conn.execute("SELECT key FROM fin_kargo_alert_log").fetchall()}
+    keys: list[str] = []
+    rows = []
+    for s in spot_checks(conn, until - timedelta(days=SPOT_DAYS - 1), until, today.isoformat()):
+        key = f"spot|{s['order_id']}"
+        if s["durum"] == "zarar" and key not in sent:
+            keys.append(key)
+            rows.append({"Firma": s["carrier"], "Tarih": day_text(s["day"]), "Sipariş": s["order_id"],
+                         "Kesilen": f"{s['kesilen']:.2f} $", "Etiket": f"{s['etiket']:.2f} $", "Marj": f"%{s['marj']:.0f}"})
+    stale_key = f"dokum|{until.isoformat()}|{today.isocalendar()[1]}"
+    stale = (today - until).days > STALE_DUMP_DAYS and stale_key not in sent
+    if not rows and not stale:
+        return 0
+    panel = os.environ.get("PUSULA_PANEL_URL", "")
+    link = f" · [Kârlılık › Kargo]({panel.rstrip('/')}/#/finans/karlilik)" if panel else ""
+    if rows:
+        slides = [{"type": "table", "title": f"Zararına sipariş · {len(rows)}",
+                   "data": {"headers": list(rows[0]), "rows": rows}}]
+        send(f"*Rastgele kargo kontrolü:* {len(rows)} siparişte etiket, satıcıdan kesilen kargodan pahalı{link}", users,
+             card={"title": f"Kargo kontrolü · {now:%d.%m.%Y}", "theme": "modern-inline"}, slides=slides)
+    if stale:
+        keys.append(stale_key)
+        send(f"*Kargo etiket dökümü {day_text(until)} tarihli* ({(today - until).days} gün): rastgele kontroller ve kargo uyarıları "
+             f"güncel değil. Rexven'den yeni rexven-shipping.csv alınıp yüklenmeli.{link}", users)
+    with conn.cursor() as cur:
+        cur.executemany("INSERT INTO fin_kargo_alert_log (key) VALUES (%s) ON CONFLICT DO NOTHING", [(k,) for k in keys])
+    return len(rows) + int(stale)
