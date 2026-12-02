@@ -3,32 +3,49 @@ import { useState } from "react";
 import { ShareButton } from "../components/ShareButton";
 import { StatTile } from "../components/StatTile";
 import { day, money } from "./format";
-import type { MonthlyResult } from "./types";
+import type { MonthlyResult, Scope } from "./types";
 import { useFin } from "./ui";
 
 const monthLong = new Intl.DateTimeFormat("tr-TR", { month: "long", year: "numeric", timeZone: "UTC" });
 const month = (ym: string) => monthLong.format(new Date(`${ym}-01T00:00:00Z`));
 
-/** Ayın gelen / giden / kabaca kârı (konsolide, dolar). İçinde bulunulan ay "devam ediyor"; önceki aylar seçilir. */
-export function MonthlyCard({ tick }: { tick: number }) {
+/** Ayın gelen / giden / kabaca kârı (konsolide, dolar). İçinde bulunulan ay "devam ediyor"; önceki aylara ‹ › ile geçilir. */
+export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
   const [pick, setPick] = useState<string | null>(null);
   const { data, error } = useFin<MonthlyResult>(`/api/finance/monthly${pick ? `?month=${pick}` : ""}`, tick);
   if (!data) return error ? <div className="banner error">Aylık sonuç alınamadı: {error.message}</div> : null;
   const h = data.hizmet;
   const p = data.platform;
   const title = `Aylık sonuç · ${month(data.month)}${data.devam ? " (devam ediyor)" : ""}`;
+  // aylar yeniden eskiye: önceki ay listede sonraki sırada.
+  const at = data.aylar.indexOf(data.month);
+  const older = at >= 0 ? data.aylar[at + 1] : undefined;
+  const newer = at > 0 ? data.aylar[at - 1] : undefined;
 
   return (
     <section className="card" data-share>
-      <div className="card-head">
-        <h2>{title}</h2>
-        <select data-share-skip value={data.month} onChange={(e) => setPick(e.target.value)} aria-label="Ay">
-          {data.aylar.map((m) => (
-            <option key={m} value={m}>
-              {month(m)}
-            </option>
-          ))}
-        </select>
+      <div className="card-head month-head">
+        <h2>Aylık sonuç</h2>
+        <div className="month-step" data-share-skip>
+          <button className="btn" disabled={!older} onClick={() => older && setPick(older)} aria-label="Önceki ay">
+            ‹
+          </button>
+          <select value={data.month} onChange={(e) => setPick(e.target.value)} aria-label="Ay">
+            {data.aylar.map((m) => (
+              <option key={m} value={m}>
+                {month(m)}
+              </option>
+            ))}
+          </select>
+          <button className="btn" disabled={!newer} onClick={() => newer && setPick(newer)} aria-label="Sonraki ay">
+            ›
+          </button>
+        </div>
+        <span className={`badge ${data.devam ? "warning" : "neutral"}`}>
+          {data.devam ? `devam ediyor · ${day(data.until)} itibarıyla` : "ay kapandı"}
+        </span>
+        <span className="hint">{scope === "all" ? "tüm şirketler · USD" : "şirket seçiminden bağımsız, tüm şirketler · USD"}</span>
+        <div className="spacer" />
         <ShareButton finans buyuk kart="aylik-sonuc" baslik={title} />
       </div>
       <div className="card-body">
