@@ -142,6 +142,61 @@ select {
 
 .frame > .main {
   min-width: 0;
+  max-width: 1600px;
+}
+
+/* Daraltılmış menü: yalnız logo kalır, içerik tüm genişliği alır. */
+.frame.collapsed {
+  grid-template-columns: 60px minmax(0, 1fr);
+}
+
+.frame.collapsed > .main {
+  max-width: none;
+}
+
+.frame.collapsed .sidebar {
+  align-items: center;
+  padding: 16px 8px;
+}
+
+.frame.collapsed .side-nav,
+.frame.collapsed .side-user {
+  display: none;
+}
+
+.frame.collapsed .side-top {
+  flex-direction: column;
+}
+
+.side-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.side-toggle {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.side-toggle:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.brand-btn {
+  padding: 6px;
+}
+
+.brand-btn svg {
+  color: var(--accent);
 }
 
 .sidebar {
@@ -275,6 +330,20 @@ select {
   }
   .brand {
     padding: 0;
+  }
+  .frame.collapsed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .frame.collapsed .sidebar {
+    align-items: center;
+    padding: 10px 16px;
+  }
+  .frame.collapsed .side-nav,
+  .frame.collapsed .side-user {
+    display: flex;
+  }
+  .side-toggle:not(.brand-btn) {
+    display: none;
   }
   .side-nav {
     order: 3;
