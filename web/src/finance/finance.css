@@ -388,6 +388,10 @@
 .fin-split > div {
   min-width: 0;
 }
+/* Uzun açıklamalar sarar, tutar sütunu tek satırda kalır: tablo yan sütuna taşmaz. */
+.fin-split .board td:not(.num) {
+  white-space: normal;
+}
 .share-big .fin-split {
   grid-template-columns: 1fr;
 }

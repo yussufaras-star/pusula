@@ -39,6 +39,15 @@ function readRoute(): string {
 }
 
 /** Sunucu perms göndermiyorsa (eski sürüm) rolden çıkarılır. */
+// Menünün daraltılmış hali tarayıcıda hatırlanır (yalnız kolaylık).
+function readCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem("pusula.menu") === "dar";
+  } catch {
+    return false;
+  }
+}
+
 function permsOf(me: Me): Set<string> {
   if (me.perms) return new Set(me.perms);
   const sales = TABS.satis.filter((t) => me.role === "admin" || t.key !== "satis/ceo").map((t) => t.key);
@@ -50,6 +59,28 @@ export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [hashRoute, setRoute] = useState<string>(readRoute);
   const [pwOpen, setPwOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const toggleMenu = useCallback(() => {
+    setCollapsed((c) => {
+      try {
+        window.localStorage.setItem("pusula.menu", c ? "acik" : "dar");
+      } catch {
+        /* gizli pencere vb. */
+      }
+      return !c;
+    });
+  }, []);
+  // Klavye: "[" menüyü daraltır / açar (yazı alanındayken değil).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (e.key !== "[" || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
+      toggleMenu();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [toggleMenu]);
 
   const loadMe = useCallback(() => {
     api<Me>("/api/me")
@@ -140,10 +171,28 @@ export function App() {
           </button>
         </div>
       ) : null}
-      <div className="frame">
+      <div className={`frame${collapsed ? " collapsed" : ""}`}>
         <aside className="sidebar">
-          <div className="brand">
-            <Logo /> Pusula
+          <div className="side-top">
+            {collapsed ? (
+              <>
+                <button className="side-toggle brand-btn" onClick={toggleMenu} title="Menüyü aç  [" aria-label="Menüyü aç" aria-expanded={false}>
+                  <Logo />
+                </button>
+                <button className="side-toggle" onClick={toggleMenu} title="Menüyü aç  [" aria-hidden tabIndex={-1}>
+                  »
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="brand">
+                  <Logo /> Pusula
+                </div>
+                <button className="side-toggle" onClick={toggleMenu} title="Menüyü daralt  [" aria-label="Menüyü daralt" aria-expanded>
+                  «
+                </button>
+              </>
+            )}
           </div>
           <nav className="side-nav" aria-label="Sekmeler">
             {groups.map((g) => (
