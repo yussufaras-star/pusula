@@ -13,6 +13,7 @@ from typing import Any
 
 from fastapi import Depends, Header, HTTPException, Request
 
+from pusula import panel_perms
 from pusula.panel_auth import (
     ADMIN_EMAIL,
     FINANCE_EMAILS_ENV,
@@ -150,20 +151,64 @@ def viewer_is_admin(email: str) -> bool:
     return state is not None and state.active and state.role == "admin"
 
 
-def admin_user(user: AuthUser = Depends(current_user)) -> AuthUser:
+def user_perms(user: AuthUser) -> frozenset[str]:
+    """Kişinin görebildiği sekmeler (panel_perms). Kaydı okunamayan yönetici hiçbir şey görmez."""
+    if user.email == ADMIN_EMAIL:
+        return panel_perms.EVERYTHING
+    if user.role == "rep":
+        return panel_perms.REP_TABS
+    state = _access_state(user.email)
+    if state is None:
+        return frozenset()
+    return perms_for(user.email, user.role, state.perms)
+
+
+def perms_for(email: str, role: str, perms: Any) -> frozenset[str]:
+    """Kayıttaki rol ve yetkinin açık hali; eski yönetici kaydında finans PUSULA_FINANCE_EMAILS'a göre."""
+    who = AuthUser(email=email, role=role, rep_id=None, full_name=None)  # type: ignore[arg-type]
+    legacy = can_view_finance(who, parse_finance_emails(os.environ.get(FINANCE_EMAILS_ENV)))
+    return panel_perms.effective(role, perms, main_admin=email == ADMIN_EMAIL, legacy_finance=legacy)
+
+
+def sales_user(user: AuthUser = Depends(current_user)) -> AuthUser:
+    """Satış verisi uçları: satışta en az bir sekmesi olan (temsilci her zaman)."""
+    if not panel_perms.has_sales(user_perms(user)):
+        raise HTTPException(status_code=403, detail="Satış operasyonu yetkisi gerekli")
+    return user
+
+
+def admin_user(user: AuthUser = Depends(sales_user)) -> AuthUser:
     if user.role != "admin":
         raise HTTPException(status_code=403, detail="Yönetici yetkisi gerekli")
     return user
 
 
+def need(key: str):
+    """Tek sekmeye bağlı uç: Depends(need("satis/ceo"))."""
+
+    def check(user: AuthUser = Depends(current_user)) -> AuthUser:
+        if key not in user_perms(user):
+            raise HTTPException(status_code=403, detail="Bu bölüm için yetkiniz yok")
+        return user
+
+    return check
+
+
+users_admin = need(panel_perms.USERS)
+
+
 def finance_allowed(user: AuthUser) -> bool:
-    return can_view_finance(user, parse_finance_emails(os.environ.get(FINANCE_EMAILS_ENV)))
+    return panel_perms.has_finance(user_perms(user))
 
 
-def finance_user(user: AuthUser = Depends(current_user)) -> AuthUser:
-    """Tüm /api/finance uçlarının sunucu tarafı kapısı."""
-    if not finance_allowed(user):
+def finance_user(request: Request, user: AuthUser = Depends(current_user)) -> AuthUser:
+    """Tüm /api/finance uçlarının sunucu tarafı kapısı: bölüm ve sekme."""
+    perms = user_perms(user)
+    if not panel_perms.has_finance(perms):
         raise HTTPException(status_code=403, detail="Finans yetkisi gerekli")
+    tab = panel_perms.finance_tab_for(request.url.path)
+    if tab is not None and tab not in perms:
+        raise HTTPException(status_code=403, detail="Bu sekme için yetkiniz yok")
     return user
 
 

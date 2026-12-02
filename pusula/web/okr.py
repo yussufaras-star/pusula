@@ -27,7 +27,7 @@ from pusula.panel_ciro import REAL_SALES_START
 from pusula.metrics import ratio
 from pusula.sales_report import REPORT_START, _assigned, build_sales_report, new_customers_by_owner, won_by_rep
 from pusula.web import cache
-from pusula.web.auth import admin_user, current_user
+from pusula.web.auth import admin_user, sales_user
 
 REPORT_TTL = 5 * 60
 HISTORY_TTL = 6 * 60 * 60
@@ -229,7 +229,7 @@ def quarter_totals(year: int, now: datetime) -> dict[int, dict[str, float | None
 
 
 @router.get("")
-def board(year: int | None = None, quarter: int | None = None, user: AuthUser = Depends(current_user)) -> Any:
+def board(year: int | None = None, quarter: int | None = None, user: AuthUser = Depends(sales_user)) -> Any:
     _require_database()
     now = _now()
     today = now.date()
@@ -310,7 +310,7 @@ def _check_parent(body: ObjectiveBody, own_id: int | None = None) -> None:
 
 
 @router.post("/objectives")
-def create_objective(body: ObjectiveBody, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+def create_objective(body: ObjectiveBody, user: AuthUser = Depends(sales_user)) -> dict[str, Any]:
     _require_database()
     if not _can_write_owner(user, body.owner):
         raise HTTPException(status_code=403, detail="Yalnız kendi kişisel hedefini ekleyebilirsin")
@@ -321,7 +321,7 @@ def create_objective(body: ObjectiveBody, user: AuthUser = Depends(current_user)
 
 
 @router.patch("/objectives/{obj_id}")
-def update_objective(obj_id: int, body: ObjectiveBody, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+def update_objective(obj_id: int, body: ObjectiveBody, user: AuthUser = Depends(sales_user)) -> dict[str, Any]:
     _require_database()
     row = _objective_or_404(obj_id)
     if not (_can_write_owner(user, row["owner"]) and _can_write_owner(user, body.owner)):
@@ -332,7 +332,7 @@ def update_objective(obj_id: int, body: ObjectiveBody, user: AuthUser = Depends(
 
 
 @router.delete("/objectives/{obj_id}")
-def delete_objective(obj_id: int, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+def delete_objective(obj_id: int, user: AuthUser = Depends(sales_user)) -> dict[str, Any]:
     _require_database()
     row = _objective_or_404(obj_id)
     if not _can_write_owner(user, row["owner"]):
@@ -358,7 +358,7 @@ def _validate_kr(body: KeyResultBody) -> dict[str, Any]:
 
 
 @router.post("/key-results")
-def create_kr(body: KeyResultBody, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+def create_kr(body: KeyResultBody, user: AuthUser = Depends(sales_user)) -> dict[str, Any]:
     _require_database()
     obj = _objective_or_404(body.objective_id)
     if not _can_write_owner(user, obj["owner"]):
@@ -374,7 +374,7 @@ def _kr_or_404(kr_id: int) -> dict[str, Any]:
 
 
 @router.patch("/key-results/{kr_id}")
-def update_kr(kr_id: int, body: KeyResultBody, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+def update_kr(kr_id: int, body: KeyResultBody, user: AuthUser = Depends(sales_user)) -> dict[str, Any]:
     _require_database()
     row = _kr_or_404(kr_id)
     if body.objective_id != row["objective_id"]:
@@ -388,7 +388,7 @@ def update_kr(kr_id: int, body: KeyResultBody, user: AuthUser = Depends(current_
 
 
 @router.delete("/key-results/{kr_id}")
-def delete_kr(kr_id: int, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+def delete_kr(kr_id: int, user: AuthUser = Depends(sales_user)) -> dict[str, Any]:
     _require_database()
     row = _kr_or_404(kr_id)
     if not _can_write_owner(user, row["owner"]):
@@ -401,7 +401,7 @@ def delete_kr(kr_id: int, user: AuthUser = Depends(current_user)) -> dict[str, A
 
 
 @router.post("/checkins")
-def checkin(body: CheckinBody, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+def checkin(body: CheckinBody, user: AuthUser = Depends(sales_user)) -> dict[str, Any]:
     """Haftalık check-in: elle ölçülen sonuçta değer, her sonuçta güven ve not."""
     _require_database()
     row = _kr_or_404(body.kr_id)
@@ -421,7 +421,7 @@ def checkin(body: CheckinBody, user: AuthUser = Depends(current_user)) -> dict[s
 
 
 @router.post("/cfr")
-def add_cfr(body: CfrBody, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+def add_cfr(body: CfrBody, user: AuthUser = Depends(sales_user)) -> dict[str, Any]:
     _require_database()
     if user.role != "admin":
         if body.kind == "geri_bildirim":

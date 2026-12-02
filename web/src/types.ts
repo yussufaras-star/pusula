@@ -114,6 +114,8 @@ export interface Me {
   full_name: string | null;
   // Finans operasyonu bölümünü görebilir mi (sunucu karar verir).
   finance?: boolean;
+  // Görebildiği sekmeler (web/src/perms.ts anahtarları; "kullanicilar" = kullanıcı yönetimi).
+  perms?: string[];
   // Yöneticinin verdiği ilk şifreyle girdi; kendi şifresini belirlemeli.
   must_change?: boolean;
   // Şifresini panelden değiştirebilir (ana yönetici hariç herkes).

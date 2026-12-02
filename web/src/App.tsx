@@ -12,66 +12,19 @@ import { LivePage } from "./pages/Live";
 import { LoginPage } from "./pages/Login";
 import { ReportsPage } from "./pages/Reports";
 import { UsersPage } from "./pages/Users";
+import { AREA_LABEL, TABS, USERS_KEY, type Area } from "./perms";
 import type { Me } from "./types";
 
-// Pusula iki bölümdür: satış operasyonu ve finans operasyonu.
-// Finans yalnız me.finance true olan yöneticide görünür; sunucu da ayrıca korur.
-type Area = "satis" | "finans";
+// Pusula iki bölümdür: satış operasyonu ve finans operasyonu. Kişi yalnız
+// yetkisi olan sekmeleri görür (me.perms); sunucu da ayrıca korur.
+const ALL_ROUTES = [...TABS.satis, ...TABS.finans].map((t) => t.route);
 
-type SalesRoute = "canli" | "karsilastir" | "pano" | "raporlar" | "gorusmeler" | "ceo" | "kullanicilar";
-type FinanceRoute =
-  | "finans/genel"
-  | "finans/akis"
-  | "finans/karlilik"
-  | "finans/personel"
-  | "finans/projeksiyon"
-  | "finans/bilanco"
-  | "finans/vergi"
-  | "finans/uyarilar"
-  | "finans/hesaplar";
-type Route = SalesRoute | FinanceRoute;
-
-interface NavItem {
-  route: Route;
-  label: string;
-  soon?: boolean;
-  admin?: boolean;
-}
-
-const NAV: Record<Area, NavItem[]> = {
-  satis: [
-    { route: "canli", label: "Canlı" },
-    { route: "karsilastir", label: "Karşılaştır" },
-    { route: "pano", label: "OKRs" },
-    { route: "raporlar", label: "Raporlar" },
-    { route: "gorusmeler", label: "Görüşme Analizleri" },
-    { route: "ceo", label: "Yönetici özeti", admin: true },
-    { route: "kullanicilar", label: "Kullanıcılar", admin: true },
-  ],
-  finans: [
-    { route: "finans/genel", label: "Genel" },
-    { route: "finans/uyarilar", label: "Uyarılar" },
-    { route: "finans/akis", label: "Nakit akışı" },
-    { route: "finans/karlilik", label: "Kârlılık" },
-    { route: "finans/projeksiyon", label: "Ödeme planı" },
-    { route: "finans/bilanco", label: "Bilanço" },
-    { route: "finans/vergi", label: "Vergi" },
-    { route: "finans/personel", label: "Maaş & prim" },
-    { route: "finans/hesaplar", label: "Hesaplar" },
-  ],
-};
-
-const AREA_LABEL: Record<Area, string> = {
-  satis: "Satış operasyonu",
-  finans: "Finans operasyonu",
-};
-
-function areaOf(route: Route): Area {
+function areaOf(route: string): Area {
   return route.startsWith("finans/") ? "finans" : "satis";
 }
 
 // Birleştirilen eski sekmelerin adresleri (yer imleri, Cliq bağlantıları) yeni yerine gider.
-const MOVED: Record<string, FinanceRoute> = {
+const MOVED: Record<string, string> = {
   finans: "finans/genel",
   "finans/ozet": "finans/genel",
   "finans/kararlar": "finans/genel",
@@ -79,16 +32,23 @@ const MOVED: Record<string, FinanceRoute> = {
   "finans/duzenli": "finans/projeksiyon",
 };
 
-function readRoute(): Route {
+function readRoute(): string {
   const hash = window.location.hash.replace(/^#\/?/, "");
   if (MOVED[hash]) return MOVED[hash];
-  const all = [...NAV.satis, ...NAV.finans];
-  return all.find((n) => n.route === hash)?.route ?? "canli";
+  return ALL_ROUTES.includes(hash) || hash === USERS_KEY ? hash : "";
+}
+
+/** Sunucu perms göndermiyorsa (eski sürüm) rolden çıkarılır. */
+function permsOf(me: Me): Set<string> {
+  if (me.perms) return new Set(me.perms);
+  const sales = TABS.satis.filter((t) => me.role === "admin" || t.key !== "satis/ceo").map((t) => t.key);
+  const finance = me.finance ? TABS.finans.map((t) => t.key) : [];
+  return new Set([...sales, ...finance, ...(me.role === "admin" ? [USERS_KEY] : [])]);
 }
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
-  const [hashRoute, setRoute] = useState<Route>(readRoute);
+  const [hashRoute, setRoute] = useState<string>(readRoute);
   const [pwOpen, setPwOpen] = useState(false);
 
   const loadMe = useCallback(() => {
@@ -111,7 +71,7 @@ export function App() {
     events.forEach((e) => window.addEventListener(e, mark, { passive: true }));
     const id = window.setInterval(() => {
       if (document.visibilityState !== "visible" || Date.now() - last > 5 * 60_000) return;
-      api("/api/activity", { method: "POST", body: JSON.stringify({ page: readRoute() }) }).catch(() => undefined);
+      api("/api/activity", { method: "POST", body: JSON.stringify({ page: readRoute() || "canli" }) }).catch(() => undefined);
     }, 60_000);
     return () => {
       window.clearInterval(id);
@@ -122,16 +82,29 @@ export function App() {
   useEffect(() => {
     if (me?.must_change) setPwOpen(true);
   }, [me?.must_change]);
-  // Finans bölümünün kendi teması var (finance/finance.css): kökte bölüm işareti
-  const financeArea = areaOf(hashRoute) === "finans" && me?.finance === true;
-  useEffect(() => {
-    document.documentElement.dataset.area = financeArea ? "finans" : "satis";
-  }, [financeArea]);
   useEffect(() => {
     const onHash = () => setRoute(readRoute());
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
+
+  const perms = me ? permsOf(me) : new Set<string>();
+  const allowed = (route: string) =>
+    route === USERS_KEY ? perms.has(USERS_KEY) : [...TABS.satis, ...TABS.finans].some((t) => t.route === route && perms.has(t.key));
+  // Yetkisiz adres elle yazılırsa ilk izinli sekmeye düşer.
+  const first = ALL_ROUTES.find(allowed) ?? (perms.has(USERS_KEY) ? USERS_KEY : null);
+  const route = hashRoute && allowed(hashRoute) ? hashRoute : first;
+  const area = route ? areaOf(route) : "satis";
+
+  // Finans bölümünün kendi teması var (finance/finance.css): kökte bölüm işareti
+  const financeArea = area === "finans";
+  useEffect(() => {
+    document.documentElement.dataset.area = financeArea ? "finans" : "satis";
+  }, [financeArea]);
+  // Dar ekranda menü yatay kayar: açık sekme görünür kalsın.
+  useEffect(() => {
+    document.querySelector('.side-nav a[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [route]);
 
   if (me === undefined) return null;
   if (me === null) return <LoginPage onDone={loadMe} />;
@@ -141,10 +114,9 @@ export function App() {
     setMe(null);
   }
 
-  const canFinance = me.finance === true;
-  // Yetkisiz kullanıcı finans adresini elle yazarsa satışa düşer.
-  const route: Route = areaOf(hashRoute) === "finans" && !canFinance ? "canli" : hashRoute;
-  const area = areaOf(route);
+  const groups = (Object.keys(TABS) as Area[])
+    .map((a) => ({ area: a, tabs: TABS[a].filter((t) => perms.has(t.key)) }))
+    .filter((g) => g.tabs.length);
 
   return (
     <div className="shell">
@@ -168,65 +140,70 @@ export function App() {
           </button>
         </div>
       ) : null}
-      <header className="topbar">
-        <div className="brand">
-          <Logo /> Pusula
-        </div>
-        {canFinance ? (
-          <div className="area-switch" role="tablist" aria-label="Bölüm">
-            {(Object.keys(AREA_LABEL) as Area[]).map((a) => (
-              <a
-                key={a}
-                role="tab"
-                href={`#/${NAV[a][0].route}`}
-                aria-selected={area === a}
-              >
-                {AREA_LABEL[a]}
-              </a>
-            ))}
+      <div className="frame">
+        <aside className="sidebar">
+          <div className="brand">
+            <Logo /> Pusula
           </div>
-        ) : null}
-        <nav className="nav">
-          {NAV[area].filter((n) => !n.admin || me.role === "admin").map((n) => (
-            <a key={n.route} href={`#/${n.route}`} aria-current={route === n.route ? "page" : undefined}>
-              {n.label}
-              {n.soon ? <span className="soon">yakında</span> : null}
-            </a>
-          ))}
-        </nav>
-        <div className="spacer" />
-        <div className="user">
-          <span>{me.full_name ?? me.email}</span>
-          {me.own_password ? (
-            <button className="btn" onClick={() => setPwOpen(true)}>
-              Şifremi değiştir
-            </button>
-          ) : null}
-          <button className="btn" onClick={logout}>
-            Çıkış
-          </button>
-        </div>
-      </header>
-      <main className="main">
-        {route === "canli" ? (
-          <LivePage me={me} />
-        ) : route === "karsilastir" ? (
-          <ComparePage me={me} />
-        ) : route === "raporlar" ? (
-          <ReportsPage me={me} />
-        ) : route === "gorusmeler" ? (
-          <ConversationsPage me={me} />
-        ) : route === "pano" ? (
-          <BoardPage me={me} />
-        ) : route === "ceo" ? (
-          <CeoSummaryPage />
-        ) : route === "kullanicilar" ? (
-          me.role === "admin" ? <UsersPage /> : <LivePage me={me} />
-        ) : (
-          // Tek bileşen: sekme değişince şirket ve tarih seçimi korunur
-          <FinancePage tab={route.slice("finans/".length) as FinanceTab} />
-        )}
-      </main>
+          <nav className="side-nav" aria-label="Sekmeler">
+            {groups.map((g) => (
+              <div key={g.area} className="side-group">
+                <div className="side-title">{AREA_LABEL[g.area]}</div>
+                {g.tabs.map((t) => (
+                  <a key={t.key} href={`#/${t.route}`} aria-current={route === t.route ? "page" : undefined}>
+                    {t.label}
+                  </a>
+                ))}
+              </div>
+            ))}
+            {perms.has(USERS_KEY) ? (
+              <div className="side-group">
+                <div className="side-title">Yönetim</div>
+                <a href={`#/${USERS_KEY}`} aria-current={route === USERS_KEY ? "page" : undefined}>
+                  Kullanıcılar ve yetkiler
+                </a>
+              </div>
+            ) : null}
+          </nav>
+          <div className="side-user">
+            <div className="side-name" title={me.email}>
+              {me.full_name ?? me.email}
+            </div>
+            <div className="side-actions">
+              {me.own_password ? (
+                <button className="btn" onClick={() => setPwOpen(true)}>
+                  Şifremi değiştir
+                </button>
+              ) : null}
+              <button className="btn" onClick={logout}>
+                Çıkış
+              </button>
+            </div>
+          </div>
+        </aside>
+        <main className="main">
+          {route === null ? (
+            <div className="empty">Henüz hiçbir sekmeye yetkiniz yok. Pusula yöneticisinden yetki isteyin.</div>
+          ) : route === "canli" ? (
+            <LivePage me={me} />
+          ) : route === "karsilastir" ? (
+            <ComparePage me={me} />
+          ) : route === "raporlar" ? (
+            <ReportsPage me={me} />
+          ) : route === "gorusmeler" ? (
+            <ConversationsPage me={me} />
+          ) : route === "pano" ? (
+            <BoardPage me={me} />
+          ) : route === "ceo" ? (
+            <CeoSummaryPage />
+          ) : route === USERS_KEY ? (
+            <UsersPage me={me} perms={perms} />
+          ) : (
+            // Tek bileşen: sekme değişince şirket ve tarih seçimi korunur
+            <FinancePage tab={route.slice("finans/".length) as FinanceTab} />
+          )}
+        </main>
+      </div>
       {pwOpen ? <PasswordModal first={me.must_change === true} onClose={() => setPwOpen(false)} onDone={loadMe} /> : null}
     </div>
   );
