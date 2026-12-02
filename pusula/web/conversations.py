@@ -22,7 +22,7 @@ from pusula.db.identity import normalize_phone
 from pusula.metrics import TZ
 from pusula.panel_auth import AuthUser
 from pusula.web import cache
-from pusula.web.auth import admin_user, current_user
+from pusula.web.auth import admin_user, sales_user
 from pusula.web.reports import selected_rep
 
 TTL = 2 * 60
@@ -44,7 +44,7 @@ def _week(raw: str | None) -> date:
 
 
 @router.get("/weeks")
-def weeks(user: AuthUser = Depends(current_user)) -> Any:
+def weeks(user: AuthUser = Depends(sales_user)) -> Any:
     return cache.cached(
         ("conv-weeks",),
         TTL,
@@ -55,7 +55,7 @@ def weeks(user: AuthUser = Depends(current_user)) -> Any:
 
 
 @router.get("")
-def week(week: str | None = None, rep: str | None = None, user: AuthUser = Depends(current_user)) -> Any:
+def week(week: str | None = None, rep: str | None = None, user: AuthUser = Depends(sales_user)) -> Any:
     start = _week(week)
     rep_id = selected_rep(user, rep)
     # Temsilci için rep_id hep dolu: load_week ekip yorumunu çıkarır.
@@ -98,7 +98,7 @@ class RequestBody(BaseModel):
 
 
 @router.get("/trend")
-def trend(rep: str | None = None, user: AuthUser = Depends(current_user)) -> Any:
+def trend(rep: str | None = None, user: AuthUser = Depends(sales_user)) -> Any:
     """SONAR-41 gelişimi: haftalık seriler. Temsilci yalnız kendi serisini görür."""
     rep_id = selected_rep(user, rep)
     return cache.cached(("conv-trend", rep_id), TTL, lambda: jsonable_encoder(conversations.load_trend(rep_id)))
@@ -124,7 +124,7 @@ def praise(week: str | None = None, user: AuthUser = Depends(admin_user)) -> Any
 
 
 @router.get("/validity")
-def validity(user: AuthUser = Depends(current_user)) -> Any:
+def validity(user: AuthUser = Depends(sales_user)) -> Any:
     """SONAR-41 tutarlılık analizi: satışlı / satışsız görüşmelerin puanı. Ekip geneli, isim yok."""
     return cache.cached(("conv-validity",), TTL, lambda: jsonable_encoder(load_validity()))
 
@@ -151,7 +151,7 @@ def create_request(body: RequestBody, user: AuthUser = Depends(admin_user)) -> A
 
 
 @router.get("/item/{item_id}")
-def item(item_id: int, user: AuthUser = Depends(current_user)) -> Any:
+def item(item_id: int, user: AuthUser = Depends(sales_user)) -> Any:
     row = conversations.load_item(item_id)
     if row is None or (user.role != "admin" and row.get("rep_id") != user.rep_id):
         raise HTTPException(status_code=404, detail="Görüşme bulunamadı")

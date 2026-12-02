@@ -11,13 +11,13 @@ from fastapi.encoders import jsonable_encoder
 from pusula import ceo_card, ceo_summary, finance_card, finance_summary
 from pusula.panel_auth import AuthUser
 from pusula.web import cache
-from pusula.web.auth import admin_user, finance_user
+from pusula.web.auth import finance_user, need
 
 router = APIRouter()
 
 
 @router.get("/api/ceo-summary")
-def recent(user: AuthUser = Depends(admin_user)) -> Any:
+def recent(user: AuthUser = Depends(need("satis/ceo"))) -> Any:
     def build() -> Any:
         rows = ceo_summary.load_recent()
         # Panel, Cliq'e giden kartın aynısını gösterir.

@@ -53,7 +53,7 @@ from pusula.panel_auth import (
     password_matches,
     resolve_user,
 )
-from pusula import panel_passwords, panel_usage
+from pusula import panel_passwords, panel_perms, panel_usage
 from pusula.panel_data import DateWindow, load_rep_by_email, load_reps
 from pusula.panel_profile import PROFILE_WARNING, performance_profiles
 from pusula.web import cache
@@ -68,7 +68,11 @@ from pusula.web.auth import (
     encode_session,
     finance_allowed,
     passwords,
+    perms_for,
     require_cron,
+    sales_user,
+    user_perms,
+    users_admin,
 )
 from pusula.marketing import load_marketing
 from pusula.sales_bridge import aligned_ranges, build_bridge, mix_rows, sonar_stats, won_by_package
@@ -119,6 +123,8 @@ class ActivityBody(BaseModel):
 class AddUserBody(BaseModel):
     email: str
     role: str
+    # Yönetici için: ["*"] tam yetki ya da seçilen sekmeler; None eski kaydı aynen korur.
+    perms: list[str] | None = None
 
 
 class LeaveBody(BaseModel):
@@ -284,6 +290,7 @@ def me(request: Request, user: AuthUser = Depends(current_user)) -> dict[str, An
         "full_name": user.full_name,
         "org_id": get_org_id(),
         "finance": finance_allowed(user),
+        "perms": sorted(user_perms(user)),
         "must_change": False if user.viewer else _must_change(user),
         # Ana yöneticinin şifresi Vercel'de; diğer herkes panelden değiştirir.
         "own_password": user.email != ADMIN_EMAIL and not user.viewer,
@@ -338,7 +345,7 @@ def _set_session(response: Response, user: AuthUser) -> None:
 
 
 @app.post("/api/view-as")
-def view_as(body: UserBody, response: Response, user: AuthUser = Depends(admin_user)) -> dict[str, str]:
+def view_as(body: UserBody, response: Response, user: AuthUser = Depends(users_admin)) -> dict[str, str]:
     """Yönetici temsilcinin panelini onun gördüğü gibi açar (salt görüntüleme, 2 saat)."""
     require_database()
     rep = load_rep_by_email(normalize_login_email(body.email))
@@ -371,7 +378,7 @@ def activity(body: ActivityBody, user: AuthUser = Depends(current_user)) -> dict
 
 
 @app.get("/api/usage")
-def usage(days: int = 7, user: AuthUser = Depends(admin_user)) -> Any:
+def usage(days: int = 7, user: AuthUser = Depends(users_admin)) -> Any:
     """Kim ne zaman girdi, panelde ne kadar aktif zaman geçirdi."""
     require_database()
     if days not in (1, 7, 30, 90):
@@ -380,7 +387,7 @@ def usage(days: int = 7, user: AuthUser = Depends(admin_user)) -> Any:
 
 
 @app.get("/api/users")
-def users(user: AuthUser = Depends(admin_user)) -> Any:
+def users(user: AuthUser = Depends(users_admin)) -> Any:
     """Kullanıcılar ve eklenebilecek Zoho kullanıcıları. kaynak: panel | vercel | None."""
     require_database()
     try:
@@ -395,36 +402,72 @@ def users(user: AuthUser = Depends(admin_user)) -> Any:
             row["kaynak"] = None
         else:
             row["kaynak"] = "panel" if row["panel"] else "vercel" if lookup_secret_password(env, row["email"]) else None
+        # Açık hali: eski yönetici kaydında finans PUSULA_FINANCE_EMAILS'a göre.
+        row["effective"] = sorted(perms_for(row["email"], row["role"], row["perms"])) if row["active"] else []
     return jsonable_encoder(data)
 
 
 def _target(email: str, user: AuthUser) -> dict[str, Any]:
+    """Değiştirilecek kişi. Kimse kendinden geniş yetkili birine dokunamaz."""
     email = normalize_login_email(email)
     if email in (ADMIN_EMAIL, user.email):
         raise HTTPException(status_code=400, detail="Ana yöneticiyi ve kendinizi buradan değiştiremezsiniz")
     who = panel_passwords.person(email)
     if who is None:
         raise HTTPException(status_code=404, detail="Zoho'da aktif kullanıcı bulunamadı")
+    stored = panel_passwords.lookup(email)
+    if stored is not None and stored.active and not perms_for(email, stored.role, stored.perms) <= user_perms(user):
+        raise HTTPException(status_code=403, detail="Bu kişinin sizde olmayan yetkileri var; ana yönetici değiştirebilir")
     return {**who, "email": email}
 
 
+def _access(body: AddUserBody, who: dict[str, Any], user: AuthUser) -> list[str] | None:
+    """Kaydedilecek yetki. Temsilci yalnız satış ekibinden; kimse sahip olmadığı sekmeyi veremez."""
+    if body.role not in panel_passwords.ROLES:
+        raise HTTPException(status_code=400, detail="Rol temsilci ya da yönetici olmalı")
+    if body.role == "rep":
+        if who["category"] != "sales":
+            raise HTTPException(status_code=400, detail="Temsilci rolü yalnız Zoho'da satış ekibindeki kişiye verilir")
+        return None
+    try:
+        perms = None if body.perms is None else panel_perms.clean(body.perms)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not panel_perms.can_grant(user_perms(user), perms_for(who["email"], "admin", perms)):
+        raise HTTPException(status_code=403, detail="Sizde olmayan bir yetkiyi veremezsiniz")
+    return perms
+
+
 @app.post("/api/users")
-def add_user(body: AddUserBody, user: AuthUser = Depends(admin_user)) -> dict[str, str]:
+def add_user(body: AddUserBody, user: AuthUser = Depends(users_admin)) -> dict[str, str]:
     """Kullanıcı ekler (ya da geri açar) ve ilk şifreyi üretir; düz şifre yalnız bu yanıtta."""
     require_database()
     who = _target(body.email, user)
-    if body.role not in panel_passwords.ROLES:
-        raise HTTPException(status_code=400, detail="Rol temsilci ya da yönetici olmalı")
-    if body.role == "rep" and who["category"] != "sales":
-        raise HTTPException(status_code=400, detail="Temsilci rolü yalnız Zoho'da satış ekibindeki kişiye verilir")
+    perms = _access(body, who, user)
     password = panel_passwords.generate_password()
-    panel_passwords.grant(who["email"], body.role, password, by=user.email)
+    panel_passwords.grant(who["email"], body.role, password, perms=perms, by=user.email)
     forget_access(who["email"])
     return {"email": who["email"], "full_name": who["full_name"], "password": password}
 
 
+@app.post("/api/users/access")
+def change_access(body: AddUserBody, user: AuthUser = Depends(users_admin)) -> dict[str, str]:
+    """Rolü ve sekme yetkisini değiştirir; şifre aynı kalır. Rol değişirse açık oturum kapanır."""
+    require_database()
+    who = _target(body.email, user)
+    stored = panel_passwords.lookup(who["email"])
+    if stored is not None and not stored.active:
+        raise HTTPException(status_code=400, detail="Erişimi kapalı; önce yeniden ekleyin")
+    if stored is None and who["category"] != "sales":
+        raise HTTPException(status_code=400, detail="Bu kişi kullanıcı değil; önce ekleyin")
+    perms = _access(body, who, user)
+    panel_passwords.set_access(who["email"], body.role, perms, by=user.email)
+    forget_access(who["email"])
+    return {"ok": "true"}
+
+
 @app.post("/api/users/remove")
-def remove_user(body: UserBody, user: AuthUser = Depends(admin_user)) -> dict[str, str]:
+def remove_user(body: UserBody, user: AuthUser = Depends(users_admin)) -> dict[str, str]:
     """Erişimi kapatır: giriş ve açık oturum biter (en geç 1 dk)."""
     require_database()
     who = _target(body.email, user)
@@ -434,7 +477,7 @@ def remove_user(body: UserBody, user: AuthUser = Depends(admin_user)) -> dict[st
 
 
 @app.post("/api/users/password")
-def reset_password(body: UserBody, user: AuthUser = Depends(admin_user)) -> dict[str, str]:
+def reset_password(body: UserBody, user: AuthUser = Depends(users_admin)) -> dict[str, str]:
     """Yeni ilk şifre üretir; rol değişmez. Düz şifre yalnız bu yanıtta döner."""
     require_database()
     who = _target(body.email, user)
@@ -476,7 +519,7 @@ def live_payload(chosen: date, now: datetime) -> dict[str, Any]:
 
 
 @app.get("/api/live")
-def live(day: str | None = None, user: AuthUser = Depends(current_user)) -> Any:
+def live(day: str | None = None, user: AuthUser = Depends(sales_user)) -> Any:
     require_database()
     now = _now()
     return scope_live(live_payload(parse_day(day, now.date()), now), user)
@@ -533,7 +576,7 @@ def compare(
     a_subject: str = TEAM,
     b_subject: str = TEAM,
     align: bool = True,
-    user: AuthUser = Depends(current_user),
+    user: AuthUser = Depends(sales_user),
 ) -> Any:
     require_database()
     now = _now()
@@ -671,7 +714,7 @@ def nudge_decision(row_id: int, body: DecisionBody, user: AuthUser = Depends(adm
 def reports(
     days: int = 90,
     rep_id: str | None = None,
-    user: AuthUser = Depends(current_user),
+    user: AuthUser = Depends(sales_user),
 ) -> Any:
     if days not in (30, 90, 365):
         raise HTTPException(status_code=400, detail="days 30, 90 veya 365 olmalı")
@@ -699,7 +742,7 @@ def scope_report(payload: dict[str, Any], user: AuthUser) -> dict[str, Any]:
 
 @app.get("/api/sales-report")
 def sales_report(
-    start: str, end: str, user: AuthUser = Depends(current_user)
+    start: str, end: str, user: AuthUser = Depends(sales_user)
 ) -> Any:
     require_database()
     now = _now()
@@ -733,7 +776,7 @@ def sales_bridge(
     b_to: str,
     subject: str = TEAM,
     align: bool = True,
-    user: AuthUser = Depends(current_user),
+    user: AuthUser = Depends(sales_user),
 ) -> Any:
     """Ciro farkının kaynağı: iki dönem huni çarpanlarına ayrıştırılır."""
     require_database()
@@ -789,7 +832,7 @@ def source_yield_api(
     end: str,
     dim: str = "lead_source",
     rep_id: str | None = None,
-    user: AuthUser = Depends(current_user),
+    user: AuthUser = Depends(sales_user),
 ) -> Any:
     """Kaynak verimi: dönemde atanan lead'ler kaynak bazında işlenme, ulaşma, satış, lead başı ciro."""
     if dim not in SOURCE_DIMS:
@@ -805,7 +848,7 @@ def source_yield_api(
 
 
 @app.get("/api/lead-ciro")
-def lead_ciro(gran: str = "hafta", user: AuthUser = Depends(current_user)) -> Any:
+def lead_ciro(gran: str = "hafta", user: AuthUser = Depends(sales_user)) -> Any:
     """Yeni lead adedi ↔ yeni satış cirosu (Re-Co hariç), dönem bazında korelasyon."""
     if gran not in GRANS:
         raise HTTPException(status_code=400, detail="gran gun, hafta, ay veya yil olmalı")
@@ -819,7 +862,7 @@ def lead_ciro(gran: str = "hafta", user: AuthUser = Depends(current_user)) -> An
 
 
 @app.get("/api/lead-flow")
-def lead_flow(weeks: int = 12, user: AuthUser = Depends(current_user)) -> Any:
+def lead_flow(weeks: int = 12, user: AuthUser = Depends(sales_user)) -> Any:
     """Haftalık gelen lead ve temsilci başı atanan lead, önceki haftaya göre % değişim."""
     if weeks not in WEEK_CHOICES:
         raise HTTPException(status_code=400, detail="weeks 8, 12 veya 26 olmalı")
@@ -837,7 +880,7 @@ def lead_flow(weeks: int = 12, user: AuthUser = Depends(current_user)) -> Any:
 
 
 @app.get("/api/lead-channels")
-def lead_channels(dim: str = "kanal", weeks: int = 12, user: AuthUser = Depends(current_user)) -> Any:
+def lead_channels(dim: str = "kanal", weeks: int = 12, user: AuthUser = Depends(sales_user)) -> Any:
     """Gelen lead'in kanal / kampanya / form kırılımı: haftalık adet, % değişim, kalite (pazarlama)."""
     if dim not in CHANNEL_DIMS or weeks not in WEEK_CHOICES:
         raise HTTPException(status_code=400, detail="dim kanal, kampanya veya form; weeks 8, 12 veya 26 olmalı")
@@ -860,7 +903,7 @@ def commission_asof(day: str | None, today: date) -> date | None:
 
 @app.get("/api/commission")
 def commission(
-    month: str | None = None, day: str | None = None, user: AuthUser = Depends(current_user)
+    month: str | None = None, day: str | None = None, user: AuthUser = Depends(sales_user)
 ) -> Any:
     """Aylık prim hedefi (Premium/Plus adedi, kademe, prim, ay sonu tahmini).
     day: paneldeki geçmiş gün; ay o günün ayı, satışlar o güne kadar."""
@@ -895,7 +938,7 @@ def commission_deals(
     month: str | None = None,
     rep_id: str | None = None,
     day: str | None = None,
-    user: AuthUser = Depends(current_user),
+    user: AuthUser = Depends(sales_user),
 ) -> Any:
     """Prim kartı teşhisi: temsilcinin bu ayki deal'leri ve neden sayılıp sayılmadığı.
     rep_id boş (yönetici): bu ay kazanılan ama sahibi satış ekibinde olmayan deal'ler."""

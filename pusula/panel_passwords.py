@@ -1,7 +1,7 @@
 """Panel kullanıcıları: yönetici ekler / çıkarır, ilk şifreyi verir; kişi şifresini değiştirir.
 
-Rol: "rep" (satış temsilcisi, yalnız kendi verisi) ya da "admin" (her şey; finans
-ayrı izinle). Satış temsilcileri listede kendiliğinden görünür; başka bir Zoho
+Rol: "rep" (satış temsilcisi, yalnız kendi verisi) ya da "admin" (tüm ekibin verisi;
+hangi sekmeleri gördüğü perms ile, bkz. panel_perms). Satış temsilcileri listede kendiliğinden görünür; başka bir Zoho
 kullanıcısı yalnız yönetici olarak eklenir. Çıkarılan kişinin (active=false)
 girişi ve açık oturumu kapanır, Vercel'deki eski şifresi de geçmez.
 
@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS panel_passwords (
 ALTER TABLE panel_passwords ALTER COLUMN password_hash DROP NOT NULL;
 ALTER TABLE panel_passwords ADD COLUMN IF NOT EXISTS role text NOT NULL DEFAULT 'rep';
 ALTER TABLE panel_passwords ADD COLUMN IF NOT EXISTS active boolean NOT NULL DEFAULT true;
+ALTER TABLE panel_passwords ADD COLUMN IF NOT EXISTS perms text[];
 """
 
 
@@ -52,6 +53,8 @@ class Stored:
     updated_at: datetime | None
     role: str = "rep"
     active: bool = True
+    # None: eski yönetici kaydı (rolün varsayılanı); ["*"]: tam yetki; aksi halde seçilen sekmeler.
+    perms: tuple[str, ...] | None = None
 
 
 def hash_password(password: str, *, salt: bytes | None = None) -> str:
@@ -102,14 +105,15 @@ def lookup(email: str) -> Stored | None:
         row = conn.execute(
             """
             SELECT password_hash, must_change, updated_at,
-                   to_jsonb(p)->>'role', (to_jsonb(p)->>'active')::boolean
+                   to_jsonb(p)->>'role', (to_jsonb(p)->>'active')::boolean, to_jsonb(p)->'perms'
             FROM panel_passwords p WHERE org_id = %s AND email = %s
             """,
             (get_org_id(), _norm(email)),
         ).fetchone()
     if not row:
         return None
-    return Stored(row[0], bool(row[1]), row[2], row[3] or "rep", True if row[4] is None else bool(row[4]))
+    perms = tuple(row[5]) if isinstance(row[5], list) else None
+    return Stored(row[0], bool(row[1]), row[2], row[3] or "rep", True if row[4] is None else bool(row[4]), perms)
 
 
 def person(email: str) -> dict[str, Any] | None:
@@ -139,7 +143,7 @@ def set_password(email: str, password: str, *, must_change: bool, by: str) -> No
         conn.commit()
 
 
-def grant(email: str, role: str, password: str, *, by: str) -> None:
+def grant(email: str, role: str, password: str, *, perms: list[str] | None = None, by: str) -> None:
     """Erişim verir (ya da geri açar) ve ilk şifreyi yazar."""
     if role not in ROLES:
         raise ValueError(role)
@@ -147,13 +151,31 @@ def grant(email: str, role: str, password: str, *, by: str) -> None:
         conn.execute(SCHEMA_SQL)
         conn.execute(
             """
-            INSERT INTO panel_passwords (org_id, email, password_hash, must_change, role, active, updated_at, updated_by)
-            VALUES (%s, %s, %s, true, %s, true, now(), %s)
+            INSERT INTO panel_passwords (org_id, email, password_hash, must_change, role, perms, active, updated_at, updated_by)
+            VALUES (%s, %s, %s, true, %s, %s, true, now(), %s)
             ON CONFLICT (org_id, email) DO UPDATE SET
                 password_hash = EXCLUDED.password_hash, must_change = true, role = EXCLUDED.role,
-                active = true, updated_at = now(), updated_by = EXCLUDED.updated_by
+                perms = EXCLUDED.perms, active = true, updated_at = now(), updated_by = EXCLUDED.updated_by
             """,
-            (get_org_id(), _norm(email), hash_password(password), role, by),
+            (get_org_id(), _norm(email), hash_password(password), role, perms, by),
+        )
+        conn.commit()
+
+
+def set_access(email: str, role: str, perms: list[str] | None, *, by: str) -> None:
+    """Rolü ve sekme yetkisini değiştirir; şifre aynı kalır."""
+    if role not in ROLES:
+        raise ValueError(role)
+    with connect() as conn:
+        conn.execute(SCHEMA_SQL)
+        conn.execute(
+            """
+            INSERT INTO panel_passwords (org_id, email, password_hash, must_change, role, perms, active, updated_at, updated_by)
+            VALUES (%s, %s, NULL, false, %s, %s, true, now(), %s)
+            ON CONFLICT (org_id, email) DO UPDATE SET
+                role = EXCLUDED.role, perms = EXCLUDED.perms, updated_at = now(), updated_by = EXCLUDED.updated_by
+            """,
+            (get_org_id(), _norm(email), role, perms, by),
         )
         conn.commit()
 
@@ -183,7 +205,7 @@ def list_users(admin_email: str) -> dict[str, list[dict[str, Any]]]:
         rows = conn.execute(
             """
             SELECT lower(trim(r.email)), r.rep_id, r.full_name, r.category,
-                   p.password_hash IS NOT NULL, p.updated_at, p.must_change, p.role, p.active
+                   p.password_hash IS NOT NULL, p.updated_at, p.must_change, p.role, p.active, p.perms
             FROM reps r
             LEFT JOIN panel_passwords p ON p.org_id = r.org_id AND p.email = lower(trim(r.email))
             WHERE r.org_id = %s AND r.active AND r.email IS NOT NULL AND trim(r.email) <> ''
@@ -194,20 +216,21 @@ def list_users(admin_email: str) -> dict[str, list[dict[str, Any]]]:
     users: list[dict[str, Any]] = []
     candidates: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for email, rep_id, name, category, has_hash, updated_at, must_change, role, active in rows:
+    for email, rep_id, name, category, has_hash, updated_at, must_change, role, active, perms in rows:
         if email in seen:
             continue
         seen.add(email)
         base = {"email": email, "rep_id": str(rep_id), "full_name": name, "category": category}
         if email == admin_email:
-            users.append({**base, "role": "admin", "active": True, "ana": True, "panel": False,
+            users.append({**base, "role": "admin", "perms": ["*"], "active": True, "ana": True, "panel": False,
                           "updated_at": None, "must_change": False})
         elif category == "sales" or (role is not None and active):
-            users.append({**base, "role": role or "rep", "active": True if active is None else bool(active),
+            users.append({**base, "role": role or "rep", "perms": list(perms) if perms is not None else None,
+                          "active": True if active is None else bool(active),
                           "ana": False, "panel": bool(has_hash), "updated_at": updated_at,
                           "must_change": bool(must_change)})
         else:
-            # Satış dışı Zoho kullanıcısı: yalnız yönetici olarak eklenebilir (çıkarılmışsa yeniden).
+            # Satış dışı Zoho kullanıcısı: erişimi yok; tam ya da özel yetkiyle eklenebilir.
             candidates.append(base)
     users.sort(key=lambda u: (not u["ana"], u["role"] != "admin", not u["active"], u["full_name"] or ""))
     return {"users": users, "candidates": candidates}

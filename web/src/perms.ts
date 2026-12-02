@@ -1,0 +1,41 @@
+// Panel sekmeleri ve yetki anahtarları (pusula/panel_perms.py ile aynı).
+// Satış sekmesinin anahtarı "satis/<adres>", finansınki adresin kendisi ("finans/genel").
+
+export type Area = "satis" | "finans";
+
+export interface TabDef {
+  key: string;
+  route: string;
+  label: string;
+}
+
+export const AREA_LABEL: Record<Area, string> = {
+  satis: "Satış operasyonu",
+  finans: "Finans operasyonu",
+};
+
+export const TABS: Record<Area, TabDef[]> = {
+  satis: [
+    { key: "satis/canli", route: "canli", label: "Canlı" },
+    { key: "satis/karsilastir", route: "karsilastir", label: "Karşılaştır" },
+    { key: "satis/pano", route: "pano", label: "OKRs" },
+    { key: "satis/raporlar", route: "raporlar", label: "Raporlar" },
+    { key: "satis/gorusmeler", route: "gorusmeler", label: "Görüşme Analizleri" },
+    { key: "satis/ceo", route: "ceo", label: "Yönetici özeti" },
+  ],
+  finans: [
+    { key: "finans/genel", route: "finans/genel", label: "Genel" },
+    { key: "finans/uyarilar", route: "finans/uyarilar", label: "Uyarılar" },
+    { key: "finans/akis", route: "finans/akis", label: "Nakit akışı" },
+    { key: "finans/karlilik", route: "finans/karlilik", label: "Kârlılık" },
+    { key: "finans/projeksiyon", route: "finans/projeksiyon", label: "Ödeme planı" },
+    { key: "finans/bilanco", route: "finans/bilanco", label: "Bilanço" },
+    { key: "finans/vergi", route: "finans/vergi", label: "Vergi" },
+    { key: "finans/personel", route: "finans/personel", label: "Maaş & prim" },
+    { key: "finans/hesaplar", route: "finans/hesaplar", label: "Hesaplar" },
+  ],
+};
+
+// Kullanıcı yönetimi yalnız tam yetkiyle gelir; özel yetkide seçilemez.
+export const USERS_KEY = "kullanicilar";
+export const FULL = "*";

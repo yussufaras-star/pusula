@@ -494,9 +494,36 @@ const ME: Me = {
   finance: true,
 };
 
+// Kullanıcılar ve yetkiler: uydurma ekip (gerçek kişi yok).
+const SALES_KEYS = ["satis/canli", "satis/karsilastir", "satis/pano", "satis/raporlar", "satis/gorusmeler", "satis/ceo"];
+const FIN_KEYS = ["genel", "uyarilar", "akis", "karlilik", "projeksiyon", "bilanco", "vergi", "personel", "hesaplar"].map((t) => `finans/${t}`);
+const userRow = (email: string, full_name: string, category: string, role: "rep" | "admin", perms: string[] | null, effective: string[], extra = {}) => ({
+  email, rep_id: email, full_name, category, role, perms, effective, active: true, ana: false,
+  kaynak: "panel", updated_at: "2026-11-20T09:12:00+03:00", must_change: false, ...extra,
+});
+const USERS = {
+  users: [
+    userRow(ME.email, "Yusuf Aras", "management", "admin", ["*"], [...SALES_KEYS, ...FIN_KEYS, "kullanicilar"], { ana: true, kaynak: "vercel", updated_at: null }),
+    userRow("deniz.ornek@rexven.com", "Deniz Örnek", "management", "admin", ["*"], [...SALES_KEYS, ...FIN_KEYS, "kullanicilar"]),
+    userRow("ece.muhasebe@rexven.com", "Ece Muhasebe", "other", "admin", FIN_KEYS.filter((k) => k !== "finans/personel"), FIN_KEYS.filter((k) => k !== "finans/personel"), { must_change: true }),
+    userRow("kaan.lider@rexven.com", "Kaan Lider", "sales", "admin", null, [...SALES_KEYS, "kullanicilar"]),
+    ...REPS.slice(0, 4).map(([rep_id, full_name]) => ({ ...userRow(`${rep_id}@rexven.com`, full_name, "sales", "rep", null, SALES_KEYS.slice(0, 5)), rep_id })),
+    { ...userRow("eski.kisi@rexven.com", "Eski Kişi", "consultancy", "admin", null, []), active: false, kaynak: null },
+  ],
+  candidates: [
+    { email: "mert.mentor@rexven.com", full_name: "Mert Mentor", category: "consultancy" },
+    { email: "selin.destek@rexven.com", full_name: "Selin Destek", category: "other" },
+  ],
+};
+
 export function mockApi(method: string, url: string): unknown {
   const path = url.split("?")[0];
-  if (path === "/api/me") return ME;
+  if (path === "/api/me") return { ...ME, perms: [...SALES_KEYS, ...FIN_KEYS, "kullanicilar"] };
+  if (path === "/api/users" && method === "GET") return USERS;
+  if (path === "/api/usage") return { gun: 7, olcum_basi: "2026-11-01T00:00:00+03:00", kisiler: [] };
+  if (path === "/api/users" || path === "/api/users/password")
+    return { email: "mert.mentor@rexven.com", full_name: "Mert Mentor", password: "abcd-efgh-jk" };
+  if (path.startsWith("/api/users/")) return { ok: "true" };
   if (path.startsWith("/api/finance/")) return mockFinance(method, url);
   if (path === "/api/okr") return mockOkr();
   if (path.startsWith("/api/okr/")) return { ok: true, id: 1 };

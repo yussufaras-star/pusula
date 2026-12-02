@@ -46,55 +46,38 @@
   font-feature-settings: "tnum" 1, "cv11" 1;
 }
 
-/* --- kabuk: üst çubuk ve sekmeler ------------------------------------------------------- */
+/* --- kabuk: yan menü ------------------------------------------------------- */
 
-[data-area="finans"] .topbar {
-  background: rgba(10, 13, 18, 0.92);
-  backdrop-filter: blur(8px);
-  border-bottom: 1px solid var(--border);
+[data-area="finans"] .sidebar {
+  background: #0c1016;
 }
 
-[data-area="finans"] .nav {
-  gap: 0;
-  align-self: stretch;
-}
-
-[data-area="finans"] .nav a {
-  border-radius: 0;
-  padding: 0 14px;
-  display: flex;
-  align-items: center;
+[data-area="finans"] .side-nav a {
+  border-radius: 4px;
   color: var(--muted);
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
 }
 
-[data-area="finans"] .nav a:hover {
+[data-area="finans"] .side-nav a:hover {
   background: transparent;
   color: var(--ink);
 }
 
-[data-area="finans"] .nav a[aria-current="page"] {
-  background: transparent;
-  box-shadow: none;
+[data-area="finans"] .side-nav a[aria-current="page"] {
+  background: var(--surface-2);
   color: var(--ink);
-  border-bottom-color: var(--ink);
 }
 
-[data-area="finans"] .area-switch,
 [data-area="finans"] .seg {
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--border);
   border-radius: 6px;
 }
 
-[data-area="finans"] .area-switch a,
 [data-area="finans"] .seg button {
   border-radius: 4px;
   color: var(--muted);
 }
 
-[data-area="finans"] .area-switch a[aria-selected="true"],
 [data-area="finans"] .seg button[aria-selected="true"] {
   background: var(--surface-2);
   box-shadow: none;
