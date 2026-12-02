@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 
 import { usePolling } from "../api";
-import { COMPANY_SHORT, companyColor } from "./format";
+import { addDays, COMPANY_SHORT, companyColor } from "./format";
 import type { CompanyId, Meta, Scope } from "./types";
 
 export interface TabProps {
@@ -85,3 +85,37 @@ export const scopeIds = (scope: Scope, meta: Meta): CompanyId[] =>
 
 export const categoryName = (meta: Meta, id: string | null): string =>
   id ? (meta.categories.find((c) => c.id === id)?.name ?? id) : "Kategorisiz";
+
+// --- dönem seçimi ------------------------------------------------------------
+
+export type Preset = "3" | "6" | "12" | "yil" | "ozel";
+export const PRESETS: { key: Preset; label: string; since: string }[] = [
+  { key: "3", label: "3 ay", since: "3 ay öncesine göre" },
+  { key: "6", label: "6 ay", since: "6 ay öncesine göre" },
+  { key: "12", label: "12 ay", since: "12 ay öncesine göre" },
+  { key: "yil", label: "Bu yıl", since: "yıl başına göre" },
+];
+
+export function presetRange(p: Preset, today: string): [string, string] {
+  if (p === "yil") return [`${today.slice(0, 4)}-01-01`, today];
+  const months = Number(p) || 6;
+  return [addDays(today, -Math.round(months * 30.4)), today];
+}
+
+// Seçimler tarayıcıda hatırlanır (yalnız kolaylık; erişilemezse varsayılan).
+export function remember<T extends string>(key: string, fallback: T, allowed: readonly T[]): T {
+  try {
+    const v = window.localStorage.getItem(`fin.${key}`);
+    return v && (allowed as readonly string[]).includes(v) ? (v as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function store(key: string, value: string) {
+  try {
+    window.localStorage.setItem(`fin.${key}`, value);
+  } catch {
+    /* gizli pencere vb. */
+  }
+}

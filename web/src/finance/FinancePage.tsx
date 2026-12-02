@@ -6,7 +6,7 @@ import { AccountsTab } from "./AccountsTab";
 import { BalanceTab } from "./BalanceTab";
 import { DecisionsTab } from "./DecisionsTab";
 import { FlowsTab } from "./FlowsTab";
-import { addDays, day, istanbulToday, SCOPES } from "./format";
+import { day, istanbulToday, SCOPES } from "./format";
 import { IntercompanyTab } from "./IntercompanyTab";
 import { MonthlyCard } from "./MonthlyCard";
 import { OverviewTab } from "./OverviewTab";
@@ -17,7 +17,7 @@ import { RecurringTab } from "./RecurringTab";
 import { TaxTab } from "./TaxTab";
 import { AlertsTab } from "./AlertsTab";
 import type { Meta, Scope, SyncReport } from "./types";
-import { Loading, type TabProps } from "./ui";
+import { Loading, PRESETS, presetRange, remember, store, type Preset, type TabProps } from "./ui";
 
 // Sekmeler finans işinin ritmine göre: her gün Genel ve Uyarılar, her hafta Ödeme planı,
 // her ay Nakit akışı, Kârlılık, Bilanço ve Vergi. Kararlar ve Cliq kartı Genel'de, düzenli ödemeler
@@ -50,39 +50,9 @@ const TITLES: Record<FinanceTab, [string, string]> = {
 };
 
 // Tarih aralığı yalnız geçmiş veriye bakan bölümleri etkiler (Ödeme planı'nda düzenli ödemeler).
-const RANGED: FinanceTab[] = ["genel", "akis", "karlilik", "projeksiyon", "vergi"];
+// Genel'de dönem seçimi etkilediği kartların içinde: aylık sonuçta ay, nakit seyrinde aralık.
+const RANGED: FinanceTab[] = ["akis", "karlilik", "projeksiyon", "vergi"];
 
-type Preset = "3" | "6" | "12" | "yil" | "ozel";
-const PRESETS: { key: Preset; label: string }[] = [
-  { key: "3", label: "3 ay" },
-  { key: "6", label: "6 ay" },
-  { key: "12", label: "12 ay" },
-  { key: "yil", label: "Bu yıl" },
-];
-
-function presetRange(p: Preset, today: string): [string, string] {
-  if (p === "yil") return [`${today.slice(0, 4)}-01-01`, today];
-  const months = Number(p) || 6;
-  return [addDays(today, -Math.round(months * 30.4)), today];
-}
-
-// Seçimler tarayıcıda hatırlanır (yalnız kolaylık; erişilemezse varsayılan).
-function remember<T extends string>(key: string, fallback: T, allowed: readonly T[]): T {
-  try {
-    const v = window.localStorage.getItem(`fin.${key}`);
-    return v && (allowed as readonly string[]).includes(v) ? (v as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function store(key: string, value: string) {
-  try {
-    window.localStorage.setItem(`fin.${key}`, value);
-  } catch {
-    /* gizli pencere vb. */
-  }
-}
 
 export function FinancePage({ tab }: { tab: FinanceTab }) {
   const today = istanbulToday();
@@ -162,7 +132,7 @@ export function FinancePage({ tab }: { tab: FinanceTab }) {
         <Loading error={meta.error} />
       ) : tab === "genel" ? (
         <>
-          <MonthlyCard tick={props.tick} />
+          <MonthlyCard tick={props.tick} scope={scope} />
           <OverviewTab {...props} meta={meta.data} />
           <Part title="Kararlar">
             <DecisionsTab {...props} meta={meta.data} />

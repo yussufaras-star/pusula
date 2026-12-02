@@ -439,6 +439,24 @@ export function mockFinance(method: string, url: string): unknown {
   if (path === "/api/finance/meta") return { companies: COMPANIES, categories: CATEGORIES, ...FX };
   if (path === "/api/finance/accounts") return { accounts: ACCOUNTS.filter((a) => ids.includes(a.company_id)), ...FX };
 
+  if (path === "/api/finance/monthly") {
+    // Uydurma rakamlar: aylık sonuç kartının görünümü için.
+    const aylar = Array.from({ length: 12 }, (_, i) => {
+      const d = new Date(`${TODAY.slice(0, 7)}-01T00:00:00Z`);
+      d.setUTCMonth(d.getUTCMonth() - i);
+      return d.toISOString().slice(0, 7);
+    });
+    const month = new URLSearchParams(url.split("?")[1] ?? "").get("month") ?? aylar[0];
+    const devam = month === aylar[0];
+    return {
+      month, from: `${month}-01`, until: devam ? TODAY : `${month}-28`, devam, aylar,
+      hizmet: { satirlar: [{ ad: "Rexven-Premium", adet: 12, tl: 1_200_000, usd: 28_000 }, { ad: "Rexven-Plus", adet: 20, tl: 400_000, usd: 9_300 }], yurtdisi: 2_000, toplam: 39_300, tr_tahsilat: 0 },
+      platform: { urun: 11_000, magaza: 3_000, kargo: 1_500, toplam: 15_500, kargo_gelir: 6_000, kargo_maliyet: 4_500, kargo_tahmin: 0, dokum_son: null, taranan: TODAY },
+      affiliate: null, diger_gelir: 0, gelir: 54_800,
+      giderler: [{ ad: "Maaşlar", usd: 21_000 }, { ad: "Yazılım", usd: 3_200 }], kategorisiz: [], gider: 24_200,
+      kar: 30_600, ortak: 10_000, kar_sonrasi: 20_600, kur_eksik: [],
+    };
+  }
   if (path === "/api/finance/overview") {
     const [start] = range(q);
     const hist = history(ids, start);

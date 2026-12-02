@@ -2730,6 +2730,41 @@ table.meet-list {
   --fin-out: #6b6a64;
 }
 
+/* Aylık sonuç başlığı: ‹ ay › gezinme, durum rozeti */
+.month-head {
+  align-items: center;
+}
+
+.month-head .spacer {
+  flex: 1;
+}
+
+.month-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.month-step .btn {
+  padding: 4px 10px;
+  line-height: 1;
+  font-size: 15px;
+}
+
+.month-step .btn:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+
+.month-step select {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 5px 8px;
+  font-weight: 600;
+}
+
 .fin-range {
   margin-top: -8px;
 }

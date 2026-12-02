@@ -1,10 +1,19 @@
+import { useState } from "react";
+
 import { StatTile } from "../components/StatTile";
 import { BalanceChart } from "./charts";
-import { COMPANY_SHORT, companyColor, day, money, short, signed, usd, when } from "./format";
+import { COMPANY_SHORT, companyColor, day, istanbulToday, money, short, signed, usd, when } from "./format";
 import type { Overview } from "./types";
-import { FxNote, Loading, scopeIds, useFin, type TabProps } from "./ui";
+import { FxNote, Loading, PRESETS, presetRange, remember, scopeIds, store, useFin, type Preset, type TabProps } from "./ui";
 
-export function OverviewTab({ scope, start, meta, tick }: TabProps) {
+type Span = Exclude<Preset, "ozel">;
+const SPANS = PRESETS.filter((p): p is (typeof PRESETS)[number] & { key: Span } => p.key !== "ozel");
+
+/** Genel bakış: bugünkü nakit ve uyarılar. Dönem seçimi yalnız nakit seyrini ve ona bağlı iki rakamı etkiler; seçici o kartta durur. */
+export function OverviewTab({ scope, meta, tick }: TabProps) {
+  const [span, setSpan] = useState<Span>(() => remember<Span>("genel.span", "6", ["3", "6", "12", "yil"]));
+  const [start] = presetRange(span, istanbulToday());
+  const spanDef = SPANS.find((p) => p.key === span) ?? SPANS[1];
   const { data, error } = useFin<Overview>(`/api/finance/overview?company=${scope}&start=${start}`, tick);
   if (!data) return <Loading error={error} />;
   const ids = scopeIds(scope, meta);
@@ -58,10 +67,10 @@ export function OverviewTab({ scope, start, meta, tick }: TabProps) {
       <FxNote missing={data.missing_fx} />
       <div className="fin-hero">
         <section className="card fin-hero-main">
-          <div className="label">{scope === "all" ? "Konsolide nakit" : `${COMPANY_SHORT[scope]} nakit`}</div>
+          <div className="label">{scope === "all" ? "Konsolide nakit" : `${COMPANY_SHORT[scope]} nakit`} · bugün</div>
           <div className="fin-hero-value">{usd(data.cash_usd)}</div>
           <div className="muted">
-            Dönem başına göre {signed(data.change_usd)} · aktif hesapların güncel bakiyesi, son kurla
+            {spanDef.since.charAt(0).toUpperCase() + spanDef.since.slice(1)} {signed(data.change_usd)} · aktif hesapların güncel bakiyesi, son kurla
           </div>
         </section>
         <div className="fin-cards">
@@ -79,7 +88,7 @@ export function OverviewTab({ scope, start, meta, tick }: TabProps) {
       </div>
 
       <div className="tiles fin-tiles">
-        <StatTile label="Dönem net akışı" value={short(data.net_flow_usd)} expected="transferler hariç" tone={data.net_flow_usd >= 0 ? "good" : "critical"} badge={data.net_flow_usd >= 0 ? "pozitif" : "negatif"} />
+        <StatTile label={`Net akış · ${span === "yil" ? "bu yıl" : `son ${spanDef.label}`}`} value={short(data.net_flow_usd)} expected="transferler hariç" tone={data.net_flow_usd >= 0 ? "good" : "critical"} badge={data.net_flow_usd >= 0 ? "pozitif" : "negatif"} />
         <StatTile
           label="13 haftada en düşük kasa"
           value={data.lowest ? short(data.lowest.close) : "—"}
@@ -95,7 +104,22 @@ export function OverviewTab({ scope, start, meta, tick }: TabProps) {
         <section className="card">
           <div className="card-head">
             <h2>Nakit seyri</h2>
-            <span className="hint">haftalık, USD · o günün kuruyla</span>
+            <div className="seg small" role="tablist" aria-label="Dönem">
+              {SPANS.map((p) => (
+                <button
+                  key={p.key}
+                  role="tab"
+                  aria-selected={span === p.key}
+                  onClick={() => {
+                    setSpan(p.key);
+                    store("genel.span", p.key);
+                  }}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <span className="hint fin-head-note">haftalık, USD · o günün kuruyla</span>
           </div>
           <div className="card-body">
             <BalanceChart history={data.history} ids={ids} />
