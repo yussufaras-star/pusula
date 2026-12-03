@@ -205,12 +205,11 @@ select {
   height: 100vh;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 20px;
   padding: 18px 12px 14px;
   background: var(--surface);
   border-right: 1px solid var(--border);
-  overflow-y: auto;
-  scrollbar-width: thin;
+  overflow: hidden;
 }
 
 .brand {
@@ -227,63 +226,43 @@ select {
   color: var(--accent);
 }
 
+/* Menü kendi içinde kayar; kullanıcı kutusu altta sabit kalır. */
 .side-nav {
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
+  margin-right: -6px;
+  padding-right: 6px;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
-/* Ana başlık: bölüm (Satış operasyonu, Finans operasyonu, Yönetim, Destek) */
+/* Ana başlık: bölüm (Satış operasyonu, Finans operasyonu, Yönetim, Destek).
+   Dört bölüm aynı kuralla çizilir; renk yalnız seçili sekmede. */
 .side-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .side-section + .side-section {
-  padding-top: 16px;
+  padding-top: 14px;
   border-top: 1px solid var(--border);
 }
 
 .side-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   padding: 0 10px;
-  font-size: 13.5px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0;
   color: var(--ink);
 }
 
-.side-section.satis > .side-head::before,
-.side-section.finans > .side-head::before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-  background: var(--accent);
-}
-
-.side-section.finans > .side-head::before {
-  background: var(--good);
-}
-
-/* Alt başlık: satışın kısmı (Müşteri edinme, Müşteriyi elde tutma), girintili */
-.side-group.sub {
-  margin-left: 14px;
-  padding-left: 8px;
-  border-left: 1px solid var(--grid);
-}
-
+/* Alt başlık: satışın kısmı (Müşteri edinme, Müşteriyi elde tutma) */
 .side-group.sub + .side-group.sub {
-  margin-top: 6px;
-}
-
-/* Seçili sekme işareti girinti çizgisinin üstüne oturur */
-.side-group.sub a[aria-current="page"]::before {
-  left: -9px;
+  margin-top: 8px;
 }
 
 .side-group {
@@ -293,43 +272,45 @@ select {
 }
 
 .side-title {
-  padding: 0 10px 6px;
-  font-size: 11px;
+  padding: 2px 10px 4px;
+  font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
 }
 
 .side-nav a {
   position: relative;
-  padding: 7px 10px;
-  border-radius: 8px;
+  padding: 6px 10px;
+  border-radius: 7px;
   color: var(--ink-2);
   text-decoration: none;
-  font-weight: 500;
+  font-size: 13.5px;
+  font-weight: 450;
   white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .side-nav a:hover {
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
   color: var(--ink);
 }
 
 .side-nav a[aria-current="page"] {
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
   color: var(--ink);
-  font-weight: 600;
+  font-weight: 550;
 }
 
 .side-nav a[aria-current="page"]::before {
   content: "";
   position: absolute;
-  left: -12px;
-  top: 7px;
-  bottom: 7px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 2px;
   background: var(--accent);
 }
 
@@ -402,7 +383,10 @@ select {
     flex: 0 0 100%;
     flex-direction: row;
     gap: 10px;
+    margin-right: 0;
+    padding-right: 0;
     overflow-x: auto;
+    overflow-y: visible;
     scrollbar-width: none;
   }
   .side-group {
@@ -426,11 +410,6 @@ select {
     padding-left: 10px;
     border-top: 0;
     border-left: 1px solid var(--border);
-  }
-  .side-group.sub {
-    margin-left: 0;
-    padding-left: 0;
-    border-left: 0;
   }
   .side-group.sub + .side-group.sub {
     margin-top: 0;
