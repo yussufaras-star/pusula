@@ -125,7 +125,7 @@ export function App() {
   // Destek talepleri herkese açık (yetki gerektirmez).
   const allowed = (route: string) =>
     route === SUPPORT_ROUTE ||
-    route === USERS_KEY ? perms.has(USERS_KEY) : [...TABS.satis, ...TABS.finans].some((t) => t.route === route && perms.has(t.key));
+    (route === USERS_KEY ? perms.has(USERS_KEY) : [...TABS.satis, ...TABS.finans].some((t) => t.route === route && perms.has(t.key)));
   // Yetkisiz adres elle yazılırsa ilk izinli sekmeye düşer.
   const first = ALL_ROUTES.find(allowed) ?? (perms.has(USERS_KEY) ? USERS_KEY : null);
   const route = hashRoute && allowed(hashRoute) ? hashRoute : first;
