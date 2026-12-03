@@ -1,11 +1,11 @@
-import { useEffect, useState, type ClipboardEvent } from "react";
+import { useState, type ClipboardEvent } from "react";
 
 import { api, ApiError, usePolling } from "../api";
 import type { Me } from "../types";
 
 type Kind = "hata" | "istek";
 type Priority = "dusuk" | "normal" | "yuksek";
-type Status = "yeni" | "inceleniyor" | "cozuldu" | "reddedildi";
+type Status = "yeni" | "inceleniyor" | "calisiliyor" | "cozuldu" | "reddedildi";
 
 // pusula/tickets.py TICKET_COLS.
 interface Ticket {
@@ -54,9 +54,23 @@ interface Shot {
 
 const KIND_LABEL: Record<Kind, string> = { hata: "Hata", istek: "İstek" };
 const PRIORITY_LABEL: Record<Priority, string> = { dusuk: "Düşük", normal: "Normal", yuksek: "Yüksek" };
-const STATUS_LABEL: Record<Status, string> = { yeni: "Yeni", inceleniyor: "İnceleniyor", cozuldu: "Çözüldü", reddedildi: "Reddedildi" };
-const STATUS_BADGE: Record<Status, string> = { yeni: "warning", inceleniyor: "neutral", cozuldu: "good", reddedildi: "critical" };
-const OPEN: Status[] = ["yeni", "inceleniyor"];
+const STATUS_LABEL: Record<Status, string> = {
+  yeni: "Alındı",
+  inceleniyor: "İnceleniyor",
+  calisiliyor: "Üzerinde çalışılıyor",
+  cozuldu: "Çözüldü",
+  reddedildi: "Reddedildi",
+};
+const STATUS_BADGE: Record<Status, string> = {
+  yeni: "warning",
+  inceleniyor: "neutral",
+  calisiliyor: "accent",
+  cozuldu: "good",
+  reddedildi: "critical",
+};
+// pusula/tickets.py STAGES: talebin ilerlediği aşamalar (Reddedildi ayrı çıkış).
+const STAGES: Status[] = ["yeni", "inceleniyor", "calisiliyor", "cozuldu"];
+const OPEN: Status[] = ["yeni", "inceleniyor", "calisiliyor"];
 const MAX_IMAGE = 3 * 1024 * 1024;
 
 type Filter = "acik" | "kapali" | "hepsi";
@@ -225,26 +239,62 @@ function NewTicket({ pages, onDone }: { pages: string[]; onDone: (t: Ticket) => 
   );
 }
 
-/** Talebin ayrıntısı, geçmişi ve yanıt kutusu. Yönetici durum / öncelik de değiştirir. */
-function TicketView({ id, staff, onChanged }: { id: number; staff: boolean; onChanged: () => void }) {
+/** Aşama çizelgesi: Alındı → İnceleniyor → Üzerinde çalışılıyor → Çözüldü, her aşamanın tarihiyle. */
+function Stages({ t }: { t: TicketDetail }) {
+  if (t.status === "reddedildi") {
+    const at = [...t.history].reverse().find((h) => h.status === "reddedildi");
+    return (
+      <div className="ticket-stages rejected">
+        <span className="badge critical">Reddedildi</span>
+        {at ? <span className="muted">{when(at.created_at)}</span> : null}
+      </div>
+    );
+  }
+  const current = STAGES.indexOf(t.status);
+  // Yeniden açılan talepte sonraki aşamaların eski tarihi gösterilmez.
+  const reached = (i: number) =>
+    i === 0 ? t.created_at : i <= current ? [...t.history].reverse().find((h) => h.status === STAGES[i])?.created_at : undefined;
+  return (
+    <ol className="ticket-stages" aria-label="Aşamalar">
+      {STAGES.map((s, i) => {
+        const state = t.status === "cozuldu" || i < current ? "done" : i === current ? "now" : "todo";
+        const at = reached(i);
+        return (
+          <li key={s} className={state} aria-current={state === "now" ? "step" : undefined}>
+            <span className="stage-dot">{state === "done" ? "✓" : i + 1}</span>
+            <span className="stage-label">{STATUS_LABEL[s]}</span>
+            <span className="stage-at muted">{at ? when(at) : ""}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+// Yöneticinin bir sonraki aşama düğmesi.
+const NEXT: Partial<Record<Status, { to: Status; label: string }>> = {
+  yeni: { to: "inceleniyor", label: "İncelemeye al" },
+  inceleniyor: { to: "calisiliyor", label: "Çalışmaya başla" },
+  calisiliyor: { to: "cozuldu", label: "Çözüldü olarak işaretle" },
+};
+
+/** Talebin ayrıntısı, aşamaları, geçmişi ve yanıt kutusu. Yönetici aşamayı ilerletir. */
+function TicketView({ id, staff, mine, onChanged }: { id: number; staff: boolean; mine: boolean; onChanged: () => void }) {
   const { data, error, refresh } = usePolling<TicketDetail>(`/api/tickets/${id}`, 0);
   const [text, setText] = useState("");
-  const [status, setStatus] = useState<Status | "">("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
-  useEffect(() => setStatus(""), [id]);
-
-  async function send(extra: { status?: Status; priority?: Priority } = {}) {
+  async function send(extra: { status?: Status; priority?: Priority } = {}, confirmText?: string) {
+    if (confirmText && !window.confirm(confirmText)) return;
     setBusy(true);
     setFailure(null);
     try {
       await api(`/api/tickets/${id}/notes`, {
         method: "POST",
-        body: JSON.stringify({ body: text.trim() || null, ...(status ? { status } : {}), ...extra }),
+        body: JSON.stringify({ body: text.trim() || null, ...extra }),
       });
       setText("");
-      setStatus("");
       refresh();
       onChanged();
     } catch (err) {
@@ -256,8 +306,11 @@ function TicketView({ id, staff, onChanged }: { id: number; staff: boolean; onCh
 
   if (error) return <div className="banner error">Talep alınamadı: {error.message}</div>;
   if (!data) return <div className="muted ticket-detail">Yükleniyor…</div>;
+  const next = NEXT[data.status];
+  const closed = !OPEN.includes(data.status);
   return (
     <div className="ticket-detail">
+      <Stages t={data} />
       <div className="ticket-meta muted">
         {data.created_name ?? data.created_by} · {when(data.created_at)} · {KIND_LABEL[data.kind]}
         {data.page ? ` · ${data.page}` : ""} · öncelik {PRIORITY_LABEL[data.priority].toLocaleLowerCase("tr")}
@@ -278,7 +331,7 @@ function TicketView({ id, staff, onChanged }: { id: number; staff: boolean; onCh
                 {h.status ? (
                   <>
                     {" "}
-                    · durumu <StatusBadge s={h.status} /> yaptı
+                    · <StatusBadge s={h.status} />
                   </>
                 ) : null}
               </div>
@@ -292,42 +345,54 @@ function TicketView({ id, staff, onChanged }: { id: number; staff: boolean; onCh
         className="ticket-input"
         rows={3}
         maxLength={5000}
-        placeholder={staff ? "Yanıt yazın (talep sahibine Cliq'ten gider)" : "Ek bilgi ya da soru yazın"}
+        placeholder={
+          staff
+            ? "Not ekleyin: ne bulduğunuzu, ne yaptığınızı yazın. Aşama düğmesiyle birlikte talep sahibine Cliq'ten gider."
+            : data.status === "cozuldu"
+              ? "Sorun devam ediyorsa ne olduğunu yazın"
+              : "Ek bilgi ya da soru yazın"
+        }
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
       <div className="ticket-row">
         {staff ? (
-          <>
-            <label className="field">
-              Durum
-              <select value={status || data.status} onChange={(e) => setStatus(e.target.value as Status)}>
-                {(Object.keys(STATUS_LABEL) as Status[]).map((s) => (
-                  <option key={s} value={s}>
-                    {STATUS_LABEL[s]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              Öncelik
-              <select value={data.priority} disabled={busy} onChange={(e) => send({ priority: e.target.value as Priority })}>
-                {(Object.keys(PRIORITY_LABEL) as Priority[]).map((p) => (
-                  <option key={p} value={p}>
-                    {PRIORITY_LABEL[p]}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </>
+          <label className="field">
+            Öncelik
+            <select value={data.priority} disabled={busy} onChange={(e) => send({ priority: e.target.value as Priority })}>
+              {(Object.keys(PRIORITY_LABEL) as Priority[]).map((p) => (
+                <option key={p} value={p}>
+                  {PRIORITY_LABEL[p]}
+                </option>
+              ))}
+            </select>
+          </label>
         ) : null}
-        <button
-          className="btn primary"
-          disabled={busy || (!text.trim() && (!status || status === data.status))}
-          onClick={() => send()}
-        >
-          {busy ? "Kaydediliyor…" : staff && status && status !== data.status ? "Durumu kaydet" : "Yanıtla"}
-        </button>
+        <div className="ticket-actions">
+          <button className="btn" disabled={busy || !text.trim()} onClick={() => send()}>
+            {staff ? "Yalnız not ekle" : "Yanıtla"}
+          </button>
+          {staff && !closed ? (
+            <button className="btn" disabled={busy} onClick={() => send({ status: "reddedildi" }, "Talep reddedilsin mi? Talep sahibine haber gider.")}>
+              Reddet
+            </button>
+          ) : null}
+          {staff && closed ? (
+            <button className="btn" disabled={busy} onClick={() => send({ status: "inceleniyor" })}>
+              Yeniden aç
+            </button>
+          ) : null}
+          {staff && next ? (
+            <button className="btn primary" disabled={busy} onClick={() => send({ status: next.to })}>
+              {busy ? "Kaydediliyor…" : next.label}
+            </button>
+          ) : null}
+          {!staff && mine && data.status === "cozuldu" ? (
+            <button className="btn primary" disabled={busy} onClick={() => send({ status: "inceleniyor" })}>
+              Sorun devam ediyor
+            </button>
+          ) : null}
+        </div>
       </div>
     </div>
   );
@@ -352,8 +417,8 @@ export function TicketsPage({ me, pages }: { me: Me; pages: string[] }) {
           <h1>Destek talepleri</h1>
           <div className="sub">
             {staff
-              ? `Pusula'daki hata bildirimleri ve istekler · ${openCount} açık talep. Durum değiştirdiğinizde ya da yanıt yazdığınızda talep sahibine Cliq'ten haber gider.`
-              : "Pusula'da bir hata gördüğünüzde ya da bir isteğiniz olduğunda buradan yazın. Talebinizin durumunu buradan izlersiniz; güncellenince Cliq'ten haber gelir."}
+              ? `Pusula'daki hata bildirimleri ve istekler · ${openCount} açık talep. Aşamayı ilerlettiğinizde ya da not yazdığınızda talep sahibine Cliq'ten haber gider.`
+              : "Pusula'da bir hata gördüğünüzde ya da bir isteğiniz olduğunda buradan yazın. Talebiniz Alındı → İnceleniyor → Üzerinde çalışılıyor → Çözüldü aşamalarından geçer; her aşamada Cliq'ten haber gelir."}
           </div>
         </div>
       </div>
@@ -412,7 +477,7 @@ export function TicketsPage({ me, pages }: { me: Me; pages: string[] }) {
                       <StatusBadge s={t.status} />
                     </span>
                   </button>
-                  {openId === t.id ? <TicketView id={t.id} staff={staff} onChanged={refresh} /> : null}
+                  {openId === t.id ? <TicketView id={t.id} staff={staff} mine={t.created_by === me.email.toLowerCase()} onChanged={refresh} /> : null}
                 </li>
               ))}
             </ul>

@@ -5213,3 +5213,116 @@ details.cp-details[open] > summary h2::before {
     padding-left: 4px;
   }
 }
+
+.badge.accent {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+/* Talep aşamaları: kargo takibi gibi ilerleyen çizelge */
+.ticket-stages {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.ticket-stages.rejected {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ticket-stages li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+
+/* Aşamalar arası çizgi: önceki aşamanın noktasından bu aşamanınkine */
+.ticket-stages li + li::before {
+  content: "";
+  position: absolute;
+  top: 13px;
+  right: 50%;
+  width: 100%;
+  height: 2px;
+  background: var(--grid);
+  z-index: 0;
+}
+
+.ticket-stages li.done::before,
+.ticket-stages li.now::before {
+  background: var(--good);
+}
+
+.stage-dot {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid var(--grid);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 650;
+  transition: background 0.3s, border-color 0.3s, color 0.3s;
+}
+
+.ticket-stages li.done .stage-dot {
+  background: var(--good);
+  border-color: var(--good);
+  color: #fff;
+}
+
+.ticket-stages li.now .stage-dot {
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+  animation: stage-pulse 2s ease-in-out infinite;
+}
+
+@keyframes stage-pulse {
+  50% {
+    box-shadow: 0 0 0 7px var(--accent-soft);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticket-stages li.now .stage-dot {
+    animation: none;
+  }
+}
+
+.stage-label {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.ticket-stages li.todo .stage-label {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.stage-at {
+  font-size: 11.5px;
+  min-height: 1em;
+}
+
+.ticket-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.ticket-actions .btn.primary {
+  margin-left: 0;
+}
