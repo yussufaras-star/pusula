@@ -29,7 +29,8 @@ import psycopg
 
 from pusula.db.models import FinAccount, FinCompany, FinReceivable
 from pusula.finance import alerts, discover, fx, platforms, store
-from pusula.finance.providers import ADAPTERS, lexware, rexven
+from pusula.finance import tr_bills
+from pusula.finance.providers import ADAPTERS, lexware, parasut, qnb, rexven
 from pusula.finance.providers.base import HTTP_TIMEOUT, AdapterResult, ProviderError
 from pusula.metrics import TZ
 from pusula.panel_data import connect
@@ -249,6 +250,33 @@ def sync_lexware(http: httpx.Client) -> dict[str, Any]:
         return {"ok": False, "error": short_error(exc)}
 
 
+TR_BILLS_DAYS = 120
+TR_BILLS_FIRST_DAYS = 400
+
+
+def sync_tr_bills(http: httpx.Client, now: datetime) -> dict[str, Any]:
+    """TR gider faturaları: Paraşüt ve QNB e-Fatura (her fatura yalnız birinde). Son 120 gün
+    yeniden yazılır (ödeme durumu değişir); tablo boşsa 400 gün."""
+    out: dict[str, Any] = {}
+    with connect() as conn:
+        conn.execute(tr_bills.SCHEMA_SQL)
+        empty = conn.execute("SELECT count(*) FROM fin_tr_bills").fetchone()[0] == 0
+        linked = parasut.configured() and parasut.connected(conn)
+    since = now.date() - timedelta(days=TR_BILLS_FIRST_DAYS if empty else TR_BILLS_DAYS)
+    sources = [("parasut", lambda: parasut.purchase_bills(http, since))] if linked else []
+    if qnb.configured():
+        sources.append(("qnb", lambda: qnb.incoming(http, since, now.date())))
+    for name, fetch in sources:
+        try:
+            bills = fetch()
+            with connect() as conn:
+                out[name] = {"ok": True, "bills": tr_bills.save(conn, name, bills)}
+        except Exception as exc:
+            logger.warning("%s faturalari alinamadi (%s)", name, type(exc).__name__)
+            out[name] = {"ok": False, "error": short_error(exc)}
+    return out
+
+
 def refresh_alerts(now: datetime, send: Callable[[str, str], Any] | None = None) -> dict[str, Any]:
     """Uyarıları yeniler ve bildirilmemişleri Cliq'e kişisel mesajla gönderir."""
     since: date = now.date() - timedelta(days=alerts.HISTORY_DAYS + alerts.LOOKBACK_DAYS)
@@ -406,6 +434,8 @@ def run_finance_sync(
             payouts_report = sync_payouts(http, now, suppliers) if platform and wallets_report and wallets_report["ok"] else None
             platforms_report = sync_platforms(http, now) if platform else None
             lexware_report = sync_lexware(http) if lexware.configured() and account_id is None and provider is None else None
+            whole = account_id is None and provider is None
+            tr_bills_report = sync_tr_bills(http, now) if whole and (parasut.configured() or qnb.configured()) else None
         own = categorized = 0
         try:
             # Yeni gelenler eski hareketlerle de eşleşebilir: ilk senkron penceresi + pay
@@ -443,6 +473,7 @@ def run_finance_sync(
         **({"payouts": payouts_report} if payouts_report is not None else {}),
         **({"platforms": platforms_report} if platforms_report is not None else {}),
         **({"lexware": lexware_report} if lexware_report is not None else {}),
+        **({"tr_bills": tr_bills_report} if tr_bills_report else {}),
         **({"alerts": alerts_report} if alerts_report is not None else {}),
         **({"discovered": discovered} if discovered else {}),
     }

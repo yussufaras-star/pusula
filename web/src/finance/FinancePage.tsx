@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { api, ApiError, usePolling } from "../api";
 import { AccountsTab } from "./AccountsTab";
 import { BalanceTab } from "./BalanceTab";
+import { BillSourcesCard } from "./BillSources";
 import { DecisionsTab } from "./DecisionsTab";
 import { FlowsTab } from "./FlowsTab";
 import { day, istanbulToday, SCOPES } from "./format";
@@ -162,7 +163,10 @@ export function FinancePage({ tab }: { tab: FinanceTab }) {
       ) : tab === "uyarilar" ? (
         <AlertsTab {...props} meta={meta.data} />
       ) : (
-        <AccountsTab {...props} meta={meta.data} />
+        <>
+          <AccountsTab {...props} meta={meta.data} />
+          <BillSourcesCard tick={props.tick} />
+        </>
       )}
     </>
   );

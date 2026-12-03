@@ -19,6 +19,7 @@ from typing import Any, Literal, TypeVar
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from fastapi.encoders import jsonable_encoder
+from fastapi.responses import RedirectResponse
 from psycopg import errors as pg_errors
 from pydantic import BaseModel, Field, ValidationError
 
@@ -38,7 +39,7 @@ from pusula.db.models import (
     Money,
     SnapshotSection,
 )
-from pusula.finance import alerts, analytics, compass, payroll, platforms, sheet, store, views, weekly
+from pusula.finance import alerts, analytics, compass, payroll, platforms, sheet, store, tr_bills, views, weekly
 from pusula.finance.fx import load_fx
 from pusula.finance.snapshot import (
     SECTION_BY_KEY,
@@ -57,6 +58,7 @@ from pusula.finance.statement import (
     read_rows,
 )
 from pusula.metrics import TZ
+from pusula.panel_auth import AuthUser
 from pusula.panel_data import connect
 from pusula.web.auth import finance_user, require_cron
 
@@ -80,6 +82,9 @@ router = APIRouter(
     dependencies=[Depends(finance_user), Depends(require_database)],
 )
 cron_router = APIRouter(dependencies=[Depends(require_cron), Depends(require_database)])
+# Paraşüt onay dönüşü: tarayıcı Paraşüt'ten gelir, strict oturum çerezi taşımaz; tek kullanımlık
+# state (veritabanında, 15 dk) doğrular.
+oauth_router = APIRouter(dependencies=[Depends(require_database)])
 
 
 @router.get("/companies")
@@ -1177,3 +1182,54 @@ def monthly_result(month: str | None = None) -> Any:
     with connect() as conn:
         result = monthly.month_result(conn, load_fx(conn, first), first, today)
     return jsonable_encoder({**result, "aylar": monthly.months_list(today)})
+
+# --- TR gider faturaları: Paraşüt + QNB e-Fatura -------------------------------------------
+
+
+@router.get("/tr-bills/status")
+def tr_bills_status() -> Any:
+    """Kaynakların durumu: ayarlı mı, bağlı mı, kaç fatura, son senkron."""
+    from pusula.finance.providers import parasut, qnb
+
+    with connect() as conn:
+        conn.execute(tr_bills.SCHEMA_SQL)
+        rows = conn.execute(
+            "SELECT source, count(*), max(synced_at), min(issue_date), max(issue_date) FROM fin_tr_bills GROUP BY source"
+        ).fetchall()
+        linked = parasut.configured() and parasut.connected(conn)
+    stats = {r[0]: {"faturalar": r[1], "son_senkron": r[2], "ilk": r[3], "son": r[4]} for r in rows}
+    return jsonable_encoder({
+        "parasut": {"ayarli": parasut.configured(), "bagli": linked, **stats.get("parasut", {})},
+        "qnb": {"ayarli": qnb.configured(), "bagli": qnb.configured(), **stats.get("qnb", {})},
+    })
+
+
+@router.post("/parasut/connect")
+def parasut_connect(user: AuthUser = Depends(finance_user)) -> dict[str, str]:
+    """Paraşüt onay adresi; panel kullanıcıyı oraya yönlendirir."""
+    from pusula.finance.providers import parasut
+
+    if not parasut.configured():
+        raise HTTPException(status_code=400, detail="Paraşüt uygulama bilgileri (PARASUT_*) Vercel'de tanımlı değil")
+    with connect() as conn:
+        url = parasut.start_connect(conn, user.email)
+    return {"url": url}
+
+
+@oauth_router.get("/api/parasut/callback", include_in_schema=False)
+def parasut_callback(state: str = "", code: str = "", error: str = "") -> RedirectResponse:
+    import httpx
+
+    from pusula.finance.providers import parasut
+    from pusula.finance.providers.base import ProviderError
+
+    result = "hata"
+    if code and state and not error:
+        try:
+            with connect() as conn, httpx.Client(timeout=30) as http:
+                parasut.finish_connect(conn, http, state, code)
+            result = "ok"
+        except ProviderError:
+            result = "hata"
+    return RedirectResponse(f"/#/finans/hesaplar?parasut={result}", status_code=303)
+
