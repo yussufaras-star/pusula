@@ -35,7 +35,8 @@ const MOVED: Record<string, string> = {
 };
 
 function readRoute(): string {
-  const hash = window.location.hash.replace(/^#\/?/, "");
+  // "?parasut=ok" gibi ekler sekmeyi değiştirmez (sayfa kendisi okur).
+  const hash = window.location.hash.replace(/^#\/?/, "").split("?")[0];
   if (MOVED[hash]) return MOVED[hash];
   return ALL_ROUTES.includes(hash) || hash === USERS_KEY || hash === SUPPORT_ROUTE ? hash : "";
 }

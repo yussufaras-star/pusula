@@ -55,6 +55,8 @@ FINANCE_API_TAB = {
     "payroll": "personel",
     "compass": "personel",
     "accounts": "hesaplar",
+    "tr-bills": "hesaplar",
+    "parasut": "hesaplar",
 }
 
 
