@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from "react";
 
 import { api, ApiError, usePolling } from "../api";
-import { CeoSummaryPage } from "../pages/CeoSummary";
 import { AccountsTab } from "./AccountsTab";
 import { BalanceTab } from "./BalanceTab";
 import { DecisionsTab } from "./DecisionsTab";
@@ -20,7 +19,7 @@ import type { Meta, Scope, SyncReport } from "./types";
 import { Loading, PRESETS, presetRange, remember, store, type Preset, type TabProps } from "./ui";
 
 // Sekmeler finans işinin ritmine göre: her gün Genel ve Uyarılar, her hafta Ödeme planı,
-// her ay Nakit akışı, Kârlılık, Bilanço ve Vergi. Kararlar ve Cliq kartı Genel'de, düzenli ödemeler
+// her ay Nakit akışı, Kârlılık, Bilanço ve Vergi. Kararlar Genel'de, düzenli ödemeler
 // Ödeme planı'nda (projeksiyonun altında), şirketler arası transferler Nakit akışı'nda.
 export type FinanceTab = "genel" | "akis" | "karlilik" | "projeksiyon" | "personel" | "bilanco" | "vergi" | "uyarilar" | "hesaplar";
 
@@ -38,7 +37,7 @@ const RHYTHM: Record<FinanceTab, string> = {
 };
 
 const TITLES: Record<FinanceTab, [string, string]> = {
-  genel: ["Genel bakış", "Konsolide nakit, şirketler, uyarılar, kararlar ve Cliq'e giden özet"],
+  genel: ["Genel bakış", "Konsolide nakit, şirketler, uyarılar ve kararlar"],
   akis: ["Nakit akışı", "Aylık giriş ve çıkış, kategoriler, hareketler ve şirketler arası transferler"],
   karlilik: ["Platform kârlılığı", "Etsy, Amazon ve Trendyol: ürün ve kargo marjı, üreticiye göre kırılım"],
   personel: ["Maaş ve prim pusulası", "2027 zam önerisi ve gerekçesi, kıdem, prim ve donation geçmişi"],
@@ -137,12 +136,6 @@ export function FinancePage({ tab }: { tab: FinanceTab }) {
           <Part title="Kararlar">
             <DecisionsTab {...props} meta={meta.data} />
           </Part>
-          <CeoSummaryPage
-            embedded
-            endpoint="/api/finance-summary"
-            title="Cliq'e giden yönetici özeti"
-            sub="Her sabah son iş gününden beri nakit, giriş-çıkış ve uyarılar #headquarters kanalına gider · tutarlar USD"
-          />
         </>
       ) : tab === "akis" ? (
         <>
