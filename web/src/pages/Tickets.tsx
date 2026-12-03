@@ -1,0 +1,424 @@
+import { useEffect, useState, type ClipboardEvent } from "react";
+
+import { api, ApiError, usePolling } from "../api";
+import type { Me } from "../types";
+
+type Kind = "hata" | "istek";
+type Priority = "dusuk" | "normal" | "yuksek";
+type Status = "yeni" | "inceleniyor" | "cozuldu" | "reddedildi";
+
+// pusula/tickets.py TICKET_COLS.
+interface Ticket {
+  id: number;
+  created_by: string;
+  created_name: string | null;
+  kind: Kind;
+  priority: Priority;
+  status: Status;
+  page: string | null;
+  title: string;
+  body: string;
+  has_image: boolean;
+  created_at: string;
+  updated_at: string;
+  closed_at: string | null;
+  notes: number;
+  // Son yanıtı yönetici mi yazdı (talep sahibine "yanıt var" işareti).
+  last_staff: boolean | null;
+}
+
+interface HistoryRow {
+  id: number;
+  author: string;
+  author_name: string | null;
+  staff: boolean;
+  body: string | null;
+  status: Status | null;
+  created_at: string;
+}
+
+interface TicketDetail extends Ticket {
+  history: HistoryRow[];
+}
+
+interface TicketList {
+  staff: boolean;
+  tickets: Ticket[];
+}
+
+interface Shot {
+  type: string;
+  data: string;
+  url: string;
+}
+
+const KIND_LABEL: Record<Kind, string> = { hata: "Hata", istek: "İstek" };
+const PRIORITY_LABEL: Record<Priority, string> = { dusuk: "Düşük", normal: "Normal", yuksek: "Yüksek" };
+const STATUS_LABEL: Record<Status, string> = { yeni: "Yeni", inceleniyor: "İnceleniyor", cozuldu: "Çözüldü", reddedildi: "Reddedildi" };
+const STATUS_BADGE: Record<Status, string> = { yeni: "warning", inceleniyor: "neutral", cozuldu: "good", reddedildi: "critical" };
+const OPEN: Status[] = ["yeni", "inceleniyor"];
+const MAX_IMAGE = 3 * 1024 * 1024;
+
+type Filter = "acik" | "kapali" | "hepsi";
+const FILTERS: { key: Filter; label: string }[] = [
+  { key: "acik", label: "Açık" },
+  { key: "kapali", label: "Kapanan" },
+  { key: "hepsi", label: "Tümü" },
+];
+
+const dateFmt = new Intl.DateTimeFormat("tr-TR", {
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Europe/Istanbul",
+});
+
+function when(iso: string): string {
+  return dateFmt.format(new Date(iso));
+}
+
+function readShot(file: File): Promise<Shot> {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith("image/")) return reject(new Error("Yalnız resim eklenebilir"));
+    if (file.size > MAX_IMAGE) return reject(new Error("Ekran görüntüsü en çok 3 MB olabilir"));
+    const reader = new FileReader();
+    reader.onload = () => {
+      const url = String(reader.result);
+      resolve({ type: file.type, data: url.slice(url.indexOf(",") + 1), url });
+    };
+    reader.onerror = () => reject(new Error("Dosya okunamadı"));
+    reader.readAsDataURL(file);
+  });
+}
+
+function StatusBadge({ s }: { s: Status }) {
+  return <span className={`badge ${STATUS_BADGE[s]}`}>{STATUS_LABEL[s]}</span>;
+}
+
+/** Yeni talep formu. Ekran görüntüsü yapıştırılabilir (Ctrl+V) ya da seçilebilir. */
+function NewTicket({ pages, onDone }: { pages: string[]; onDone: (t: Ticket) => void }) {
+  const [kind, setKind] = useState<Kind>("hata");
+  const [priority, setPriority] = useState<Priority>("normal");
+  const [page, setPage] = useState("");
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [shot, setShot] = useState<Shot | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  function attach(file: File | undefined | null) {
+    if (!file) return;
+    readShot(file)
+      .then((s) => {
+        setShot(s);
+        setFailure(null);
+      })
+      .catch((e: Error) => setFailure(e.message));
+  }
+
+  function onPaste(e: ClipboardEvent) {
+    const file = Array.from(e.clipboardData.files).find((f) => f.type.startsWith("image/"));
+    if (file) {
+      e.preventDefault();
+      attach(file);
+    }
+  }
+
+  async function submit() {
+    setBusy(true);
+    setFailure(null);
+    try {
+      const out = await api<Ticket>("/api/tickets", {
+        method: "POST",
+        body: JSON.stringify({ kind, priority, page: page || null, title, body, image: shot ? { type: shot.type, data: shot.data } : null }),
+      });
+      setTitle("");
+      setBody("");
+      setPage("");
+      setShot(null);
+      onDone(out);
+    } catch (err) {
+      setFailure(err instanceof ApiError ? err.message : "Bağlantı hatası");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const ready = title.trim().length >= 3 && body.trim().length >= 3;
+  return (
+    <div className="card">
+      <div className="card-head">
+        <h2>Yeni talep</h2>
+        <span className="hint">Ekran görüntüsünü açıklama kutusuna yapıştırabilirsiniz (Ctrl+V)</span>
+      </div>
+      <div className="card-body ticket-form" onPaste={onPaste}>
+        <div className="ticket-row">
+          <div className="seg" role="radiogroup" aria-label="Tür">
+            {(Object.keys(KIND_LABEL) as Kind[]).map((k) => (
+              <button key={k} role="radio" aria-checked={kind === k} className={kind === k ? "on" : ""} onClick={() => setKind(k)}>
+                {k === "hata" ? "Hata bildir" : "İstek / öneri"}
+              </button>
+            ))}
+          </div>
+          <label className="field">
+            Sekme
+            <select value={page} onChange={(e) => setPage(e.target.value)}>
+              <option value="">Genel / bilmiyorum</option>
+              {pages.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Öncelik
+            <select value={priority} onChange={(e) => setPriority(e.target.value as Priority)}>
+              {(Object.keys(PRIORITY_LABEL) as Priority[]).map((p) => (
+                <option key={p} value={p}>
+                  {PRIORITY_LABEL[p]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <input
+          className="ticket-input"
+          placeholder={kind === "hata" ? "Kısa başlık: ör. Canlı sekmesinde süreler boş geliyor" : "Kısa başlık: ör. Raporlara haftalık filtre"}
+          value={title}
+          maxLength={160}
+          onChange={(e) => setTitle(e.target.value)}
+        />
+        <textarea
+          className="ticket-input"
+          rows={5}
+          maxLength={5000}
+          placeholder={
+            kind === "hata"
+              ? "Ne yaptınız, ne bekliyordunuz, ne oldu? Hangi tarih / temsilci seçiliydi?"
+              : "Ne istiyorsunuz ve size ne kazandırır?"
+          }
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+        />
+        {shot ? (
+          <div className="ticket-shot">
+            <img src={shot.url} alt="Eklenen ekran görüntüsü" />
+            <button className="btn" onClick={() => setShot(null)}>
+              Görüntüyü kaldır
+            </button>
+          </div>
+        ) : null}
+        {failure ? <div className="banner error">{failure}</div> : null}
+        <div className="ticket-row">
+          <label className="btn">
+            Ekran görüntüsü ekle
+            <input type="file" accept="image/*" hidden onChange={(e) => attach(e.target.files?.[0])} />
+          </label>
+          <button className="btn primary" disabled={!ready || busy} onClick={submit}>
+            {busy ? "Gönderiliyor…" : "Talebi gönder"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Talebin ayrıntısı, geçmişi ve yanıt kutusu. Yönetici durum / öncelik de değiştirir. */
+function TicketView({ id, staff, onChanged }: { id: number; staff: boolean; onChanged: () => void }) {
+  const { data, error, refresh } = usePolling<TicketDetail>(`/api/tickets/${id}`, 0);
+  const [text, setText] = useState("");
+  const [status, setStatus] = useState<Status | "">("");
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  useEffect(() => setStatus(""), [id]);
+
+  async function send(extra: { status?: Status; priority?: Priority } = {}) {
+    setBusy(true);
+    setFailure(null);
+    try {
+      await api(`/api/tickets/${id}/notes`, {
+        method: "POST",
+        body: JSON.stringify({ body: text.trim() || null, ...(status ? { status } : {}), ...extra }),
+      });
+      setText("");
+      setStatus("");
+      refresh();
+      onChanged();
+    } catch (err) {
+      setFailure(err instanceof ApiError ? err.message : "Bağlantı hatası");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (error) return <div className="banner error">Talep alınamadı: {error.message}</div>;
+  if (!data) return <div className="muted ticket-detail">Yükleniyor…</div>;
+  return (
+    <div className="ticket-detail">
+      <div className="ticket-meta muted">
+        {data.created_name ?? data.created_by} · {when(data.created_at)} · {KIND_LABEL[data.kind]}
+        {data.page ? ` · ${data.page}` : ""} · öncelik {PRIORITY_LABEL[data.priority].toLocaleLowerCase("tr")}
+      </div>
+      <p className="ticket-text">{data.body}</p>
+      {data.has_image ? (
+        <a href={`/api/tickets/${id}/image`} target="_blank" rel="noreferrer" className="ticket-shot">
+          <img src={`/api/tickets/${id}/image`} alt="Ekran görüntüsü" />
+        </a>
+      ) : null}
+      {data.history.length ? (
+        <ol className="ticket-history">
+          {data.history.map((h) => (
+            <li key={h.id} className={h.staff ? "staff" : ""}>
+              <div className="muted">
+                <strong>{h.author_name ?? h.author}</strong>
+                {h.staff ? " · Pusula ekibi" : ""} · {when(h.created_at)}
+                {h.status ? (
+                  <>
+                    {" "}
+                    · durumu <StatusBadge s={h.status} /> yaptı
+                  </>
+                ) : null}
+              </div>
+              {h.body ? <p className="ticket-text">{h.body}</p> : null}
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      {failure ? <div className="banner error">{failure}</div> : null}
+      <textarea
+        className="ticket-input"
+        rows={3}
+        maxLength={5000}
+        placeholder={staff ? "Yanıt yazın (talep sahibine Cliq'ten gider)" : "Ek bilgi ya da soru yazın"}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <div className="ticket-row">
+        {staff ? (
+          <>
+            <label className="field">
+              Durum
+              <select value={status || data.status} onChange={(e) => setStatus(e.target.value as Status)}>
+                {(Object.keys(STATUS_LABEL) as Status[]).map((s) => (
+                  <option key={s} value={s}>
+                    {STATUS_LABEL[s]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              Öncelik
+              <select value={data.priority} disabled={busy} onChange={(e) => send({ priority: e.target.value as Priority })}>
+                {(Object.keys(PRIORITY_LABEL) as Priority[]).map((p) => (
+                  <option key={p} value={p}>
+                    {PRIORITY_LABEL[p]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        ) : null}
+        <button
+          className="btn primary"
+          disabled={busy || (!text.trim() && (!status || status === data.status))}
+          onClick={() => send()}
+        >
+          {busy ? "Kaydediliyor…" : staff && status && status !== data.status ? "Durumu kaydet" : "Yanıtla"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Destek talepleri: herkes hata / istek bildirir ve durumunu izler; Pusula yöneticisi tümünü yönetir. */
+export function TicketsPage({ me, pages }: { me: Me; pages: string[] }) {
+  const { data, error, refresh } = usePolling<TicketList>("/api/tickets", 60_000);
+  const [filter, setFilter] = useState<Filter>("acik");
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [created, setCreated] = useState<number | null>(null);
+  const staff = Boolean(data?.staff);
+
+  const all = data?.tickets ?? [];
+  const shown = all.filter((t) => (filter === "hepsi" ? true : filter === "acik" ? OPEN.includes(t.status) : !OPEN.includes(t.status)));
+  const openCount = all.filter((t) => OPEN.includes(t.status)).length;
+
+  return (
+    <div className="tickets">
+      <div className="page-head">
+        <div>
+          <h1>Destek talepleri</h1>
+          <div className="sub">
+            {staff
+              ? `Pusula'daki hata bildirimleri ve istekler · ${openCount} açık talep. Durum değiştirdiğinizde ya da yanıt yazdığınızda talep sahibine Cliq'ten haber gider.`
+              : "Pusula'da bir hata gördüğünüzde ya da bir isteğiniz olduğunda buradan yazın. Talebinizin durumunu buradan izlersiniz; güncellenince Cliq'ten haber gelir."}
+          </div>
+        </div>
+      </div>
+      {me.viewer ? null : (
+        <NewTicket
+          pages={pages}
+          onDone={(t) => {
+            setCreated(t.id);
+            setFilter("acik");
+            setOpenId(t.id);
+            refresh();
+          }}
+        />
+      )}
+      {created ? (
+        <div className="banner" role="status">
+          #{created} numaralı talebiniz alındı. Durumunu aşağıdan izleyebilirsiniz.
+        </div>
+      ) : null}
+      {error ? <div className="banner error">Talepler alınamadı: {error.message}</div> : null}
+      <div className="card">
+        <div className="card-head">
+          <h2>{staff ? "Tüm talepler" : "Taleplerim"}</h2>
+          <div className="chips" role="group" aria-label="Süzgeç">
+            {FILTERS.map((f) => (
+              <button key={f.key} className={`chip${filter === f.key ? " on" : ""}`} aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="card-body">
+          {!data ? (
+            <div className="muted">Yükleniyor…</div>
+          ) : !shown.length ? (
+            <div className="muted">{filter === "acik" ? "Açık talep yok." : "Talep yok."}</div>
+          ) : (
+            <ul className="ticket-list">
+              {shown.map((t) => (
+                <li key={t.id} className={openId === t.id ? "open" : ""}>
+                  <button className="ticket-head" aria-expanded={openId === t.id} onClick={() => setOpenId(openId === t.id ? null : t.id)}>
+                    <span className="ticket-id tabular">#{t.id}</span>
+                    <span className="ticket-title">
+                      <strong>{t.title}</strong>
+                      <span className="muted">
+                        {staff ? `${t.created_name ?? t.created_by} · ` : ""}
+                        {KIND_LABEL[t.kind]}
+                        {t.page ? ` · ${t.page}` : ""} · {when(t.updated_at)}
+                        {t.notes ? ` · ${t.notes} yanıt` : ""}
+                      </span>
+                    </span>
+                    <span className="ticket-badges">
+                      {!staff && t.last_staff && OPEN.includes(t.status) ? <span className="badge neutral">Yanıt var</span> : null}
+                      {staff && t.last_staff === false && OPEN.includes(t.status) ? <span className="badge neutral">Yanıt bekliyor</span> : null}
+                      {t.priority === "yuksek" ? <span className="badge critical">Yüksek</span> : null}
+                      <StatusBadge s={t.status} />
+                    </span>
+                  </button>
+                  {openId === t.id ? <TicketView id={t.id} staff={staff} onChanged={refresh} /> : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

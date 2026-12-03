@@ -5055,3 +5055,161 @@ details.cp-details[open] > summary h2::before {
 .share-big .table-wrap {
   overflow: visible !important;
 }
+
+/* --- Destek talepleri ---------------------------------------------------- */
+.ticket-form,
+.ticket-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ticket-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.ticket-row .btn.primary {
+  margin-left: auto;
+}
+
+.seg button[aria-checked="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.ticket-input {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+
+.ticket-shot {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.ticket-shot img {
+  max-width: min(100%, 420px);
+  max-height: 260px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+
+.ticket-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ticket-list > li {
+  border-top: 1px solid var(--grid);
+}
+
+.ticket-list > li:first-child {
+  border-top: 0;
+}
+
+.ticket-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ticket-head:hover {
+  background: var(--surface-2);
+}
+
+.ticket-id {
+  color: var(--muted);
+  min-width: 40px;
+}
+
+.ticket-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.ticket-title strong {
+  overflow-wrap: anywhere;
+}
+
+.ticket-title .muted {
+  font-size: 12.5px;
+}
+
+.ticket-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.ticket-detail {
+  padding: 4px 4px 16px 56px;
+}
+
+.ticket-meta {
+  font-size: 12.5px;
+}
+
+.ticket-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ticket-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ticket-history li {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 13.5px;
+}
+
+.ticket-history li.staff {
+  background: var(--accent-soft);
+}
+
+.ticket-history .muted {
+  font-size: 12px;
+  margin-bottom: 2px;
+}
+
+@media (max-width: 640px) {
+  .ticket-head {
+    flex-wrap: wrap;
+  }
+
+  .ticket-detail {
+    padding-left: 4px;
+  }
+}

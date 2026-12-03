@@ -1,0 +1,142 @@
+"""Destek talepleri API'si (/api/tickets/*).
+
+Oturumu olan herkes talep açar ve kendi taleplerini görür. Kullanıcı
+yönetimi yetkisi olan tümünü görür, durumu ve önceliği değiştirir.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.encoders import jsonable_encoder
+from pydantic import BaseModel, Field
+
+from pusula import panel_perms, tickets
+from pusula.panel_auth import AuthUser
+from pusula.web.auth import current_user, user_perms
+
+router = APIRouter(prefix="/api/tickets")
+
+Kind = Literal["hata", "istek"]
+Priority = Literal["dusuk", "normal", "yuksek"]
+Status = Literal["yeni", "inceleniyor", "cozuldu", "reddedildi"]
+
+
+class ImageBody(BaseModel):
+    type: str
+    data: str  # base64, "data:" öneki olmadan
+
+
+class TicketBody(BaseModel):
+    kind: Kind = "hata"
+    priority: Priority = "normal"
+    page: str | None = Field(default=None, max_length=80)
+    title: str = Field(min_length=3, max_length=160)
+    body: str = Field(min_length=3, max_length=5000)
+    image: ImageBody | None = None
+
+
+class NoteBody(BaseModel):
+    body: str | None = Field(default=None, max_length=5000)
+    status: Status | None = None
+    priority: Priority | None = None
+
+
+def is_staff(user: AuthUser) -> bool:
+    return panel_perms.USERS in user_perms(user)
+
+
+def _image(raw: ImageBody | None) -> tuple[bytes | None, str | None]:
+    if raw is None:
+        return None, None
+    if raw.type not in tickets.IMAGE_TYPES:
+        raise HTTPException(status_code=400, detail="Ekran görüntüsü PNG, JPEG, WEBP ya da GIF olmalı")
+    if len(raw.data) > tickets.MAX_IMAGE_BYTES * 4 // 3 + 4:
+        raise HTTPException(status_code=413, detail="Ekran görüntüsü en çok 3 MB olabilir")
+    try:
+        data = base64.b64decode(raw.data, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Ekran görüntüsü okunamadı") from exc
+    return data, raw.type
+
+
+def _visible(ticket_id: int, user: AuthUser) -> dict[str, Any]:
+    ticket = tickets.get_ticket(ticket_id)
+    if ticket is None or (not is_staff(user) and ticket["created_by"] != user.email.strip().lower()):
+        raise HTTPException(status_code=404, detail="Talep bulunamadı")
+    return ticket
+
+
+@router.get("")
+def list_all(user: AuthUser = Depends(current_user)) -> Any:
+    staff = is_staff(user)
+    return jsonable_encoder({"staff": staff, "tickets": tickets.list_tickets(None if staff else user.email)})
+
+
+@router.post("")
+def create(body: TicketBody, user: AuthUser = Depends(current_user)) -> Any:
+    image, image_type = _image(body.image)
+    ticket_id = tickets.create_ticket(
+        email=user.email,
+        name=user.full_name,
+        kind=body.kind,
+        priority=body.priority,
+        page=(body.page or "").strip() or None,
+        title=body.title.strip(),
+        body=body.body.strip(),
+        image=image,
+        image_type=image_type,
+    )
+    ticket = tickets.get_ticket(ticket_id)
+    if ticket is not None:
+        tickets.notify(ticket, "yeni", tickets.recipients(), by=user.full_name or user.email)
+    return jsonable_encoder(ticket)
+
+
+@router.get("/{ticket_id}")
+def detail(ticket_id: int, user: AuthUser = Depends(current_user)) -> Any:
+    return jsonable_encoder(_visible(ticket_id, user))
+
+
+@router.get("/{ticket_id}/image")
+def image(ticket_id: int, user: AuthUser = Depends(current_user)) -> Response:
+    _visible(ticket_id, user)
+    found = tickets.get_image(ticket_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="Ekran görüntüsü yok")
+    data, media = found
+    return Response(content=data, media_type=media, headers={"Cache-Control": "private, max-age=86400"})
+
+
+@router.post("/{ticket_id}/notes")
+def add_note(ticket_id: int, body: NoteBody, user: AuthUser = Depends(current_user)) -> Any:
+    """Yanıt yazar; yönetici durum / öncelik de değiştirir."""
+    staff = is_staff(user)
+    before = _visible(ticket_id, user)
+    text = (body.body or "").strip() or None
+    if not staff and (body.status or body.priority):
+        raise HTTPException(status_code=403, detail="Durumu yalnız Pusula yöneticisi değiştirir")
+    if not text and not body.status and not body.priority:
+        raise HTTPException(status_code=400, detail="Yanıt ya da değişiklik gerekli")
+    tickets.add_note(
+        ticket_id,
+        email=user.email,
+        name=user.full_name,
+        staff=staff,
+        body=text,
+        status=body.status,
+        priority=body.priority,
+    )
+    after = tickets.get_ticket(ticket_id) or before
+    mine = before["created_by"] == user.email.strip().lower()
+    if not mine:
+        if after["status"] != before["status"]:
+            tickets.notify(after, "durum", before["created_by"], note=text)
+        elif text:
+            tickets.notify(after, "yanit", before["created_by"], by=user.full_name or user.email, note=text)
+    elif text:
+        tickets.notify(after, "yanit", tickets.recipients(), by=user.full_name or user.email, note=text)
+    return jsonable_encoder(after)
