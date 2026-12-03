@@ -149,15 +149,22 @@ export function App() {
     setMe(null);
   }
 
-  // Satış operasyonu menüde iki kısımdır: müşteri edinme ve müşteriyi elde tutma.
-  const groups: { id: string; title: string; tabs: TabDef[] }[] = [
-    ...(["edinme", "elde"] as SalesPart[]).map((p) => ({
-      id: p,
-      title: PART_LABEL[p],
-      tabs: TABS.satis.filter((t) => t.part === p && perms.has(t.key)),
-    })),
-    { id: "finans", title: AREA_LABEL.finans, tabs: TABS.finans.filter((t) => perms.has(t.key)) },
-  ].filter((g) => g.tabs.length);
+  // Menü: ana başlık bölüm (satış / finans operasyonu); satışın altında iki kısım
+  // (müşteri edinme, müşteriyi elde tutma) alt başlıkla durur.
+  const sections: { area: Area; parts: { id: string; title: string | null; tabs: TabDef[] }[] }[] = [
+    {
+      area: "satis" as Area,
+      parts: (["edinme", "elde"] as SalesPart[]).map((p) => ({
+        id: p,
+        title: PART_LABEL[p],
+        tabs: TABS.satis.filter((t) => t.part === p && perms.has(t.key)),
+      })),
+    },
+    { area: "finans" as Area, parts: [{ id: "finans", title: null, tabs: TABS.finans.filter((t) => perms.has(t.key)) }] },
+  ]
+    .map((s) => ({ ...s, parts: s.parts.filter((p) => p.tabs.length) }))
+    .filter((s) => s.parts.length);
+  const groups = sections.flatMap((s) => s.parts);
 
   return (
     <div className="shell">
@@ -205,29 +212,38 @@ export function App() {
             )}
           </div>
           <nav className="side-nav" aria-label="Sekmeler">
-            {groups.map((g) => (
-              <div key={g.id} className="side-group">
-                <div className="side-title">{g.title}</div>
-                {g.tabs.map((t) => (
-                  <a key={t.key} href={`#/${t.route}`} aria-current={route === t.route ? "page" : undefined}>
-                    {t.nav ?? t.label}
-                  </a>
+            {sections.map((s) => (
+              <div key={s.area} className={`side-section ${s.area}`}>
+                <div className="side-head">{AREA_LABEL[s.area]}</div>
+                {s.parts.map((g) => (
+                  <div key={g.id} className={`side-group${g.title ? " sub" : ""}`}>
+                    {g.title ? <div className="side-title">{g.title}</div> : null}
+                    {g.tabs.map((t) => (
+                      <a key={t.key} href={`#/${t.route}`} aria-current={route === t.route ? "page" : undefined}>
+                        {t.nav ?? t.label}
+                      </a>
+                    ))}
+                  </div>
                 ))}
               </div>
             ))}
             {perms.has(USERS_KEY) ? (
-              <div className="side-group">
-                <div className="side-title">Yönetim</div>
-                <a href={`#/${USERS_KEY}`} aria-current={route === USERS_KEY ? "page" : undefined}>
-                  Kullanıcılar ve yetkiler
-                </a>
+              <div className="side-section">
+                <div className="side-head">Yönetim</div>
+                <div className="side-group">
+                  <a href={`#/${USERS_KEY}`} aria-current={route === USERS_KEY ? "page" : undefined}>
+                    Kullanıcılar ve yetkiler
+                  </a>
+                </div>
               </div>
             ) : null}
-            <div className="side-group">
-              <div className="side-title">Destek</div>
-              <a href={`#/${SUPPORT_ROUTE}`} aria-current={route === SUPPORT_ROUTE ? "page" : undefined}>
-                Hata / istek bildir
-              </a>
+            <div className="side-section">
+              <div className="side-head">Destek</div>
+              <div className="side-group">
+                <a href={`#/${SUPPORT_ROUTE}`} aria-current={route === SUPPORT_ROUTE ? "page" : undefined}>
+                  Hata / istek bildir
+                </a>
+              </div>
             </div>
           </nav>
           <div className="side-user">

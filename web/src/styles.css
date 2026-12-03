@@ -231,7 +231,59 @@ select {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
+}
+
+/* Ana başlık: bölüm (Satış operasyonu, Finans operasyonu, Yönetim, Destek) */
+.side-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.side-section + .side-section {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.side-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.side-section.satis > .side-head::before,
+.side-section.finans > .side-head::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.side-section.finans > .side-head::before {
+  background: var(--good);
+}
+
+/* Alt başlık: satışın kısmı (Müşteri edinme, Müşteriyi elde tutma), girintili */
+.side-group.sub {
+  margin-left: 14px;
+  padding-left: 8px;
+  border-left: 1px solid var(--grid);
+}
+
+.side-group.sub + .side-group.sub {
+  margin-top: 6px;
+}
+
+/* Seçili sekme işareti girinti çizgisinin üstüne oturur */
+.side-group.sub a[aria-current="page"]::before {
+  left: -9px;
 }
 
 .side-group {
@@ -361,8 +413,27 @@ select {
     padding-left: 10px;
     border-left: 1px solid var(--border);
   }
-  .side-title {
+  .side-title,
+  .side-head {
     display: none;
+  }
+  .side-section {
+    flex-direction: row;
+    gap: 10px;
+  }
+  .side-section + .side-section {
+    padding-top: 0;
+    padding-left: 10px;
+    border-top: 0;
+    border-left: 1px solid var(--border);
+  }
+  .side-group.sub {
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+  }
+  .side-group.sub + .side-group.sub {
+    margin-top: 0;
   }
   .side-nav a[aria-current="page"]::before {
     display: none;
