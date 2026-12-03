@@ -83,6 +83,7 @@ from pusula.web.finance import cron_router as finance_cron_router
 from pusula.web.finance import router as finance_router
 from pusula.web.okr import router as okr_router
 from pusula.web.reports import build_reports, selected_rep
+from pusula.web.tickets import router as tickets_router
 
 load_dotenv()
 
@@ -100,6 +101,7 @@ app.include_router(finance_cron_router)
 app.include_router(okr_router)
 app.include_router(conversations_router)
 app.include_router(ceo_router)
+app.include_router(tickets_router)
 
 
 class LoginBody(BaseModel):

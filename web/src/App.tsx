@@ -11,8 +11,9 @@ import { ConversationsPage } from "./pages/Conversations";
 import { LivePage } from "./pages/Live";
 import { LoginPage } from "./pages/Login";
 import { ReportsPage } from "./pages/Reports";
+import { TicketsPage } from "./pages/Tickets";
 import { UsersPage } from "./pages/Users";
-import { AREA_LABEL, TABS, USERS_KEY, type Area } from "./perms";
+import { AREA_LABEL, SUPPORT_ROUTE, TABS, USERS_KEY, type Area } from "./perms";
 import type { Me } from "./types";
 
 // Pusula iki bölümdür: satış operasyonu ve finans operasyonu. Kişi yalnız
@@ -35,7 +36,7 @@ const MOVED: Record<string, string> = {
 function readRoute(): string {
   const hash = window.location.hash.replace(/^#\/?/, "");
   if (MOVED[hash]) return MOVED[hash];
-  return ALL_ROUTES.includes(hash) || hash === USERS_KEY ? hash : "";
+  return ALL_ROUTES.includes(hash) || hash === USERS_KEY || hash === SUPPORT_ROUTE ? hash : "";
 }
 
 /** Sunucu perms göndermiyorsa (eski sürüm) rolden çıkarılır. */
@@ -120,7 +121,9 @@ export function App() {
   }, []);
 
   const perms = me ? permsOf(me) : new Set<string>();
+  // Destek talepleri herkese açık (yetki gerektirmez).
   const allowed = (route: string) =>
+    route === SUPPORT_ROUTE ||
     route === USERS_KEY ? perms.has(USERS_KEY) : [...TABS.satis, ...TABS.finans].some((t) => t.route === route && perms.has(t.key));
   // Yetkisiz adres elle yazılırsa ilk izinli sekmeye düşer.
   const first = ALL_ROUTES.find(allowed) ?? (perms.has(USERS_KEY) ? USERS_KEY : null);
@@ -213,6 +216,12 @@ export function App() {
                 </a>
               </div>
             ) : null}
+            <div className="side-group">
+              <div className="side-title">Destek</div>
+              <a href={`#/${SUPPORT_ROUTE}`} aria-current={route === SUPPORT_ROUTE ? "page" : undefined}>
+                Hata / istek bildir
+              </a>
+            </div>
           </nav>
           <div className="side-user">
             <div className="side-name" title={me.email}>
@@ -245,6 +254,8 @@ export function App() {
             <BoardPage me={me} />
           ) : route === "ceo" ? (
             <CeoSummaryPage />
+          ) : route === SUPPORT_ROUTE ? (
+            <TicketsPage me={me} pages={groups.flatMap((g) => g.tabs.map((t) => t.label))} />
           ) : route === USERS_KEY ? (
             <UsersPage me={me} perms={perms} />
           ) : (

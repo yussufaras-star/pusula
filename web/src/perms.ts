@@ -39,3 +39,6 @@ export const TABS: Record<Area, TabDef[]> = {
 // Kullanıcı yönetimi yalnız tam yetkiyle gelir; özel yetkide seçilemez.
 export const USERS_KEY = "kullanicilar";
 export const FULL = "*";
+
+// Destek talepleri: her oturum açan kişiye açık, yetki anahtarı yok.
+export const SUPPORT_ROUTE = "destek";

@@ -1,0 +1,236 @@
+"""Destek talepleri: panel kullanıcılarının hata bildirimi ve istekleri.
+
+Herkes (temsilci dahil) talep açar, kendi taleplerini ve yazışmasını görür.
+Kullanıcı yönetimi yetkisi olan (panel_perms.USERS) tüm talepleri görür,
+durumu ve önceliği değiştirir. Her durum değişikliği ve yanıt
+panel_ticket_notes'a satır olarak düşer; talebin geçmişi oradan okunur.
+
+Bildirim: yeni talep ve talep sahibinin yanıtı PUSULA_TICKET_CLIQ_USERS
+(virgülle e-posta; yoksa ana yönetici) adresine; yöneticinin yanıtı ya da
+durum değişikliği talep sahibine Cliq'ten gider. Cliq hatası talebi düşürmez.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from typing import Any
+
+from psycopg.rows import dict_row
+
+from pusula.config import get_org_id
+from pusula.panel_auth import ADMIN_EMAIL
+from pusula.panel_data import connect
+
+logger = logging.getLogger(__name__)
+
+KINDS = {"hata": "Hata", "istek": "İstek"}
+PRIORITIES = {"dusuk": "Düşük", "normal": "Normal", "yuksek": "Yüksek"}
+STATUSES = {"yeni": "Yeni", "inceleniyor": "İnceleniyor", "cozuldu": "Çözüldü", "reddedildi": "Reddedildi"}
+OPEN = ("yeni", "inceleniyor")
+IMAGE_TYPES = ("image/png", "image/jpeg", "image/webp", "image/gif")
+MAX_IMAGE_BYTES = 3 * 1024 * 1024
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS panel_tickets (
+    id            bigserial PRIMARY KEY,
+    org_id        text NOT NULL DEFAULT 'rexven',
+    created_by    text NOT NULL,
+    created_name  text,
+    kind          text NOT NULL DEFAULT 'hata',
+    priority      text NOT NULL DEFAULT 'normal',
+    status        text NOT NULL DEFAULT 'yeni',
+    page          text,
+    title         text NOT NULL,
+    body          text NOT NULL,
+    image         bytea,
+    image_type    text,
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    updated_at    timestamptz NOT NULL DEFAULT now(),
+    closed_at     timestamptz
+);
+CREATE INDEX IF NOT EXISTS panel_tickets_org_status ON panel_tickets (org_id, status, updated_at);
+CREATE INDEX IF NOT EXISTS panel_tickets_org_by ON panel_tickets (org_id, created_by, updated_at);
+CREATE TABLE IF NOT EXISTS panel_ticket_notes (
+    id           bigserial PRIMARY KEY,
+    ticket_id    bigint NOT NULL REFERENCES panel_tickets (id) ON DELETE CASCADE,
+    author       text NOT NULL,
+    author_name  text,
+    staff        boolean NOT NULL DEFAULT false,
+    body         text,
+    status       text,
+    created_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS panel_ticket_notes_ticket ON panel_ticket_notes (ticket_id, created_at);
+ALTER TABLE panel_tickets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE panel_ticket_notes ENABLE ROW LEVEL SECURITY;
+"""
+
+_ready = False
+
+TICKET_COLS = """
+    t.id, t.created_by, t.created_name, t.kind, t.priority, t.status, t.page, t.title, t.body,
+    t.image IS NOT NULL AS has_image, t.created_at, t.updated_at, t.closed_at,
+    (SELECT count(*) FROM panel_ticket_notes n WHERE n.ticket_id = t.id AND n.body IS NOT NULL) AS notes,
+    (SELECT n.staff FROM panel_ticket_notes n WHERE n.ticket_id = t.id AND n.body IS NOT NULL
+      ORDER BY n.created_at DESC, n.id DESC LIMIT 1) AS last_staff
+"""
+
+
+def _ensure(conn: Any) -> None:
+    global _ready
+    if not _ready:
+        conn.execute(SCHEMA_SQL)
+        conn.commit()
+        _ready = True
+
+
+def _norm(email: str) -> str:
+    return email.strip().lower()
+
+
+def recipients() -> str:
+    return os.environ.get("PUSULA_TICKET_CLIQ_USERS", "").strip() or ADMIN_EMAIL
+
+
+def list_tickets(email: str | None) -> list[dict[str, Any]]:
+    """email None: tüm talepler (yönetici); aksi halde yalnız kişinin açtıkları."""
+    where, args = "t.org_id = %s", [get_org_id()]
+    if email is not None:
+        where += " AND t.created_by = %s"
+        args.append(_norm(email))
+    with connect() as conn:
+        _ensure(conn)
+        with conn.cursor(row_factory=dict_row) as cur:
+            return cur.execute(
+                f"SELECT {TICKET_COLS} FROM panel_tickets t WHERE {where} "
+                "ORDER BY (t.status IN ('yeni', 'inceleniyor')) DESC, t.updated_at DESC LIMIT 500",
+                args,
+            ).fetchall()
+
+
+def get_ticket(ticket_id: int) -> dict[str, Any] | None:
+    with connect() as conn:
+        _ensure(conn)
+        with conn.cursor(row_factory=dict_row) as cur:
+            row = cur.execute(
+                f"SELECT {TICKET_COLS} FROM panel_tickets t WHERE t.org_id = %s AND t.id = %s",
+                (get_org_id(), ticket_id),
+            ).fetchone()
+            if row is None:
+                return None
+            row["history"] = cur.execute(
+                "SELECT id, author, author_name, staff, body, status, created_at FROM panel_ticket_notes "
+                "WHERE ticket_id = %s ORDER BY created_at, id",
+                (ticket_id,),
+            ).fetchall()
+    return row
+
+
+def get_image(ticket_id: int) -> tuple[bytes, str] | None:
+    with connect() as conn:
+        _ensure(conn)
+        row = conn.execute(
+            "SELECT image, image_type FROM panel_tickets WHERE org_id = %s AND id = %s AND image IS NOT NULL",
+            (get_org_id(), ticket_id),
+        ).fetchone()
+    return (bytes(row[0]), row[1]) if row else None
+
+
+def create_ticket(
+    *,
+    email: str,
+    name: str | None,
+    kind: str,
+    priority: str,
+    page: str | None,
+    title: str,
+    body: str,
+    image: bytes | None = None,
+    image_type: str | None = None,
+) -> int:
+    with connect() as conn:
+        _ensure(conn)
+        row = conn.execute(
+            """
+            INSERT INTO panel_tickets (org_id, created_by, created_name, kind, priority, page, title, body, image, image_type)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id
+            """,
+            (get_org_id(), _norm(email), name, kind, priority, page, title, body, image, image_type if image else None),
+        ).fetchone()
+        conn.commit()
+    return int(row[0])
+
+
+def add_note(
+    ticket_id: int,
+    *,
+    email: str,
+    name: str | None,
+    staff: bool,
+    body: str | None,
+    status: str | None = None,
+    priority: str | None = None,
+) -> None:
+    """Yanıt ve/veya durum değişikliği. Durum değişmediyse geçmişe durum yazılmaz."""
+    with connect() as conn:
+        _ensure(conn)
+        current = conn.execute(
+            "SELECT status FROM panel_tickets WHERE org_id = %s AND id = %s FOR UPDATE",
+            (get_org_id(), ticket_id),
+        ).fetchone()
+        if current is None:
+            raise LookupError(ticket_id)
+        changed = status if status and status != current[0] else None
+        if body or changed:
+            conn.execute(
+                "INSERT INTO panel_ticket_notes (ticket_id, author, author_name, staff, body, status) VALUES (%s, %s, %s, %s, %s, %s)",
+                (ticket_id, _norm(email), name, staff, body, changed),
+            )
+        conn.execute(
+            """
+            UPDATE panel_tickets SET
+                status = COALESCE(%s::text, status),
+                priority = COALESCE(%s::text, priority),
+                closed_at = CASE WHEN %s::text IS NULL THEN closed_at WHEN %s::text IN ('yeni', 'inceleniyor') THEN NULL ELSE now() END,
+                updated_at = now()
+            WHERE org_id = %s AND id = %s
+            """,
+            (changed, priority, changed, changed, get_org_id(), ticket_id),
+        )
+        conn.commit()
+
+
+def notify_text(ticket: dict[str, Any], event: str, by: str | None, note: str | None, panel_url: str) -> str:
+    """Cliq mesajı. event: yeni / yanit / durum."""
+    head = f"#{ticket['id']} {ticket['title']}"
+    if event == "yeni":
+        lines = [f"*Yeni {KINDS.get(ticket['kind'], 'talep').lower()} bildirimi* · {head}"]
+        lines.append(f"{by or ticket['created_by']} · öncelik {PRIORITIES.get(ticket['priority'], ticket['priority']).lower()}")
+        if ticket.get("page"):
+            lines.append(f"Sekme: {ticket['page']}")
+        lines.append(_short(ticket["body"]))
+    elif event == "durum":
+        lines = [f"*Destek talebin güncellendi* · {head}", f"Durum: *{STATUSES.get(ticket['status'], ticket['status'])}*"]
+        if note:
+            lines.append(_short(note))
+    else:
+        lines = [f"*Destek talebine yanıt* · {head}", f"{by}: {_short(note or '')}"]
+    if panel_url:
+        lines.append(f"[Talebi aç]({panel_url.rstrip('/')}/#/destek)")
+    return "\n".join(lines)
+
+
+def _short(text: str, limit: int = 400) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def notify(ticket: dict[str, Any], event: str, to: str, *, by: str | None = None, note: str | None = None) -> None:
+    """Cliq'e kişisel mesaj; hata olursa yalnız günlüğe yazılır."""
+    from pusula.block_share import post_cliq
+
+    try:
+        post_cliq(notify_text(ticket, event, by, note, os.environ.get("PUSULA_PANEL_URL", "")), to)
+    except Exception:  # noqa: BLE001 — bildirim yüzünden talep düşmesin
+        logger.exception("destek talebi bildirimi gönderilemedi (#%s)", ticket.get("id"))
