@@ -85,7 +85,8 @@ def test_temsilci_talep_acar_ve_yalniz_kendininkini_gorur(monkeypatch):
     )
     assert out.status_code == 200
     tid = out.json()["id"]
-    assert fake.sent == [("yeni", MAIN)]
+    # Bana yeni talep, sahibine "alındı".
+    assert fake.sent == [("yeni", MAIN), ("alindi", REP)]
     assert rep.get(f"/api/tickets/{tid}/image").content == b"\x89PNG fake"
     fake.create_ticket(email=OTHER, name="B", kind="istek", priority="normal", page=None, title="Başka", body="x")
     body = rep.get("/api/tickets").json()
@@ -126,4 +127,32 @@ def test_bildirim_metni():
     text = tickets.notify_text(t, "yeni", "Ayşe", None, "https://panel.example")
     assert "*Yeni hata bildirimi* · #7 Rapor açılmıyor" in text
     assert "Sekme: Raporlar" in text and "Ekran boş" in text and "/#/destek" in text
-    assert "*Çözüldü*" in tickets.notify_text(t, "durum", None, "tamam", "")
+    assert "Talebin çözüldü" in tickets.notify_text(t, "durum", None, "tamam", "")
+
+
+def test_asamalar_ilerler_sahibi_cozulmeyi_geri_acar(monkeypatch):
+    fake = _setup(monkeypatch)
+    tid = fake.create_ticket(email=REP, name="T", kind="hata", priority="normal", page=None, title="Hata", body="x")
+    main, rep = _client(MAIN), _client(REP, "rep", "r1")
+    for stage in ("inceleniyor", "calisiliyor", "cozuldu"):
+        assert main.post(f"/api/tickets/{tid}/notes", json={"status": stage, "body": f"{stage} notu"}).json()["status"] == stage
+    assert fake.sent == [("durum", REP)] * 3
+    # Sahibi yalnız çözülen talebi yeniden açabilir; başka aşamaya geçiremez.
+    assert rep.post(f"/api/tickets/{tid}/notes", json={"status": "calisiliyor"}).status_code == 403
+    out = rep.post(f"/api/tickets/{tid}/notes", json={"status": "inceleniyor", "body": "Hâlâ oluyor"})
+    assert out.status_code == 200 and out.json()["status"] == "inceleniyor"
+    assert fake.sent[-1] == ("tekrar", MAIN)
+    assert rep.post(f"/api/tickets/{tid}/notes", json={"status": "inceleniyor"}).status_code == 403
+
+
+def test_asama_cizgisi_ve_mesajlari():
+    assert tickets.progress("calisiliyor") == "✓ Alındı → ✓ İnceleniyor → ● Üzerinde çalışılıyor → ○ Çözüldü"
+    assert tickets.progress("cozuldu").count("✓") == 4
+    assert tickets.progress("reddedildi") == ""
+    t = {"id": 3, "title": "Boş rapor", "kind": "hata", "priority": "normal", "page": None,
+         "body": "x", "created_by": REP, "status": "calisiliyor"}
+    text = tickets.notify_text(t, "durum", None, "Sorgu düzeltiliyor", "")
+    assert "Talebin üzerinde çalışıyoruz" in text and "● Üzerinde çalışılıyor" in text
+    assert "Not: Sorgu düzeltiliyor" in text
+    assert "Sorun devam ediyor" in tickets.notify_text({**t, "status": "cozuldu"}, "durum", None, None, "")
+    assert "Talebin alındı" in tickets.notify_text({**t, "status": "yeni"}, "alindi", None, None, "")

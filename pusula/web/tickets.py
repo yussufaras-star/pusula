@@ -1,7 +1,8 @@
 """Destek talepleri API'si (/api/tickets/*).
 
-Oturumu olan herkes talep açar ve kendi taleplerini görür. Kullanıcı
-yönetimi yetkisi olan tümünü görür, durumu ve önceliği değiştirir.
+Oturumu olan herkes talep açar ve kendi taleplerini görür; çözülen
+talebini yeniden açabilir. Kullanıcı yönetimi yetkisi olan tümünü görür,
+aşamayı ve önceliği değiştirir.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ router = APIRouter(prefix="/api/tickets")
 
 Kind = Literal["hata", "istek"]
 Priority = Literal["dusuk", "normal", "yuksek"]
-Status = Literal["yeni", "inceleniyor", "cozuldu", "reddedildi"]
+Status = Literal["yeni", "inceleniyor", "calisiliyor", "cozuldu", "reddedildi"]
 
 
 class ImageBody(BaseModel):
@@ -63,6 +64,10 @@ def _image(raw: ImageBody | None) -> tuple[bytes | None, str | None]:
     return data, raw.type
 
 
+def _emails(raw: str) -> set[str]:
+    return {e.strip().lower() for e in raw.split(",") if e.strip()}
+
+
 def _visible(ticket_id: int, user: AuthUser) -> dict[str, Any]:
     ticket = tickets.get_ticket(ticket_id)
     if ticket is None or (not is_staff(user) and ticket["created_by"] != user.email.strip().lower()):
@@ -93,6 +98,8 @@ def create(body: TicketBody, user: AuthUser = Depends(current_user)) -> Any:
     ticket = tickets.get_ticket(ticket_id)
     if ticket is not None:
         tickets.notify(ticket, "yeni", tickets.recipients(), by=user.full_name or user.email)
+        if ticket["created_by"] not in _emails(tickets.recipients()):
+            tickets.notify(ticket, "alindi", ticket["created_by"])
     return jsonable_encoder(ticket)
 
 
@@ -113,12 +120,14 @@ def image(ticket_id: int, user: AuthUser = Depends(current_user)) -> Response:
 
 @router.post("/{ticket_id}/notes")
 def add_note(ticket_id: int, body: NoteBody, user: AuthUser = Depends(current_user)) -> Any:
-    """Yanıt yazar; yönetici durum / öncelik de değiştirir."""
+    """Yanıt yazar; yönetici aşama / öncelik de değiştirir. Sahibi çözülen talebi yeniden açar."""
     staff = is_staff(user)
     before = _visible(ticket_id, user)
     text = (body.body or "").strip() or None
-    if not staff and (body.status or body.priority):
-        raise HTTPException(status_code=403, detail="Durumu yalnız Pusula yöneticisi değiştirir")
+    mine = before["created_by"] == user.email.strip().lower()
+    reopen = mine and before["status"] == "cozuldu" and body.status == "inceleniyor" and not body.priority
+    if not staff and (body.status or body.priority) and not reopen:
+        raise HTTPException(status_code=403, detail="Aşamayı yalnız Pusula yöneticisi değiştirir")
     if not text and not body.status and not body.priority:
         raise HTTPException(status_code=400, detail="Yanıt ya da değişiklik gerekli")
     tickets.add_note(
@@ -131,8 +140,9 @@ def add_note(ticket_id: int, body: NoteBody, user: AuthUser = Depends(current_us
         priority=body.priority,
     )
     after = tickets.get_ticket(ticket_id) or before
-    mine = before["created_by"] == user.email.strip().lower()
-    if not mine:
+    if reopen:
+        tickets.notify(after, "tekrar", tickets.recipients(), by=user.full_name or user.email, note=text)
+    elif not mine:
         if after["status"] != before["status"]:
             tickets.notify(after, "durum", before["created_by"], note=text)
         elif text:

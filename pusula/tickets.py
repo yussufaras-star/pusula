@@ -2,12 +2,17 @@
 
 Herkes (temsilci dahil) talep açar, kendi taleplerini ve yazışmasını görür.
 Kullanıcı yönetimi yetkisi olan (panel_perms.USERS) tüm talepleri görür,
-durumu ve önceliği değiştirir. Her durum değişikliği ve yanıt
+aşamayı ve önceliği değiştirir. Her aşama değişikliği ve yanıt
 panel_ticket_notes'a satır olarak düşer; talebin geçmişi oradan okunur.
 
-Bildirim: yeni talep ve talep sahibinin yanıtı PUSULA_TICKET_CLIQ_USERS
-(virgülle e-posta; yoksa ana yönetici) adresine; yöneticinin yanıtı ya da
-durum değişikliği talep sahibine Cliq'ten gider. Cliq hatası talebi düşürmez.
+Aşamalar (STAGES): Alındı → İnceleniyor → Üzerinde çalışılıyor → Çözüldü.
+"Alındı" talep açılınca kendiliğinden olur; Reddedildi ayrı bir çıkıştır.
+Çözülen talebi sahibi "sorun devam ediyor" diyerek yeniden açabilir.
+
+Bildirim: yeni talep, sahibin yanıtı ve yeniden açma PUSULA_TICKET_CLIQ_USERS
+(virgülle e-posta; yoksa ana yönetici) adresine; talebin alındığı, her aşama
+değişikliği ve yöneticinin yanıtı talep sahibine Cliq'ten gider. Cliq hatası
+talebi düşürmez.
 """
 
 from __future__ import annotations
@@ -26,8 +31,23 @@ logger = logging.getLogger(__name__)
 
 KINDS = {"hata": "Hata", "istek": "İstek"}
 PRIORITIES = {"dusuk": "Düşük", "normal": "Normal", "yuksek": "Yüksek"}
-STATUSES = {"yeni": "Yeni", "inceleniyor": "İnceleniyor", "cozuldu": "Çözüldü", "reddedildi": "Reddedildi"}
-OPEN = ("yeni", "inceleniyor")
+STATUSES = {
+    "yeni": "Alındı",
+    "inceleniyor": "İnceleniyor",
+    "calisiliyor": "Üzerinde çalışılıyor",
+    "cozuldu": "Çözüldü",
+    "reddedildi": "Reddedildi",
+}
+STAGES = ("yeni", "inceleniyor", "calisiliyor", "cozuldu")
+OPEN = ("yeni", "inceleniyor", "calisiliyor")
+# Aşamaya geçince talep sahibine giden ilk satır.
+STAGE_HEADLINE = {
+    "inceleniyor": "🔍 Talebine bakıyoruz",
+    "calisiliyor": "🛠️ Talebin üzerinde çalışıyoruz",
+    "cozuldu": "🎉 Talebin çözüldü",
+    "reddedildi": "Talebin kapatıldı",
+    "yeni": "Talebin yeniden sıraya alındı",
+}
 IMAGE_TYPES = ("image/png", "image/jpeg", "image/webp", "image/gif")
 MAX_IMAGE_BYTES = 3 * 1024 * 1024
 
@@ -104,7 +124,7 @@ def list_tickets(email: str | None) -> list[dict[str, Any]]:
         with conn.cursor(row_factory=dict_row) as cur:
             return cur.execute(
                 f"SELECT {TICKET_COLS} FROM panel_tickets t WHERE {where} "
-                "ORDER BY (t.status IN ('yeni', 'inceleniyor')) DESC, t.updated_at DESC LIMIT 500",
+                "ORDER BY (t.status IN ('yeni', 'inceleniyor', 'calisiliyor')) DESC, t.updated_at DESC LIMIT 500",
                 args,
             ).fetchall()
 
@@ -192,7 +212,7 @@ def add_note(
             UPDATE panel_tickets SET
                 status = COALESCE(%s::text, status),
                 priority = COALESCE(%s::text, priority),
-                closed_at = CASE WHEN %s::text IS NULL THEN closed_at WHEN %s::text IN ('yeni', 'inceleniyor') THEN NULL ELSE now() END,
+                closed_at = CASE WHEN %s::text IS NULL THEN closed_at WHEN %s::text IN ('yeni', 'inceleniyor', 'calisiliyor') THEN NULL ELSE now() END,
                 updated_at = now()
             WHERE org_id = %s AND id = %s
             """,
@@ -201,8 +221,17 @@ def add_note(
         conn.commit()
 
 
+def progress(status: str) -> str:
+    """Aşama çizgisi: "✓ Alındı → ✓ İnceleniyor → ● Üzerinde çalışılıyor → ○ Çözüldü"."""
+    if status not in STAGES:
+        return ""
+    at = STAGES.index(status)
+    marks = ["✓" if i < at or status == "cozuldu" else "●" if i == at else "○" for i in range(len(STAGES))]
+    return " → ".join(f"{m} {STATUSES[s]}" for m, s in zip(marks, STAGES))
+
+
 def notify_text(ticket: dict[str, Any], event: str, by: str | None, note: str | None, panel_url: str) -> str:
-    """Cliq mesajı. event: yeni / yanit / durum."""
+    """Cliq mesajı. event: yeni (yöneticiye) / alindi, durum (sahibine) / yanit / tekrar (yeniden açıldı)."""
     head = f"#{ticket['id']} {ticket['title']}"
     if event == "yeni":
         lines = [f"*Yeni {KINDS.get(ticket['kind'], 'talep').lower()} bildirimi* · {head}"]
@@ -210,8 +239,18 @@ def notify_text(ticket: dict[str, Any], event: str, by: str | None, note: str | 
         if ticket.get("page"):
             lines.append(f"Sekme: {ticket['page']}")
         lines.append(_short(ticket["body"]))
+    elif event == "alindi":
+        lines = [f"*✅ Talebin alındı* · {head}", progress("yeni"), "Her aşamada buradan haber vereceğiz."]
     elif event == "durum":
-        lines = [f"*Destek talebin güncellendi* · {head}", f"Durum: *{STATUSES.get(ticket['status'], ticket['status'])}*"]
+        lines = [f"*{STAGE_HEADLINE.get(ticket['status'], 'Talebin güncellendi')}* · {head}"]
+        if ticket["status"] in STAGES:
+            lines.append(progress(ticket["status"]))
+        if note:
+            lines.append(f"Not: {_short(note)}")
+        if ticket["status"] == "cozuldu":
+            lines.append("Sorun devam ederse talepte \"Sorun devam ediyor\" deyin, yeniden bakalım.")
+    elif event == "tekrar":
+        lines = [f"*↩️ Talep yeniden açıldı* · {head}", f"{by}: sorun devam ediyor."]
         if note:
             lines.append(_short(note))
     else:
