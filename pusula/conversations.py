@@ -3,6 +3,7 @@
 Akış (scripts/conversation_analysis.py, GitHub Actions):
 1. topla      CRM çağrıları (events, kanal call) → Verimor call_uuid; Zoho
               Meeting kayıtları → meeting_sessions ile temsilci. conv_items.
+              Elde tutma ekibinin (satış sonrası) çağrıları doğrudan CRM'den.
 2. yazıya dök kaydı indir, konuşma-tanımadan geçir (pusula/transcribe.py).
 3. analiz     her görüşme için Claude, SONAR-41 ile (pusula/sonar41.py): fırsatı
               doğan davranışlara 1-5 puan + alıntı, CRM notuna C1-C6, özet,
@@ -35,7 +36,9 @@ from pusula import llm, recordings, sonar41, transcribe
 from pusula.config import get_org_id
 from pusula.metrics import TZ
 from pusula.occupancy import MATCH_MIN
+from pusula.panel_ciro import AFTER_SALES_IDS
 from pusula.panel_data import connect, load_reps
+from pusula.sonar41 import EDINME, ELDE, TEAMS
 from pusula.zoho.crm import coql
 
 logger = logging.getLogger(__name__)
@@ -185,6 +188,38 @@ def weekly_only(alias: str = "c") -> str:
     return f"NOT coalesce(({col}->>'havuz_disi')::boolean, false)"
 
 
+# Ekipler: müşteri edinme (satış ekibi) ve müşteriyi elde tutma (satış sonrası,
+# panel_ciro.AFTER_SALES_IDS). Kayıt temsilcinin ekibine düşer; her ekibin kendi SONAR-41
+# sürümü (sonar41.framework), ekip özeti ve panosu var.
+
+
+def team_of(rep_id: str | None) -> str:
+    return ELDE if rep_id is not None and str(rep_id) in AFTER_SALES_IDS else EDINME
+
+
+def team_only(team: str, col: str = "c.rep_id") -> str:
+    """Ekibin kayıtları için SQL koşulu (kimlikler koddaki sabit rakamlar)."""
+    inside = f"{col} IN ({', '.join(repr(i) for i in AFTER_SALES_IDS)})"
+    return inside if team == ELDE else f"NOT coalesce({inside}, false)"
+
+
+def team_scope(team: str) -> str:
+    """Ekibin conv_weekly satırı: edinme eski adıyla "team"."""
+    return TEAM if team == EDINME else f"{TEAM}:{team}"
+
+
+def team_reps(team: str) -> list[tuple[str, str]]:
+    """(rep_id, ad) — ekibin temsilcileri."""
+    if team == EDINME:
+        return [(r.rep_id, r.full_name) for r in load_reps()]
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT rep_id, full_name FROM reps WHERE org_id = %s AND rep_id = ANY(%s) AND active ORDER BY full_name",
+            (get_org_id(), list(AFTER_SALES_IDS)),
+        ).fetchall()
+    return [(str(r[0]), str(r[1])) for r in rows]
+
+
 def ensure_schema(conn: Any) -> None:
     conn.execute(SCHEMA_SQL)
     conn.commit()
@@ -284,6 +319,60 @@ def _collect_calls(conn: Any, start: datetime, end: datetime) -> dict[str, Any]:
     events = [dict(zip(cols, r)) for r in cur.fetchall()]
     rows = [_as_candidate(r) for r in (call_row(e) for e in events) if r is not None]
     return {"kayitli_cagri": len(events), "uygun": len(rows), "yeni": _insert_items(conn, rows)}
+
+
+RETENTION_CALL_FIELDS = (
+    "id", "Owner", "Call_Start_Time", "Call_Type", "Call_Duration_in_seconds", "Call_Duration", "Call_Result",
+    "Gelen_Arama_Sonucu", "Call_Purpose", "Subject", "Who_Id", "What_Id", "Voice_Recording__s",
+)
+
+
+def retention_call_row(record: dict[str, Any]) -> dict[str, Any] | None:
+    """Elde tutma ekibinin Zoho Calls kaydı → conv_items satırı (saf). Bu çağrılar satış
+    metriklerine girmesin diye events'e yazılmaz; müşteri çoğunlukla kişidir (Who_Id)."""
+    from pusula.ingest import crm_calls
+
+    owner = record.get("Owner") or {}
+    occurred = crm_calls._parse_zoho_datetime(record.get("Call_Start_Time"))
+    if occurred is None or not owner.get("id"):
+        return None
+    seconds, _ = crm_calls._resolve_duration(record)
+    direction, _ = crm_calls._map_direction(record.get("Call_Type"))
+    who = record.get("Who_Id") if isinstance(record.get("Who_Id"), dict) else {}
+    what = record.get("What_Id") if isinstance(record.get("What_Id"), dict) else {}
+    return call_row({
+        "id": None,
+        "rep_id": str(owner["id"]),
+        "thread_id": None,
+        "direction": direction,
+        "occurred_at": occurred,
+        "meta": {
+            "voice_recording_url": record.get("Voice_Recording__s"),
+            "duration_sec": seconds,
+            "what_id": who if who.get("id") else what,
+            "call_result": record.get("Call_Result"),
+            "gelen_arama_sonucu": record.get("Gelen_Arama_Sonucu"),
+            "call_purpose": record.get("Call_Purpose"),
+            "subject": record.get("Subject"),
+        },
+    })
+
+
+def _collect_retention_calls(conn: Any, start: datetime, end: datetime) -> dict[str, Any]:
+    owners = ", ".join(AFTER_SALES_IDS)
+    query = (
+        f"select {', '.join(RETENTION_CALL_FIELDS)} from Calls where "
+        f"((Call_Start_Time >= '{start.isoformat(timespec='seconds')}' "
+        f"and Call_Start_Time < '{end.isoformat(timespec='seconds')}') "
+        f"and (Owner in ({owners}) and Voice_Recording__s is not null))"
+    )
+    try:
+        records = list(coql(query))
+    except Exception as exc:  # noqa: BLE001 — CRM hatası satış ekibinin akışını durdurmasın
+        logger.warning("Elde tutma çağrıları alınamadı: %s", exc)
+        return {"hata": str(exc)[:200]}
+    rows = [_as_candidate(r) for r in (retention_call_row(x) for x in records) if r is not None]
+    return {"kayitli_cagri": len(records), "uygun": len(rows), "yeni": _insert_items(conn, rows)}
 
 
 def _as_candidate(row: dict[str, Any]) -> dict[str, Any]:
@@ -421,6 +510,7 @@ def collect(conn: Any, week_start: date) -> dict[str, Any]:
     start, end = week_bounds(week_start)
     return {
         "telefon": _collect_calls(conn, start, end),
+        "elde_telefon": _collect_retention_calls(conn, start, end),
         "toplanti": _collect_meetings(conn, start, end),
         "crm_notlari": _collect_notes(conn, start, end),
     }
@@ -871,6 +961,41 @@ Diğer kurallar:
 - Türkçe, kısa ve somut yaz. özet en fazla 3 cümle; madde başına bir cümle."""
 
 
+ANALYSIS_SYSTEM_ELDE = ANALYSIS_SYSTEM
+for _old, _new in (
+    (
+        """Rexven'in satış ekibinin müşteri görüşmelerini SONAR-41 çerçevesiyle inceleyen bir
+satış koçusun. Rexven, e-ticaret (Amazon, Etsy, Shopify vb.) eğitim, mentorluk ve stoksuz üretim
+(print on demand) paketleri satar (Plus, Premium, Pro); ekip telefonda ve Zoho Meeting'de görüşür.""",
+        """Rexven'in müşteriyi elde tutma (satış sonrası) ekibinin mevcut müşterilerle görüşmelerini
+SONAR-41'in elde tutma uyarlamasıyla inceleyen bir koçsun. Rexven, e-ticaret (Amazon, Etsy, Shopify
+vb.) eğitim, mentorluk ve stoksuz üretim (print on demand) paketleri satar (Plus, Premium, Pro). Bu
+ekip paketi almış müşteriyle konuşur: başlangıç ve kullanım desteği, üyelik yenileme (Re-Co),
+Kamp'tan ya da Plus'tan Premium'a geçiş, iptal ve yenilememe riski. Amaç müşterinin değer alması
+ve üyeliğini sürdürmesidir.""",
+    ),
+    ("SONAR-41 davranışları (kod · ad: tanım):", "SONAR-41 elde tutma davranışları (kod · ad: tanım):"),
+    (sonar41.rubric_text(), sonar41.rubric_text(ELDE)),
+    (
+        "(ör. itiraz gelmediyse K3; görüşme ödeme sonrası destekse K1 teşhis davranışları).",
+        "(ör. itiraz gelmediyse K3; yalnız kurulum ya da kullanım desteği görüşmesinde yenileme\n"
+        "  konusu açılmadıysa K4).",
+    ),
+    (
+        "- Transkript satış görüşmesi değilse",
+        "- Destek, kurulum ve eğitim görüşmeleri de analiz edilir (çoğunlukla K1, K2, K5 davranışları).\n"
+        "- Transkript müşteri görüşmesi değilse",
+    ),
+    ("- musteri.ilgi 1-5: müşterinin satın alma ilgisi.", "- musteri.ilgi 1-5: müşterinin devam etme ve yenileme ilgisi."),
+):
+    assert ANALYSIS_SYSTEM_ELDE.count(_old) == 1, _old[:60]
+    ANALYSIS_SYSTEM_ELDE = ANALYSIS_SYSTEM_ELDE.replace(_old, _new)
+
+
+def analysis_system(team: str) -> str:
+    return ANALYSIS_SYSTEM_ELDE if team == ELDE else ANALYSIS_SYSTEM
+
+
 def _clamp(value: Any, low: int, high: int) -> int:
     try:
         number = int(value)
@@ -1189,7 +1314,10 @@ def analyze_pending(
                 report["durdu"] = "sure_doldu"
                 break
             used: list[dict[str, Any]] = []
-            raw = llm.complete_json(ANALYSIS_SYSTEM, _prompt(item, call_notes(conn, item)), ANALYSIS_SCHEMA, usage=used)
+            raw = llm.complete_json(
+                analysis_system(team_of(item.get("rep_id"))), _prompt(item, call_notes(conn, item)),
+                ANALYSIS_SCHEMA, usage=used,
+            )
             ok = _save_analysis(conn, item["id"], raw, used[0] if used else None, None)
             report["analiz" if ok else "hata"] += 1
         return report
@@ -1203,7 +1331,10 @@ def analyze_pending(
     items = [i for i in _pending(conn, week_start, "yazildi", limit) if i["id"] not in open_ids]
     if items:
         batch_id = llm.batch_submit(
-            [(str(i["id"]), ANALYSIS_SYSTEM, _prompt(i, call_notes(conn, i)), ANALYSIS_SCHEMA) for i in items]
+            [
+                (str(i["id"]), analysis_system(team_of(i.get("rep_id"))), _prompt(i, call_notes(conn, i)), ANALYSIS_SCHEMA)
+                for i in items
+            ]
         )
         if batch_id is None:
             report["hata_gonderim"] = len(items)
@@ -1322,10 +1453,13 @@ def aggregate(items: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def weakest(stats: dict[str, Any], limit: int = 5, min_count: int = 2) -> list[dict[str, Any]]:
+def weakest(
+    stats: dict[str, Any], limit: int = 5, min_count: int = 2, team: str = EDINME
+) -> list[dict[str, Any]]:
     """En düşük ortalamalı davranışlar ("bug"): en az min_count gözlem."""
+    behaviors = sonar41.framework(team)[1]
     rows = [
-        {"kod": code, "ad": sonar41.BEHAVIORS[code]["name"], **row}
+        {"kod": code, "ad": behaviors[code]["name"], **row}
         for code, row in (stats.get("davranislar") or {}).items()
         if row.get("adet", 0) >= min_count and row.get("ort") is not None
     ]
@@ -1383,9 +1517,16 @@ Kurallar:
 - Kısa yaz: özet en fazla 3 cümle, liste maddeleri en fazla 4, her biri tek cümle.
 - Ton: yargılamayan, saygılı, yapıcı. Temsilciyi başkasıyla kıyaslama."""
 
+WEEKLY_SYSTEM_ELDE = WEEKLY_SYSTEM.replace(
+    "Rexven satış ekibinin haftalık görüşme koçusun.",
+    "Rexven müşteriyi elde tutma (satış sonrası) ekibinin haftalık görüşme koçusun; puanlar SONAR-41'in\n"
+    "elde tutma uyarlamasındandır.",
+).replace("satışa en yakın SONAR", "yenilemeye en yakın SONAR")
+
 
 def _notes(items: list[dict[str, Any]], cap: int = 60) -> str:
     out: list[str] = []
+    behaviors = sonar41.framework(team_of(items[0].get("rep_id")) if items else EDINME)[1]
     usable = [i for i in items if (i.get("analysis") or {}).get("analiz_edilebilir")]
     for item in usable[:cap]:
         a = item["analysis"]
@@ -1403,7 +1544,7 @@ def _notes(items: list[dict[str, Any]], cap: int = 60) -> str:
             parts.append(f"  müşteri ihtiyacı: {need}")
         for row in a.get("sonar") or []:
             if (row.get("puan") or 0) <= 2:
-                name = sonar41.BEHAVIORS.get(row.get("kod") or "", {}).get("name", "")
+                name = behaviors.get(row.get("kod") or "", {}).get("name", "")
                 parts.append(f"  bug {row.get('kod')} {name} ({row.get('puan')}): \"{row.get('alinti')}\"")
         crm = a.get("crm") or {}
         note = "gerekmez (kısa, müşteri müsait değil)" if crm.get("gerekmez") else "yok"
@@ -1434,27 +1575,33 @@ def build_weekly(conn: Any, week_start: date, *, narrate: bool = True) -> dict[s
     for item in items:
         if item.get("rep_id"):
             by_rep[str(item["rep_id"])].append(item)
-    scopes: list[tuple[str, list[dict[str, Any]]]] = [(TEAM, items), *sorted(by_rep.items())]
+    # Elde tutma ekibinin satırı yalnız kaydı varsa yazılır; edinmeninki her hafta (eski davranış).
+    teams = {t: [i for i in items if team_of(i.get("rep_id")) == t] for t in TEAMS}
+    scopes: list[tuple[str, list[dict[str, Any]]]] = [
+        *((team_scope(t), rows) for t, rows in teams.items() if t == EDINME or rows),
+        *sorted(by_rep.items()),
+    ]
     written = 0
     for scope, rows in scopes:
+        system = WEEKLY_SYSTEM_ELDE if rows and team_of(rows[0].get("rep_id")) == ELDE else WEEKLY_SYSTEM
         stats = aggregate(rows)
         narrative = None
         used: list[dict[str, Any]] = []
         if narrate and llm.enabled() and stats["analiz"] > 0:
             stats_json = json.dumps(stats, ensure_ascii=False)
-            if scope == TEAM:
+            if scope.startswith(TEAM):
                 prompt = (
                     f"Ekip haftası ({week_start:%d.%m.%Y} haftası).\nSayılar:\n{stats_json}\n\n"
                     f"Görüşme notları:\n{_notes(rows, cap=120)}"
                 )
-                narrative = llm.complete_json(WEEKLY_SYSTEM, prompt, TEAM_SCHEMA, usage=used)
+                narrative = llm.complete_json(system, prompt, TEAM_SCHEMA, usage=used)
             else:
                 name = rows[0].get("rep_name") or scope
                 prompt = (
                     f"Temsilci: {name} ({week_start:%d.%m.%Y} haftası).\nSayılar:\n{stats_json}\n\n"
                     f"Görüşme notları:\n{_notes(rows)}"
                 )
-                narrative = llm.complete_json(WEEKLY_SYSTEM, prompt, REP_SCHEMA, usage=used)
+                narrative = llm.complete_json(system, prompt, REP_SCHEMA, usage=used)
         conn.execute(
             """
             INSERT INTO conv_weekly (org_id, week_start, scope, stats, narrative, ai_model, created_at, cost_usd)
@@ -1643,14 +1790,14 @@ def setup_status() -> dict[str, Any]:
     return {"son_calisma": finished_at or started_at, "rapor": report}
 
 
-def load_weeks(limit: int = 12) -> list[dict[str, Any]]:
+def load_weeks(limit: int = 12, team: str = EDINME) -> list[dict[str, Any]]:
     with connect() as conn:
         _ready(conn)
         rows = conn.execute(
             f"""
             SELECT (date_trunc('week', occurred_at AT TIME ZONE 'Europe/Istanbul'))::date AS w,
                    count(*), count(*) FILTER (WHERE status = 'analiz_edildi')
-            FROM conv_items WHERE org_id = %s AND {weekly_only("")}
+            FROM conv_items WHERE org_id = %s AND {weekly_only("")} AND {team_only(team, "rep_id")}
             GROUP BY 1 ORDER BY 1 DESC LIMIT %s
             """,
             (get_org_id(), limit),
@@ -1721,7 +1868,7 @@ def trend_points(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-def load_trend(rep_id: str | None) -> dict[str, Any]:
+def load_trend(rep_id: str | None, team: str = EDINME) -> dict[str, Any]:
     """Analiz başladığından beri haftalık gelişim; kota dışına alınmış analizler ve özel
     talepler (başka haftalardan gelebilir) sayılmaz."""
     with connect() as conn:
@@ -1731,21 +1878,23 @@ def load_trend(rep_id: str | None) -> dict[str, Any]:
             SELECT occurred_at, analysis FROM conv_items
             WHERE org_id = %s AND status = 'analiz_edildi' {"AND rep_id = %s" if rep_id else ""}
               AND NOT coalesce((meta->>'talep')::boolean, false) AND {weekly_only("")}
+              AND {team_only(team, "rep_id")}
             ORDER BY occurred_at
             """,
             (get_org_id(), *([rep_id] if rep_id else [])),
         )
         items = [{"occurred_at": o, "analysis": a, "kind": "call"} for o, a in cur.fetchall()]
+    dims, behaviors, _ = sonar41.framework(team)
     return {
         "kocluk_baslangic": week_start_of(COACHING_START),
-        "davranis_adlari": {k: sonar41.BEHAVIORS[k]["name"] for k in TREND_BEHAVIORS},
-        "score_labels": SCORE_LABELS,
+        "davranis_adlari": {k: behaviors[k]["name"] for k in TREND_BEHAVIORS},
+        "score_labels": dict(dims),
         "weeks": trend_points(items),
     }
 
 
-def load_week(week_start: date, rep_id: str | None) -> dict[str, Any]:
-    """Haftanın panel verisi. rep_id verilirse yalnız o temsilcinin görüşmeleri."""
+def load_week(week_start: date, rep_id: str | None, team: str = EDINME) -> dict[str, Any]:
+    """Haftanın panel verisi: ekibin görüşmeleri; rep_id verilirse yalnız o temsilcininki."""
     start, end = week_bounds(week_start)
     with connect() as conn:
         _ready(conn)
@@ -1755,7 +1904,7 @@ def load_week(week_start: date, rep_id: str | None) -> dict[str, Any]:
                    c.duration_sec, c.crm_outcome, c.status, c.error, c.analysis
             FROM conv_items c LEFT JOIN reps r ON r.org_id = c.org_id AND r.rep_id = c.rep_id
             WHERE c.org_id = %s AND c.occurred_at >= %s AND c.occurred_at < %s AND {weekly_only()}
-              {"AND c.rep_id = %s" if rep_id else ""}
+              AND {team_only(team)} {"AND c.rep_id = %s" if rep_id else ""}
             ORDER BY c.occurred_at DESC
             """,
             (get_org_id(), start, end, *([rep_id] if rep_id else [])),
@@ -1763,11 +1912,13 @@ def load_week(week_start: date, rep_id: str | None) -> dict[str, Any]:
         cols = [c.name for c in cur.description]
         rows = [dict(zip(cols, r)) for r in cur.fetchall()]
         cost = conn.execute(
-            """
+            f"""
             SELECT coalesce((SELECT sum(cost_usd) FROM conv_items
-                             WHERE org_id = %s AND occurred_at >= %s AND occurred_at < %s), 0),
+                             WHERE org_id = %s AND occurred_at >= %s AND occurred_at < %s
+                               AND {team_only(team, "rep_id")}), 0),
                    (SELECT count(*) FROM conv_items
-                    WHERE org_id = %s AND occurred_at >= %s AND occurred_at < %s AND cost_usd IS NOT NULL),
+                    WHERE org_id = %s AND occurred_at >= %s AND occurred_at < %s AND cost_usd IS NOT NULL
+                      AND {team_only(team, "rep_id")}),
                    coalesce((SELECT sum(cost_usd) FROM conv_weekly WHERE org_id = %s AND week_start = %s), 0)
             """,
             (get_org_id(), start, end, get_org_id(), start, end, get_org_id(), week_start),
@@ -1789,19 +1940,21 @@ def load_week(week_start: date, rep_id: str | None) -> dict[str, Any]:
     for r in analysed:
         if r.get("rep_id"):
             by_rep[str(r["rep_id"])].append(r)
-    team = next(
-        ({"stats": s, "narrative": n, "created_at": c} for sc, _, s, n, c, _ in weekly if sc == TEAM), None
+    scope = team_scope(team)
+    team_row = next(
+        ({"stats": s, "narrative": n, "created_at": c} for sc, _, s, n, c, _ in weekly if sc == scope), None
     )
     reps = [
         {"rep_id": sc, "name": name or sc, "stats": s, "narrative": n, "sent_at": sent,
          "dagilim": score_spread(by_rep.get(sc, []))}
         for sc, name, s, n, _, sent in weekly
-        if sc != TEAM and (rep_id is None or sc == rep_id)
+        if not sc.startswith(TEAM) and team_of(sc) == team and (rep_id is None or sc == rep_id)
     ]
     reps.sort(key=lambda r: (-(r["stats"] or {}).get("analiz", 0), r["name"]))
-    if rep_id is not None and team is not None:
+    if rep_id is not None and team_row is not None:
         # Temsilci ekip sayılarını görür; başkalarına ait notları içeren ekip yorumunu görmez.
-        team = {**team, "narrative": None}
+        team_row = {**team_row, "narrative": None}
+    dims, behaviors, crm = sonar41.framework(team)
     return {
         "week_start": week_start,
         "week_end": week_start + timedelta(days=6),
@@ -1809,7 +1962,8 @@ def load_week(week_start: date, rep_id: str | None) -> dict[str, Any]:
             **{k: status.get(k, 0) for k in ("bekliyor", "yazildi", "analiz_edildi", "hata", "atlandi")},
             "kota_disi": len(quota),
         },
-        "team": team,
+        "ekip": team,
+        "team": team_row,
         "reps": reps,
         "items": [_item_summary(r) for r in rows],
         "dagilim": score_spread(analysed),
@@ -1818,14 +1972,12 @@ def load_week(week_start: date, rep_id: str | None) -> dict[str, Any]:
         "ornekler": example_calls(analysed),
         "ornek_temsilci": examples_by_rep(
             analysed,
-            [(r.rep_id, r.full_name) for r in load_reps() if rep_id is None or r.rep_id == rep_id],
+            [(rid, name) for rid, name in team_reps(team) if rep_id is None or rid == rep_id],
         ),
-        "score_labels": SCORE_LABELS,
+        "score_labels": dict(dims),
         "sonar": {
-            "behaviors": {
-                k: {"dim": b["dim"], "name": b["name"], "def": b["def"]} for k, b in sonar41.BEHAVIORS.items()
-            },
-            "crm": {k: c["name"] for k, c in sonar41.CRM_CRITERIA.items()},
+            "behaviors": {k: {"dim": b["dim"], "name": b["name"], "def": b["def"]} for k, b in behaviors.items()},
+            "crm": {k: c["name"] for k, c in crm.items()},
         },
     }
 

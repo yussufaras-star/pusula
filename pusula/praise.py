@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from pusula.config import get_org_id
-from pusula.conversations import SCORE_LABELS, week_start_of
+from pusula.conversations import EDINME, SCORE_LABELS, team_only, week_start_of
 from pusula.metrics import TZ
 from pusula.panel_data import connect
 
@@ -206,10 +206,11 @@ def due_week(today: date | None = None) -> date | None:
         if sent:
             return None
         waiting, done = conn.execute(
-            """
+            f"""
             SELECT count(*) FILTER (WHERE status IN ('bekliyor', 'yazildi')),
                    count(*) FILTER (WHERE status = 'analiz_edildi')
             FROM conv_items WHERE org_id = %s AND occurred_at >= %s AND occurred_at < %s
+              AND {team_only(EDINME, "rep_id")}
             """,
             (get_org_id(), start, start + timedelta(days=7)),
         ).fetchone()

@@ -149,8 +149,10 @@ function SpreadScore({ v, spread }: { v: number | null | undefined; spread?: num
   );
 }
 
-export function ConversationsPage({ me }: { me: Me }) {
+/** team: edinme (satış ekibi) ya da elde (müşteriyi elde tutma, SONAR-41'in elde tutma uyarlaması). */
+export function ConversationsPage({ me, team = "edinme" }: { me: Me; team?: "edinme" | "elde" }) {
   const isAdmin = me.role === "admin";
+  const elde = team === "elde";
   const current = thisMonday();
   // Açılışta en son analiz edilen hafta; diğer haftalar listeden seçilir.
   const [week, setWeek] = useState(current);
@@ -161,8 +163,8 @@ export function ConversationsPage({ me }: { me: Me }) {
   const [guide, setGuide] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   useEffect(() => setListOpen(false), [week]);
-  const weeks = usePolling<ConvWeeks>("/api/conversations/weeks", 0);
-  const { data, error, loading, refresh } = usePolling<ConvWeek>(`/api/conversations?week=${week}`, 0);
+  const weeks = usePolling<ConvWeeks>(`/api/conversations/weeks?ekip=${team}`, 0);
+  const { data, error, loading, refresh } = usePolling<ConvWeek>(`/api/conversations?week=${week}&ekip=${team}`, 0);
 
   useEffect(() => {
     const latest = (weeks.data?.weeks ?? []).find((w) => w.analiz > 0)?.week_start;
@@ -208,10 +210,10 @@ export function ConversationsPage({ me }: { me: Me }) {
     <div className="cv-page">
       <div className="page-head">
         <div>
-          <h1>Görüşme Analizleri</h1>
+          <h1>{elde ? "Görüşme Analizleri · müşteriyi elde tutma" : "Görüşme Analizleri"}</h1>
           <div className="sub">
             {data
-              ? `${weekTitle(data.week_start)} · telefon görüşmeleri ve toplantılar`
+              ? `${weekTitle(data.week_start)} · ${elde ? "mevcut müşterilerle telefon görüşmeleri · SONAR-41 elde tutma uyarlaması" : "telefon görüşmeleri ve toplantılar"}`
               : "…"}
             {loading ? " · yükleniyor…" : ""}
             {setup?.son_calisma ? ` · son analiz ${ago(setup.son_calisma, new Date())}` : ""}
@@ -314,7 +316,12 @@ export function ConversationsPage({ me }: { me: Me }) {
               expected={`tarihli: ${pct(stats?.tarihli_adim_orani ?? null)}`}
               title="Görüşme randevu, ödeme ya da geri arama saati gibi net bir adımla bitti mi"
             />
-            <StatTile label="Müşteri ilgisi" value={num(stats?.ilgi_ort ?? null)} unit="/5" expected="satın alma ilgisi" />
+            <StatTile
+              label="Müşteri ilgisi"
+              value={num(stats?.ilgi_ort ?? null)}
+              unit="/5"
+              expected={elde ? "devam ve yenileme ilgisi" : "satın alma ilgisi"}
+            />
             <StatTile
               label="CRM notu"
               value={pct(stats?.crm?.oran ?? null)}
@@ -356,13 +363,15 @@ export function ConversationsPage({ me }: { me: Me }) {
             rep={repFilter}
             scope={repFilter ? (repOptions.find(([id]) => id === repFilter)?.[1] ?? "") : ownName}
             isAdmin={isAdmin}
+            ekip={team}
           />
 
-          <SonarValidity isAdmin={isAdmin} />
+          {/* Tutarlılık, puan tablosu ve tebrikler satış ekibine göre kurulu. */}
+          {elde ? null : <SonarValidity isAdmin={isAdmin} />}
 
-          {isAdmin && !repFilter && data.durum.analiz_edildi ? <Scoreboard week={data.week_start} /> : null}
+          {!elde && isAdmin && !repFilter && data.durum.analiz_edildi ? <Scoreboard week={data.week_start} /> : null}
 
-          {isAdmin && !repFilter && data.durum.analiz_edildi ? (
+          {!elde && isAdmin && !repFilter && data.durum.analiz_edildi ? (
             <PraiseCard week={data.week_start} weekText={weekTitle(data.week_start)} />
           ) : null}
 
@@ -609,7 +618,7 @@ export function ConversationsPage({ me }: { me: Me }) {
             ) : null}
           </section>
 
-          {isAdmin ? <RequestCard onOpen={setDetailId} /> : null}
+          {isAdmin && !elde ? <RequestCard onOpen={setDetailId} /> : null}
         </>
       )}
 

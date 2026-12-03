@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel
 
-from pusula import conversations
+from pusula import conversations, panel_perms
 from pusula.praise import load_praise
 from pusula.scoreboard import PERIODS, load_scoreboard
 from pusula.sonar_validity import load_validity
@@ -22,7 +22,7 @@ from pusula.db.identity import normalize_phone
 from pusula.metrics import TZ
 from pusula.panel_auth import AuthUser
 from pusula.web import cache
-from pusula.web.auth import admin_user, sales_user
+from pusula.web.auth import admin_user, sales_user, user_perms
 from pusula.web.reports import selected_rep
 
 TTL = 2 * 60
@@ -43,26 +43,49 @@ def _week(raw: str | None) -> date:
     return conversations.week_start_of(chosen)
 
 
+def _team(ekip: str, user: AuthUser) -> str:
+    """edinme (varsayılan) ya da elde; elde tutma görüşmeleri kendi sekmesinin yetkisiyle."""
+    if ekip not in conversations.TEAMS:
+        raise HTTPException(status_code=400, detail="Ekip edinme ya da elde olmalı")
+    if ekip == conversations.ELDE and panel_perms.RETENTION_CALLS not in user_perms(user):
+        raise HTTPException(status_code=403, detail="Elde tutma görüşme analizleri yetkisi gerekli")
+    return ekip
+
+
+def _rep(user: AuthUser, requested: str | None, team: str) -> str | None:
+    """selected_rep, ekibe göre: elde tutmada seçilebilen temsilciler satış sonrası ekip."""
+    if team == conversations.EDINME or user.role == "rep" or requested in (None, "", "team"):
+        return selected_rep(user, requested)
+    if requested not in {rid for rid, _ in conversations.team_reps(team)}:
+        raise HTTPException(status_code=404, detail="Temsilci bulunamadı")
+    return requested
+
+
 @router.get("/weeks")
-def weeks(user: AuthUser = Depends(sales_user)) -> Any:
+def weeks(ekip: str = conversations.EDINME, user: AuthUser = Depends(sales_user)) -> Any:
+    team = _team(ekip, user)
     return cache.cached(
-        ("conv-weeks",),
+        ("conv-weeks", team),
         TTL,
         lambda: jsonable_encoder(
-            {"weeks": conversations.load_weeks(), "setup": conversations.setup_status()}
+            {"weeks": conversations.load_weeks(team=team), "setup": conversations.setup_status()}
         ),
     )
 
 
 @router.get("")
-def week(week: str | None = None, rep: str | None = None, user: AuthUser = Depends(sales_user)) -> Any:
+def week(
+    week: str | None = None, rep: str | None = None, ekip: str = conversations.EDINME,
+    user: AuthUser = Depends(sales_user),
+) -> Any:
     start = _week(week)
-    rep_id = selected_rep(user, rep)
+    team = _team(ekip, user)
+    rep_id = _rep(user, rep, team)
     # Temsilci için rep_id hep dolu: load_week ekip yorumunu çıkarır.
     data = cache.cached(
-        ("conv-week", start.isoformat(), rep_id),
+        ("conv-week", start.isoformat(), rep_id, team),
         TTL,
-        lambda: jsonable_encoder(conversations.load_week(start, rep_id)),
+        lambda: jsonable_encoder(conversations.load_week(start, rep_id, team)),
     )
     # Yapay zekâ maliyeti yalnız yöneticiye.
     return data if user.role == "admin" else {k: v for k, v in data.items() if k != "maliyet"}
@@ -98,10 +121,13 @@ class RequestBody(BaseModel):
 
 
 @router.get("/trend")
-def trend(rep: str | None = None, user: AuthUser = Depends(sales_user)) -> Any:
+def trend(rep: str | None = None, ekip: str = conversations.EDINME, user: AuthUser = Depends(sales_user)) -> Any:
     """SONAR-41 gelişimi: haftalık seriler. Temsilci yalnız kendi serisini görür."""
-    rep_id = selected_rep(user, rep)
-    return cache.cached(("conv-trend", rep_id), TTL, lambda: jsonable_encoder(conversations.load_trend(rep_id)))
+    team = _team(ekip, user)
+    rep_id = _rep(user, rep, team)
+    return cache.cached(
+        ("conv-trend", rep_id, team), TTL, lambda: jsonable_encoder(conversations.load_trend(rep_id, team))
+    )
 
 
 @router.get("/scoreboard")

@@ -327,3 +327,48 @@ def test_examples_by_rep_one_each_and_none_when_missing() -> None:
     out = cv.examples_by_rep(items, [("a", "Ayşe"), ("b", "Beytullah"), ("c", "Can")])
     assert [(r["rep_name"], r["ornek"]["item_id"] if r["ornek"] else None) for r in out] == [
         ("Ayşe", 2), ("Beytullah", None), ("Can", None)]
+
+
+# --- elde tutma ekibi ---------------------------------------------------------------
+
+NIHAT = "6847331000000615001"
+
+
+def test_elde_tutma_cercevesi_ayni_kodlar_farkli_tanimlar() -> None:
+    dims, behaviors, crm = sonar41.framework(sonar41.ELDE)
+    assert tuple(dims) == sonar41.DIM_KEYS and tuple(behaviors) == sonar41.CODES and tuple(crm) == sonar41.CRM_KEYS
+    assert all(behaviors[c]["dim"] == sonar41.BEHAVIORS[c]["dim"] for c in sonar41.CODES)
+    assert behaviors["B12"]["name"] != sonar41.BEHAVIORS["B12"]["name"]
+    assert sonar41.framework("edinme")[1] is sonar41.BEHAVIORS
+
+
+def test_ekip_ayrimi() -> None:
+    assert cv.team_of(NIHAT) == cv.ELDE and cv.team_of("r1") == cv.EDINME and cv.team_of(None) == cv.EDINME
+    assert cv.team_scope(cv.EDINME) == "team" and cv.team_scope(cv.ELDE) == "team:elde"
+    assert NIHAT in cv.team_only(cv.ELDE) and cv.team_only(cv.EDINME).startswith("NOT coalesce(")
+    assert cv.analysis_system(cv.EDINME) == cv.ANALYSIS_SYSTEM
+    elde = cv.analysis_system(cv.ELDE)
+    assert "elde tutma" in elde and sonar41.RETENTION_BEHAVIORS["B12"]["name"] in elde
+    assert sonar41.BEHAVIORS["B12"]["name"] not in elde
+
+
+def test_elde_tutma_cagrisi_crm_kaydindan() -> None:
+    record = {
+        "id": "c1",
+        "Owner": {"name": "Kemer", "id": NIHAT},
+        "Call_Start_Time": "2026-12-01T17:04:16+03:00",
+        "Call_Type": "Giden",
+        "Call_Duration_in_seconds": 1532,
+        "Call_Duration": "25:32",
+        "Call_Purpose": "Profesyonel Hizmetler",
+        "Subject": "Cem Öztürk kişisine giden Arama",
+        "Who_Id": {"name": "Cem Öztürk", "id": "C9"},
+        "What_Id": None,
+        "Voice_Recording__s": f"https://phonebridge.zoho.com/phonebridge/recording/{UUID}?serviceID=892038563",
+    }
+    row = cv.retention_call_row(record)
+    assert row is not None
+    assert (row["source_ref"], row["rep_id"], row["lead_id"], row["customer"]) == (UUID, NIHAT, "C9", "Cem Öztürk")
+    assert row["direction"] == "outbound" and row["duration_sec"] == 1532 and row["event_id"] is None
+    assert cv.retention_call_row({**record, "Call_Duration_in_seconds": 5, "Call_Duration": "00:05"}) is None
+    assert cv.retention_call_row({**record, "Voice_Recording__s": None}) is None

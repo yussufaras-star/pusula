@@ -275,6 +275,8 @@ export function App() {
             <ConversationsPage me={me} />
           ) : route === "pano" ? (
             <BoardPage me={me} />
+          ) : route === "elde-gorusmeler" ? (
+            <ConversationsPage me={me} team="elde" />
           ) : route === "elde-tutma" ? (
             <RetentionPage />
           ) : route === "ceo" ? (
