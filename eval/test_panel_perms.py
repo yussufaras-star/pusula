@@ -17,6 +17,7 @@ OTHER = "mentor@rexven.com"
 def test_effective_rolleri_acar():
     assert perms.effective("rep", None) == perms.REP_TABS
     assert "satis/ceo" not in perms.REP_TABS
+    assert "satis/elde-tutma" not in perms.REP_TABS  # yönetici uçları
     assert perms.effective("admin", ["*"]) == perms.EVERYTHING
     # Eski yönetici kaydı: tüm satış + kullanıcılar, finans listeye göre.
     legacy = perms.effective("admin", None)

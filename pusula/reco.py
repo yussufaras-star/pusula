@@ -5,6 +5,8 @@ Tanımlar (yönetici, 13 Ekim):
 - Satıyor: Zoho Contacts "Son 1 Yıllık Satış" > 0 (müşterinin kendi mağazası).
 - Yenilemiş: contact'ın en az bir kazanılmış Re-Co-Premium deal'i var.
 Gruplar: satıyor · yenilememiş (Re-Co fırsatı), satıyor · yenilemiş, satmıyor.
+Liste varsayılan olarak Re-Co fırsatlarıdır; başka grup ve abonelik bitiş
+tarihi aralığı seçilebilir (abonelik süresi takibi).
 Kaynak: contact_profiles + deal_packages (saatlik).
 """
 
@@ -42,8 +44,17 @@ def priority(abonelik_bit: date | None, today: date) -> tuple[int, int, int]:
     return (0 if -30 <= days <= 60 else 1, abs(days), days)
 
 
-def summarize(rows: list[dict[str, Any]], today: date) -> dict[str, Any]:
-    """Saf: müşteri satırları → grup özetleri ve iş listesi."""
+def summarize(
+    rows: list[dict[str, Any]],
+    today: date,
+    seg: str = "satiyor_yenilememis",
+    bit_from: date | None = None,
+    bit_to: date | None = None,
+) -> dict[str, Any]:
+    """Saf: müşteri satırları → grup özetleri ve seçilen grubun listesi.
+
+    Tarih aralığı verilirse liste aboneliği o aralıkta biten müşterilerdir,
+    bitiş tarihine göre sıralanır; verilmezse Re-Co önceliğine göre."""
     groups: dict[str, list[dict[str, Any]]] = {key: [] for key in SEGMENTS}
     for row in rows:
         groups[segment(row["son1_satis"], (row["reco_n"] or 0) > 0)].append(row)
@@ -67,7 +78,19 @@ def summarize(rows: list[dict[str, Any]], today: date) -> dict[str, Any]:
                 "medyan_son1": median(sales) if sales else None,
             }
         )
-    todo = sorted(groups["satiyor_yenilememis"], key=lambda r: priority(r["abonelik_bit"], today))
+    if bit_from or bit_to:
+        todo = sorted(
+            (
+                r
+                for r in groups[seg]
+                if r["abonelik_bit"]
+                and (bit_from is None or r["abonelik_bit"] >= bit_from)
+                and (bit_to is None or r["abonelik_bit"] <= bit_to)
+            ),
+            key=lambda r: r["abonelik_bit"],
+        )
+    else:
+        todo = sorted(groups[seg], key=lambda r: priority(r["abonelik_bit"], today))
     return {
         "segments": summary,
         "toplam": len(rows),
@@ -85,10 +108,17 @@ def summarize(rows: list[dict[str, Any]], today: date) -> dict[str, Any]:
             for r in todo[:LIST_MAX]
         ],
         "liste_toplam": len(todo),
+        "liste_grup": seg,
     }
 
 
-def load_reco(today: date, owner: str | None = None) -> dict[str, Any]:
+def load_reco(
+    today: date,
+    owner: str | None = None,
+    seg: str = "satiyor_yenilememis",
+    bit_from: date | None = None,
+    bit_to: date | None = None,
+) -> dict[str, Any]:
     org_id = get_org_id()
     with connect() as conn:
         exists = conn.execute(
@@ -147,5 +177,5 @@ def load_reco(today: date, owner: str | None = None) -> dict[str, Any]:
         "owner": owner,
         "owners": sorted(owners.items(), key=lambda kv: -kv[1]),
         "bu_ay": [{"owner": o, "satis": n, "ciro": c} for o, n, c in month],
-        **summarize(chosen, today),
+        **summarize(chosen, today, seg, bit_from, bit_to),
     }
