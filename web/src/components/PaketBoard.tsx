@@ -19,8 +19,9 @@ const pct = (part: number, whole: number) => (whole ? `%${num((100 * part) / who
 const cell = (v: number) => (v ? int(v) : <span className="muted">—</span>);
 
 /** Paket bazlı müşteri dağılımı: aktif / churn / girilmemiş gruplar ve aylık çıkışlar. */
-export function PaketBoard() {
-  const [owner, setOwner] = useState("");
+export function PaketBoard({ owner: fixed }: { owner?: string } = {}) {
+  const [picked, setOwner] = useState("");
+  const owner = fixed ?? picked;
   const { data, error } = usePolling<PaketPayload>(`/api/paket${owner ? `?owner=${encodeURIComponent(owner)}` : ""}`, 0);
   if (error) return <div className="banner error">Paket verisi alınamadı: {error.message}</div>;
   if (!data) return <div className="skeleton" />;
@@ -35,15 +36,17 @@ export function PaketBoard() {
 
   return (
     <>
-      <div className="ss-controls">
-        <div className="chips" role="group" aria-label="Müşteri sahibi">
-          {["", ...OWNERS].map((o) => (
-            <button key={o || "all"} className={`chip${owner === o ? " on" : ""}`} onClick={() => setOwner(o)} aria-pressed={owner === o}>
-              {o || "Tüm müşteriler"}
-            </button>
-          ))}
+      {fixed === undefined ? (
+        <div className="ss-controls">
+          <div className="chips" role="group" aria-label="Müşteri sahibi">
+            {["", ...OWNERS].map((o) => (
+              <button key={o || "all"} className={`chip${owner === o ? " on" : ""}`} onClick={() => setOwner(o)} aria-pressed={owner === o}>
+                {o || "Tüm müşteriler"}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      ) : null}
 
       <div className="tiles">
         <StatTile label="Aktif (Premium / Plus / Elite)" value={int(data.aktif)} expected={`${pct(data.aktif ?? 0, total)} · ${int(total)} müşteri`} />

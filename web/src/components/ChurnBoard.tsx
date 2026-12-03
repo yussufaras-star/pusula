@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { usePolling } from "../api";
-import { int, num } from "../format";
+import { crmContact, int, num } from "../format";
 import { StatTile } from "./StatTile";
 import type { ChurnItem, ChurnPayload, ChurnPeriod } from "../types";
 
@@ -56,7 +56,9 @@ function ItemTable({ items, kind }: { items: ChurnItem[]; kind: "yaklasan" | "ka
           {(all ? items : items.slice(0, LIST_SHOWN)).map((r) => (
             <tr key={r.contact_id}>
               <td className="name">
-                {r.musteri}
+                <a href={crmContact(r.contact_id)} target="_blank" rel="noreferrer" title="Zoho CRM'de kişi kartını aç">
+                  {r.musteri}
+                </a>
                 {r.crm_oncesi ? <span className="sub">CRM öncesi müşteri</span> : null}
                 {r.free ? <span className="sub">Paketi Premium / Plus değil ({r.paket_zoho ?? "boşaltıldı"})</span> : null}
               </td>
@@ -89,9 +91,11 @@ function ItemTable({ items, kind }: { items: ChurnItem[]; kind: "yaklasan" | "ka
   );
 }
 
-/** Churn: iş listeleri (yaklaşan vadeler, kaybedilenler) ve aylık tablo. */
-export function ChurnBoard() {
-  const [owner, setOwner] = useState("");
+/** Churn: iş listeleri (yaklaşan vadeler, kaybedilenler) ve aylık tablo.
+ * owner verilirse kişi sayfa düzeyinde seçilmiştir; pano kendi seçimini göstermez. */
+export function ChurnBoard({ owner: fixed }: { owner?: string } = {}) {
+  const [picked, setOwner] = useState("");
+  const owner = fixed ?? picked;
   const [view, setView] = useState<View>("yaklasan");
   const { data, error } = usePolling<ChurnPayload>(`/api/churn${owner ? `?owner=${encodeURIComponent(owner)}` : ""}`, 0);
   if (error) return <div className="banner error">Churn verisi alınamadı: {error.message}</div>;
@@ -115,15 +119,17 @@ export function ChurnBoard() {
 
   return (
     <>
-      <div className="ss-controls">
-        <div className="chips" role="group" aria-label="Müşteri sahibi">
-          {["", ...OWNERS].map((o) => (
-            <button key={o || "all"} className={`chip${owner === o ? " on" : ""}`} onClick={() => setOwner(o)} aria-pressed={owner === o}>
-              {o || "Tüm müşteriler"}
-            </button>
-          ))}
+      {fixed === undefined ? (
+        <div className="ss-controls">
+          <div className="chips" role="group" aria-label="Müşteri sahibi">
+            {["", ...OWNERS].map((o) => (
+              <button key={o || "all"} className={`chip${owner === o ? " on" : ""}`} onClick={() => setOwner(o)} aria-pressed={owner === o}>
+                {o || "Tüm müşteriler"}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      ) : null}
 
       <div className="tiles">
         <StatTile

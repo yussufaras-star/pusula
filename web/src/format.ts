@@ -84,6 +84,9 @@ export function paceTone(ratio: number | null): Tone {
 const tlFmt = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 });
 
 /** 1.225.478 TL — kuruş yok. */
+// Zoho CRM kişi kartı. Kuruluş kimliği yazılmaz; Zoho oturumdaki kuruluşa yönlendirir.
+export const crmContact = (contactId: string): string => `https://crm.zoho.com/crm/tab/Contacts/${encodeURIComponent(contactId)}`;
+
 export const tl = (v: number | null | undefined): string =>
   v === null || v === undefined ? "—" : `${tlFmt.format(Math.round(v))} TL`;
 

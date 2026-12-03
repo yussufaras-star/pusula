@@ -436,6 +436,8 @@ export interface RecoPayload {
   toplam?: number;
   liste?: RecoItem[];
   liste_toplam?: number;
+  // Listelenen grup (segments[].key).
+  liste_grup?: string;
 }
 
 // pusula/churn.py load_churn.

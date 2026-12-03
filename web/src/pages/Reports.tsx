@@ -3,10 +3,6 @@ import { Fragment, useMemo, useState } from "react";
 import { usePolling } from "../api";
 import { Funnel } from "../components/Funnel";
 import { StatTile } from "../components/StatTile";
-import { ChurnBoard } from "../components/ChurnBoard";
-import { PaketBoard } from "../components/PaketBoard";
-import { KampPremium } from "../components/KampPremium";
-import { RecoBoard } from "../components/RecoBoard";
 import { SyncButton } from "../components/SyncButton";
 import { SourceYield } from "../components/SourceYield";
 import { CiroTrendCard, RepCiroChange } from "../components/CiroTrend";
@@ -81,7 +77,7 @@ export function ReportsPage({ me }: { me: Me }) {
     <>
       <div className="page-head">
         <div>
-          <h1>Raporlar</h1>
+          <h1>Raporlar · müşteri edinme</h1>
           <div className="sub">
             {data ? `${period} · ${data.work_days} iş günü` : "…"}
             {loading ? " · yükleniyor…" : data?.data_as_of ? ` · veri ${ago(data.data_as_of, fetchedAt ?? new Date())}` : ""}
@@ -214,54 +210,6 @@ export function ReportsPage({ me }: { me: Me }) {
               <SourceYield start={data.start} end={data.end} reps={data.reps} isAdmin={isAdmin} />
             </div>
           </section>
-
-          {isAdmin ? (
-            <section className="card">
-              <div className="card-head">
-                <h2>Churn</h2>
-                <span className="hint">aboneliği dolup yenilemeyen müşteriler · aylık ve 12 aylık</span>
-              </div>
-              <div className="card-body">
-                <ChurnBoard />
-              </div>
-            </section>
-          ) : null}
-
-          {isAdmin ? (
-            <section className="card">
-              <div className="card-head">
-                <h2>Paket dağılımı</h2>
-                <span className="hint">Zoho müşteri kaydındaki pakete göre müşteriler · bugünkü durum</span>
-              </div>
-              <div className="card-body">
-                <PaketBoard />
-              </div>
-            </section>
-          ) : null}
-
-          {isAdmin ? (
-            <section className="card">
-              <div className="card-head">
-                <h2>Kamp → Premium dönüşümü</h2>
-                <span className="hint">Kamp ile kişiye dönüp sonra Premium alanlar · son 5 ay · satıra tıkla: kişiler</span>
-              </div>
-              <div className="card-body">
-                <KampPremium />
-              </div>
-            </section>
-          ) : null}
-
-          {isAdmin ? (
-            <section className="card">
-              <div className="card-head">
-                <h2>Re-Co · yenileme</h2>
-                <span className="hint">mevcut müşteriler satıyor mu, yeniledi mi · bugünkü durum</span>
-              </div>
-              <div className="card-body">
-                <RecoBoard />
-              </div>
-            </section>
-          ) : null}
 
           <section className="card">
             <div className="card-head">

@@ -54,3 +54,21 @@ def test_contact_row_parsing() -> None:
     r = row_from_record(rec)
     assert r[:4] == ("5", "Ali Veli", "9", "Nihat Kemer")
     assert r[6] == date(2027, 1, 31) and r[7] == 120 and r[8] == 300
+
+
+def test_tarih_araligi_ve_grup_listesi() -> None:
+    rows = [
+        row("ekim", 50, 0, date(2026, 10, 25)),
+        row("kasim", 50, 0, date(2026, 11, 10)),
+        row("eylul", 50, 0, date(2026, 9, 20)),
+        row("tarihsiz", 50, 0, None),
+        row("yenilemis", 50, 1, date(2026, 10, 15)),
+    ]
+    out = summarize(rows, TODAY, bit_from=date(2026, 9, 1), bit_to=date(2026, 10, 31))
+    # Aralıkta biten, bitiş tarihine göre; tarihsiz ve aralık dışı yok.
+    assert [x["contact_id"] for x in out["liste"]] == ["eylul", "ekim"]
+    assert out["liste_toplam"] == 2 and out["liste_grup"] == "satiyor_yenilememis"
+    other = summarize(rows, TODAY, "satiyor_yenilemis", bit_from=date(2026, 10, 1))
+    assert [x["contact_id"] for x in other["liste"]] == ["yenilemis"]
+    # Özet tablo filtreden etkilenmez.
+    assert {s["key"]: s["musteri"] for s in out["segments"]}["satiyor_yenilememis"] == 4

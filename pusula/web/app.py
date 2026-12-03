@@ -35,7 +35,7 @@ from pusula.churn import load_churn
 from pusula.config import get_org_id
 from pusula.paket import load_paket
 from pusula.kamp_premium import load_kamp_premium
-from pusula.reco import load_reco
+from pusula.reco import SEGMENTS as RECO_SEGMENTS, load_reco
 from pusula.hourly_nudges import run_hourly_nudges
 from pusula.lead_ciro import GRANS, load_lead_ciro
 from pusula.lead_channels import DIMS as CHANNEL_DIMS, load_lead_channels
@@ -958,14 +958,25 @@ def commission_deals(
 
 
 @app.get("/api/reco")
-def reco(owner: str | None = None, user: AuthUser = Depends(admin_user)) -> Any:
-    """Re-Co yenileme analizi (yönetici): satıyor/yeniledi grupları ve iş listesi."""
+def reco(
+    owner: str | None = None,
+    segment: str = "satiyor_yenilememis",
+    bit_from: date | None = None,
+    bit_to: date | None = None,
+    user: AuthUser = Depends(admin_user),
+) -> Any:
+    """Re-Co yenileme analizi (yönetici): satıyor/yeniledi grupları ve seçilen grubun listesi.
+    bit_from / bit_to: abonelik bitiş tarihi aralığı (abonelik süresi takibi)."""
     require_database()
+    if segment not in RECO_SEGMENTS:
+        raise HTTPException(status_code=400, detail="Bilinmeyen grup")
+    if bit_from and bit_to and bit_from > bit_to:
+        raise HTTPException(status_code=400, detail="Başlangıç tarihi bitişten sonra olamaz")
     today = _now().date()
     return cache.cached(
-        ("reco", owner, today.isoformat(), data_as_of()),
+        ("reco", owner, segment, bit_from, bit_to, today.isoformat(), data_as_of()),
         REPORT_TTL,
-        lambda: jsonable_encoder(load_reco(today, owner or None)),
+        lambda: jsonable_encoder(load_reco(today, owner or None, segment, bit_from, bit_to)),
     )
 
 

@@ -1,11 +1,33 @@
 import { useState } from "react";
 
 import { usePolling } from "../api";
-import { int, num, tl } from "../format";
+import { crmContact, int, num, tl } from "../format";
 import type { RecoPayload } from "../types";
 
 const LIST_SHOWN = 10;
 const day = new Intl.DateTimeFormat("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
+
+// Abonelik bitiş aralığı: hazır seçenekler bugüne göre gün farkı [başlangıç, bitiş].
+type Range = "hepsi" | "bitmis" | "30" | "90" | "ozel";
+const RANGES: { key: Range; label: string; days?: [number, number] }[] = [
+  { key: "hepsi", label: "Tüm tarihler" },
+  { key: "bitmis", label: "Son 30 günde bitti", days: [-30, -1] },
+  { key: "30", label: "30 gün içinde bitecek", days: [0, 30] },
+  { key: "90", label: "31–90 gün", days: [31, 90] },
+  { key: "ozel", label: "Tarih seç" },
+];
+
+const LIST_TITLE: Record<string, string> = {
+  satiyor_yenilememis: "Re-Co fırsatları: satıyor ama yenilememiş",
+  satiyor_yenilemis: "Satıyor · yenilemiş müşteriler",
+  satmiyor: "Satmayan müşteriler",
+};
+
+function isoIn(days: number): string {
+  const d = new Date(new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" }));
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
 
 function when(gun: number | null): { text: string; cls: string } {
   if (gun === null) return { text: "tarih yok", cls: "muted" };
@@ -14,11 +36,26 @@ function when(gun: number | null): { text: string; cls: string } {
   return { text: `${int(gun)} gün kaldı`, cls: "muted" };
 }
 
-/** Re-Co yenileme: gruplar, bu ayın Re-Co satışları ve satıp yenilememişler listesi. */
-export function RecoBoard() {
-  const [owner, setOwner] = useState<string>("");
+/** Re-Co yenileme ve abonelik takibi: gruplar, bu ayın Re-Co satışları ve seçilen grubun listesi.
+ * owner verilirse kişi sayfa düzeyinde seçilmiştir; pano kendi seçimini göstermez. */
+export function RecoBoard({ owner: fixed }: { owner?: string } = {}) {
+  const [picked, setOwner] = useState<string>("");
+  const owner = fixed ?? picked;
+  const [segment, setSegment] = useState("satiyor_yenilememis");
+  const [range, setRange] = useState<Range>("hepsi");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const [showAll, setShowAll] = useState(false);
-  const { data, error } = usePolling<RecoPayload>(`/api/reco${owner ? `?owner=${encodeURIComponent(owner)}` : ""}`, 0);
+
+  const preset = RANGES.find((r) => r.key === range)?.days;
+  const bitFrom = preset ? isoIn(preset[0]) : range === "ozel" ? from : "";
+  const bitTo = preset ? isoIn(preset[1]) : range === "ozel" ? to : "";
+  const query = new URLSearchParams();
+  if (owner) query.set("owner", owner);
+  query.set("segment", segment);
+  if (bitFrom) query.set("bit_from", bitFrom);
+  if (bitTo) query.set("bit_to", bitTo);
+  const { data, error } = usePolling<RecoPayload>(`/api/reco?${query.toString()}`, 0);
 
   if (error) return <div className="banner error">Re-Co verisi alınamadı: {error.message}</div>;
   if (!data) return <div className="skeleton" />;
@@ -28,25 +65,28 @@ export function RecoBoard() {
   const list = data.liste ?? [];
   const shown = showAll ? list : list.slice(0, LIST_SHOWN);
   const owners = (data.owners ?? []).slice(0, 5);
+  const dated = Boolean(bitFrom || bitTo);
 
   return (
     <>
       <div className="ss-controls">
-        <div className="chips" role="group" aria-label="Müşteri sahibi">
-          <button className={`chip${owner === "" ? " on" : ""}`} onClick={() => setOwner("")} aria-pressed={owner === ""}>
-            Tüm müşteriler
-          </button>
-          {owners.map(([name, n]) => (
-            <button
-              key={name}
-              className={`chip${owner === name ? " on" : ""}`}
-              onClick={() => setOwner(name)}
-              aria-pressed={owner === name}
-            >
-              {name} <span className="muted">{int(n)}</span>
+        {fixed === undefined ? (
+          <div className="chips" role="group" aria-label="Müşteri sahibi">
+            <button className={`chip${owner === "" ? " on" : ""}`} onClick={() => setOwner("")} aria-pressed={owner === ""}>
+              Tüm müşteriler
             </button>
-          ))}
-        </div>
+            {owners.map(([name, n]) => (
+              <button
+                key={name}
+                className={`chip${owner === name ? " on" : ""}`}
+                onClick={() => setOwner(name)}
+                aria-pressed={owner === name}
+              >
+                {name} <span className="muted">{int(n)}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
         {data.bu_ay?.length ? (
           <span className="muted">
             Bu ay Re-Co:{" "}
@@ -72,8 +112,20 @@ export function RecoBoard() {
           </thead>
           <tbody>
             {segments.map((s) => (
-              <tr key={s.key} className={s.key === "satiyor_yenilememis" ? "reco-focus" : undefined}>
-                <td className="name">{s.label}</td>
+              <tr key={s.key} className={`reco-row${s.key === segment ? " reco-focus" : ""}`}>
+                <td className="name">
+                  <button
+                    className="link-btn"
+                    aria-pressed={s.key === segment}
+                    title="Listede bu grubu göster"
+                    onClick={() => {
+                      setSegment(s.key);
+                      setShowAll(false);
+                    }}
+                  >
+                    {s.label}
+                  </button>
+                </td>
                 <td className="num">
                   <b>{int(s.musteri)}</b>
                   {data.toplam ? <div className="sub">%{num((100 * s.musteri) / data.toplam)}</div> : null}
@@ -92,13 +144,44 @@ export function RecoBoard() {
       </div>
       <p className="muted fn-note">
         Müşteri: en az bir kazanılmış satışı olan kişi. Satıyor: Zoho'da "Son 1 Yıllık Satış" &gt; 0. Yenilemiş: en az bir
-        kazanılmış Re-Co-Premium satışı var.
+        kazanılmış Re-Co-Premium satışı var. Grup adına tıklayınca aşağıdaki liste o grubu gösterir.
       </p>
 
       <h3 className="reco-h3">
-        Re-Co fırsatları: satıyor ama yenilememiş ({int(data.liste_toplam ?? 0)})
-        <span className="muted"> · aboneliği 30 gün önce bitmiş ile 60 gün sonra bitecek arası üstte</span>
+        {LIST_TITLE[segment] ?? "Müşteriler"} ({int(data.liste_toplam ?? 0)})
+        <span className="muted">
+          {dated ? " · aboneliği seçilen aralıkta bitenler, bitiş tarihine göre" : " · aboneliği 30 gün önce bitmiş ile 60 gün sonra bitecek arası üstte"}
+        </span>
       </h3>
+      <div className="ss-controls">
+        <span className="muted">Abonelik bitişi:</span>
+        <div className="chips" role="group" aria-label="Abonelik bitiş aralığı">
+          {RANGES.map((r) => (
+            <button
+              key={r.key}
+              className={`chip${range === r.key ? " on" : ""}`}
+              aria-pressed={range === r.key}
+              onClick={() => {
+                setRange(r.key);
+                setShowAll(false);
+                if (r.key === "ozel" && !from && !to) {
+                  setFrom(isoIn(0));
+                  setTo(isoIn(30));
+                }
+              }}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+        {range === "ozel" ? (
+          <span className="range">
+            <input type="date" aria-label="Başlangıç" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
+            <span className="muted">–</span>
+            <input type="date" aria-label="Bitiş" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
+          </span>
+        ) : null}
+      </div>
       {list.length ? (
         <div className="table-wrap">
           <table className="board">
@@ -117,7 +200,11 @@ export function RecoBoard() {
                 const w = when(r.gun);
                 return (
                   <tr key={r.contact_id}>
-                    <td className="name">{r.name ?? "İsimsiz"}</td>
+                    <td className="name">
+                      <a href={crmContact(r.contact_id)} target="_blank" rel="noreferrer" title="Zoho CRM'de kişi kartını aç">
+                        {r.name ?? "İsimsiz"}
+                      </a>
+                    </td>
                     <td>{r.owner ?? "—"}</td>
                     <td>{r.paket ?? "—"}</td>
                     <td>
@@ -133,7 +220,7 @@ export function RecoBoard() {
           </table>
         </div>
       ) : (
-        <div className="empty">Satıp yenilememiş müşteri yok.</div>
+        <div className="empty">{dated ? "Bu aralıkta aboneliği biten müşteri yok." : "Bu grupta müşteri yok."}</div>
       )}
       {list.length > LIST_SHOWN ? (
         <button className="link-btn" onClick={() => setShowAll((v) => !v)}>

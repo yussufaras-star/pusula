@@ -11,9 +11,10 @@ import { ConversationsPage } from "./pages/Conversations";
 import { LivePage } from "./pages/Live";
 import { LoginPage } from "./pages/Login";
 import { ReportsPage } from "./pages/Reports";
+import { RetentionPage } from "./pages/Retention";
 import { TicketsPage } from "./pages/Tickets";
 import { UsersPage } from "./pages/Users";
-import { AREA_LABEL, SUPPORT_ROUTE, TABS, USERS_KEY, type Area } from "./perms";
+import { AREA_LABEL, PART_LABEL, SUPPORT_ROUTE, TABS, USERS_KEY, type Area, type SalesPart, type TabDef } from "./perms";
 import type { Me } from "./types";
 
 // Pusula iki bölümdür: satış operasyonu ve finans operasyonu. Kişi yalnız
@@ -51,7 +52,7 @@ function readCollapsed(): boolean {
 
 function permsOf(me: Me): Set<string> {
   if (me.perms) return new Set(me.perms);
-  const sales = TABS.satis.filter((t) => me.role === "admin" || t.key !== "satis/ceo").map((t) => t.key);
+  const sales = TABS.satis.filter((t) => me.role === "admin" || (t.key !== "satis/ceo" && t.part !== "elde")).map((t) => t.key);
   const finance = me.finance ? TABS.finans.map((t) => t.key) : [];
   return new Set([...sales, ...finance, ...(me.role === "admin" ? [USERS_KEY] : [])]);
 }
@@ -148,9 +149,15 @@ export function App() {
     setMe(null);
   }
 
-  const groups = (Object.keys(TABS) as Area[])
-    .map((a) => ({ area: a, tabs: TABS[a].filter((t) => perms.has(t.key)) }))
-    .filter((g) => g.tabs.length);
+  // Satış operasyonu menüde iki kısımdır: müşteri edinme ve müşteriyi elde tutma.
+  const groups: { id: string; title: string; tabs: TabDef[] }[] = [
+    ...(["edinme", "elde"] as SalesPart[]).map((p) => ({
+      id: p,
+      title: PART_LABEL[p],
+      tabs: TABS.satis.filter((t) => t.part === p && perms.has(t.key)),
+    })),
+    { id: "finans", title: AREA_LABEL.finans, tabs: TABS.finans.filter((t) => perms.has(t.key)) },
+  ].filter((g) => g.tabs.length);
 
   return (
     <div className="shell">
@@ -199,11 +206,11 @@ export function App() {
           </div>
           <nav className="side-nav" aria-label="Sekmeler">
             {groups.map((g) => (
-              <div key={g.area} className="side-group">
-                <div className="side-title">{AREA_LABEL[g.area]}</div>
+              <div key={g.id} className="side-group">
+                <div className="side-title">{g.title}</div>
                 {g.tabs.map((t) => (
                   <a key={t.key} href={`#/${t.route}`} aria-current={route === t.route ? "page" : undefined}>
-                    {t.label}
+                    {t.nav ?? t.label}
                   </a>
                 ))}
               </div>
@@ -252,6 +259,8 @@ export function App() {
             <ConversationsPage me={me} />
           ) : route === "pano" ? (
             <BoardPage me={me} />
+          ) : route === "elde-tutma" ? (
+            <RetentionPage />
           ) : route === "ceo" ? (
             <CeoSummaryPage />
           ) : route === SUPPORT_ROUTE ? (

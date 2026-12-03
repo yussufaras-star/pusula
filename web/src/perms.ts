@@ -7,7 +7,18 @@ export interface TabDef {
   key: string;
   route: string;
   label: string;
+  // Menüde görünen ad (yoksa label). label yetki ekranında ayırt edici kalır.
+  nav?: string;
+  // Satış operasyonunun kısmı: müşteri edinme ya da müşteriyi elde tutma.
+  part?: SalesPart;
 }
+
+export type SalesPart = "edinme" | "elde";
+
+export const PART_LABEL: Record<SalesPart, string> = {
+  edinme: "Müşteri edinme",
+  elde: "Müşteriyi elde tutma",
+};
 
 export const AREA_LABEL: Record<Area, string> = {
   satis: "Satış operasyonu",
@@ -16,12 +27,13 @@ export const AREA_LABEL: Record<Area, string> = {
 
 export const TABS: Record<Area, TabDef[]> = {
   satis: [
-    { key: "satis/canli", route: "canli", label: "Canlı" },
-    { key: "satis/karsilastir", route: "karsilastir", label: "Karşılaştır" },
-    { key: "satis/pano", route: "pano", label: "OKRs" },
-    { key: "satis/raporlar", route: "raporlar", label: "Raporlar" },
-    { key: "satis/gorusmeler", route: "gorusmeler", label: "Görüşme Analizleri" },
-    { key: "satis/ceo", route: "ceo", label: "Yönetici özeti" },
+    { key: "satis/canli", route: "canli", label: "Canlı", part: "edinme" },
+    { key: "satis/karsilastir", route: "karsilastir", label: "Karşılaştır", part: "edinme" },
+    { key: "satis/pano", route: "pano", label: "OKRs", part: "edinme" },
+    { key: "satis/raporlar", route: "raporlar", label: "Edinme raporları", nav: "Raporlar", part: "edinme" },
+    { key: "satis/gorusmeler", route: "gorusmeler", label: "Görüşme Analizleri", part: "edinme" },
+    { key: "satis/ceo", route: "ceo", label: "Yönetici özeti", part: "edinme" },
+    { key: "satis/elde-tutma", route: "elde-tutma", label: "Elde tutma raporları", nav: "Raporlar", part: "elde" },
   ],
   finans: [
     { key: "finans/genel", route: "finans/genel", label: "Genel" },
