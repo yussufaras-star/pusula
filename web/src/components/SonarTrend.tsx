@@ -165,11 +165,22 @@ function TrendChart({ weeks, series, marker }: { weeks: string[]; series: Series
   );
 }
 
-export function SonarTrend({ rep, scope, isAdmin }: { rep: string; scope: string; isAdmin: boolean }) {
+export function SonarTrend({
+  rep,
+  scope,
+  isAdmin,
+  ekip = "edinme",
+}: {
+  rep: string;
+  scope: string;
+  isAdmin: boolean;
+  ekip?: string;
+}) {
   const [open, setOpen] = useState(true);
   const [range, setRange] = useState(0);
-  const team = usePolling<Trend>("/api/conversations/trend", 10 * 60_000);
-  const own = usePolling<Trend>(rep ? `/api/conversations/trend?rep=${rep}` : "/api/conversations/trend", 10 * 60_000);
+  const url = `/api/conversations/trend?ekip=${ekip}`;
+  const team = usePolling<Trend>(url, 10 * 60_000);
+  const own = usePolling<Trend>(rep ? `${url}&rep=${rep}` : url, 10 * 60_000);
   const data = rep ? own.data : team.data;
 
   const view = useMemo(() => {

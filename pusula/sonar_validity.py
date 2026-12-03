@@ -26,7 +26,9 @@ from typing import Any
 from pusula import sonar41
 from pusula.config import get_org_id
 from pusula.metrics import TZ
-from pusula.conversations import COACHING_START, SCORE_LABELS, _ready, dim_scores, week_start_of, weekly_only
+from pusula.conversations import (
+    COACHING_START, EDINME, SCORE_LABELS, _ready, dim_scores, team_only, week_start_of, weekly_only,
+)
 from pusula.panel_data import connect
 from pusula.sifir_satis import WON_STAGE
 
@@ -123,7 +125,7 @@ def load_validity() -> dict[str, Any]:
                 SELECT c.id, c.thread_id, c.lead_id, c.analysis, c.status, c.meta, c.occurred_at,
                        (c.occurred_at AT TIME ZONE 'Europe/Istanbul')::date AS gun
                 FROM conv_items c
-                WHERE c.org_id = %s AND c.kind = 'call'
+                WHERE c.org_id = %s AND c.kind = 'call' AND {team_only(EDINME)}
                   AND (c.meta ? 'havuz' OR (c.status = 'analiz_edildi'
                        AND NOT coalesce((c.meta->>'talep')::boolean, false) AND {weekly_only()}))
             ),

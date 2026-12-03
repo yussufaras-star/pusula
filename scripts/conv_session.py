@@ -4,8 +4,9 @@ Gece işi (gorusme-analizi.yml) ANTHROPIC_API_KEY yokken analizi atlar; yazıya
 dökülmüş ('yazildi') kayıtlar oturumda analiz edilir:
 
     python scripts/conv_session.py export --out DIR [--batch 12] [--limit N]
-        DIR/system.md (analiz talimatı), DIR/schema.json (çıktı şeması),
-        DIR/batch_001.json ... ([{id, prompt}]) yazar. Sıra: haftalık akış önce,
+        DIR/system.md (analiz talimatı), DIR/system_elde.md (elde tutma ekibi),
+        DIR/schema.json (çıktı şeması), DIR/batch_001.json ... ([{id, system, prompt}])
+        yazar; her kayıt kendi ekibinin talimatıyla analiz edilir. Sıra: haftalık akış önce,
         sonra tutarlılık havuzu (en eski önce) — gece işiyle aynı.
     python scripts/conv_session.py check --file DIR/out_001.json
         Çıktıyı ({id: analiz}) şemaya göre denetler; hata varsa listeler.
@@ -50,15 +51,25 @@ def _pending(conn: Any, limit: int | None) -> list[dict[str, Any]]:
 
 
 def export(out: Path, batch: int, limit: int | None) -> dict[str, Any]:
-    from pusula.conversations import ANALYSIS_SCHEMA, ANALYSIS_SYSTEM, _prompt, call_notes
+    from pusula.conversations import (
+        ANALYSIS_SCHEMA, ANALYSIS_SYSTEM, ANALYSIS_SYSTEM_ELDE, ELDE, _prompt, call_notes, team_of,
+    )
     from pusula.panel_data import connect
 
     out.mkdir(parents=True, exist_ok=True)
     (out / "system.md").write_text(ANALYSIS_SYSTEM, encoding="utf-8")
+    (out / "system_elde.md").write_text(ANALYSIS_SYSTEM_ELDE, encoding="utf-8")
     (out / "schema.json").write_text(json.dumps(ANALYSIS_SCHEMA, ensure_ascii=False, indent=1), encoding="utf-8")
     with connect() as conn:
         items = _pending(conn, limit)
-        prompts = [{"id": i["id"], "prompt": _prompt(i, call_notes(conn, i))} for i in items]
+        prompts = [
+            {
+                "id": i["id"],
+                "system": "system_elde.md" if team_of(i.get("rep_id")) == ELDE else "system.md",
+                "prompt": _prompt(i, call_notes(conn, i)),
+            }
+            for i in items
+        ]
     files = 0
     for start in range(0, len(prompts), batch):
         files += 1
