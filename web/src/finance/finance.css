@@ -1,26 +1,79 @@
-/* Pusula teması (satış ve finans ortak): nötr siyah zemin, tek limon vurgu, yumuşak köşeli
-   kartlar, rakamlar sabit genişlikte. App kökte <html data-area="satis|finans"> verir.
-   styles.css'ten sonra yüklenir: aynı özgüllükteki tema değişkenlerini ezer.
-   Tema kullanıcının açık/koyu tercihinden bağımsız hep koyudur. Cliq'e giden PNG kartları
-   ayrı çizilir (açık), bundan etkilenmez. */
+/* Pusula teması (satış ve finans ortak). Varsayılan açık (Mercury tarzı: beyaz kartlar, ince
+   çizgi, tek indigo vurgu); kişi menüden koyuya geçebilir (<html data-theme="dark">, tarayıcıda
+   hatırlanır). App kökte <html data-area="satis|finans"> verir. styles.css'ten sonra yüklenir ve
+   tema değişkenlerini ezer. Renk = sinyal: normal veri nötr gri, kayıp/geride kırmızı, toplantı
+   mavi; indigo yalnız eylem, seçim ve tek ana grafik içindir. Cliq'e giden PNG kartları ayrı
+   çizilir, bundan etkilenmez. */
 
 :root[data-area] {
+  color-scheme: light;
+  --page: #f7f7f9;
+  --surface: #ffffff;
+  --surface-2: #f2f2f6;
+  --sidebar: #fbfbfc;
+  --ink: #1c1d24;
+  --ink-2: #4b4d59;
+  --muted: #8a8c99;
+  --grid: #efeff3;
+  --axis: #d9dae1;
+  --border: #e6e6ed;
+  --accent: #5266eb;
+  --accent-ink: #ffffff;
+  --accent-hover: #4155d9;
+  --accent-soft: rgba(82, 102, 235, 0.1);
+  --series-1: #5266eb;
+  --series-2: #e8833a;
+  --series-ref: #4b4d59;
+  --meet: #7b8cff;
+  --good: #1f9d55;
+  --good-ink: #157a41;
+  --warning: #d99a1e;
+  --serious: #e07b39;
+  --critical: #d64545;
+  --critical-ink: #b93636;
+  --good-wash: rgba(31, 157, 85, 0.1);
+  --warning-wash: rgba(217, 154, 30, 0.12);
+  --critical-wash: rgba(214, 69, 69, 0.09);
+  --heat-0: #f0f0f4;
+  --heat-1: #dcdde4;
+  --heat-2: #b6b8c3;
+  --heat-3: #858896;
+  --heat-4: #4b4e5c;
+  --tl-dolu: #c9cbd4;
+  --tl-mola: #ececf1;
+  --row-hover: rgba(28, 29, 36, 0.025);
+  --co-llc: #5b7cfa;
+  --co-gmbh: #e8833a;
+  --co-tr: #22a06b;
+  --fin-in: #7c5cf0;
+  --fin-out: #a7a9b4;
+  --shadow: 0 1px 2px rgba(28, 29, 36, 0.04);
+  --radius: 16px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: var(--font);
+  --fin-label: 11px;
+}
+
+:root[data-area][data-theme="dark"] {
   color-scheme: dark;
   --page: #08090a;
   --surface: #111213;
   --surface-2: #1a1b1d;
+  --sidebar: #0b0c0d;
   --ink: #f2f2ee;
   --ink-2: #b5b6af;
   --muted: #74756f;
   --grid: #1d1e20;
   --axis: #2b2c2e;
   --border: rgba(255, 255, 255, 0.075);
-  --accent: #d6f26b;
-  --accent-ink: #0b0c08;
-  --accent-soft: rgba(214, 242, 107, 0.14);
-  --series-1: #d6f26b;
-  --series-2: #8fa6ff;
+  --accent: #7b8cff;
+  --accent-ink: #0b0c12;
+  --accent-hover: #97a5ff;
+  --accent-soft: rgba(123, 140, 255, 0.16);
+  --series-1: #7b8cff;
+  --series-2: #f2994a;
   --series-ref: #b5b6af;
+  --meet: #8fa6ff;
   --good: #6fdc8c;
   --good-ink: #7fe39a;
   --warning: #f2c14e;
@@ -31,20 +84,20 @@
   --warning-wash: rgba(242, 193, 78, 0.12);
   --critical-wash: rgba(255, 107, 107, 0.12);
   --heat-0: #1a1b1d;
-  --heat-1: #2f3a14;
-  --heat-2: #56701f;
-  --heat-3: #9cc23c;
-  --heat-4: #d6f26b;
+  --heat-1: #2a2c2e;
+  --heat-2: #44474a;
+  --heat-3: #6f7274;
+  --heat-4: #b9bbb6;
+  --tl-dolu: #4b4e48;
+  --tl-mola: #222325;
+  --row-hover: rgba(255, 255, 255, 0.02);
   --co-llc: #8fa6ff;
   --co-gmbh: #f2994a;
   --co-tr: #6fdc8c;
   --fin-in: #b9a6ff;
   --fin-out: #6b6c66;
   --shadow: none;
-  --radius: 16px;
-  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", Consolas, monospace;
-  --fin-label: 11px;
 }
 
 [data-area] body {
@@ -64,7 +117,7 @@
 /* --- kabuk: yan menü ------------------------------------------------------- */
 
 [data-area] .sidebar {
-  background: #0b0c0d;
+  background: var(--sidebar);
   border-right: 1px solid var(--border);
 }
 
@@ -143,6 +196,7 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  box-shadow: var(--shadow);
 }
 
 [data-area] .card-head {
@@ -294,7 +348,7 @@
 }
 
 [data-area] .board tbody tr:hover td {
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--row-hover);
 }
 
 [data-area] .fin-table td.neg,
@@ -327,7 +381,8 @@
 }
 
 [data-area] .btn.primary:hover {
-  background: #e3f78f;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 [data-area] .chip {
@@ -506,7 +561,7 @@
   height: 11px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 0 4px rgba(214, 242, 107, 0.18);
+  box-shadow: 0 0 0 4px var(--accent-soft);
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
@@ -709,33 +764,20 @@
 }
 
 /* Renk = sinyal. Normal olan (dolu süre, arama yoğunluğu, doluluk) nötr gri; renk yalnız
-   dikkat isteyende: kayıp kırmızı, toplantı mavi. Limon vurgu eylem ve seçim içindir. */
+   dikkat isteyende: kayıp kırmızı, toplantı mavi. İndigo vurgu eylem ve seçim içindir. */
 [data-area] .legend .sw.tl-dolu,
 [data-area] .tl-dolu {
-  background: #4b4e48;
+  background: var(--tl-dolu);
 }
 
 [data-area] .legend .sw.tl-mola,
 [data-area] .tl-mola {
-  background: #222325;
+  background: var(--tl-mola);
 }
 
 [data-area] .legend .sw.tl-toplanti,
 [data-area] .tl-toplanti {
-  background: var(--series-2);
-}
-
-[data-area] .strip span.h1 {
-  background: #2a2c2e;
-}
-[data-area] .strip span.h2 {
-  background: #44474a;
-}
-[data-area] .strip span.h3 {
-  background: #6f7274;
-}
-[data-area] .strip span.h4 {
-  background: #b9bbb6;
+  background: var(--meet);
 }
 
 [data-area] .pace-cell .meter .fill:not(.good):not(.warning):not(.critical) {
@@ -751,11 +793,11 @@
 }
 
 [data-area] .status.toplantida {
-  background: rgba(143, 166, 255, 0.12);
+  background: color-mix(in srgb, var(--meet) 14%, transparent);
 }
 
 [data-area] .status .dot.toplantida {
-  background: var(--series-2);
+  background: var(--meet);
 }
 
 /* Sütun başlıkları rakam değil: düz yazı */

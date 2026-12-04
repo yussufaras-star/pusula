@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { api } from "./api";
 import { Logo } from "./components/Logo";
+import { NavIcon } from "./components/NavIcon";
 import { PasswordModal } from "./components/PasswordModal";
 import { FinancePage, type FinanceTab } from "./finance/FinancePage";
 import { CeoSummaryPage } from "./pages/CeoSummary";
@@ -44,6 +45,16 @@ function readRoute(): string {
 
 /** Sunucu perms göndermiyorsa (eski sürüm) rolden çıkarılır. */
 // Menünün daraltılmış hali tarayıcıda hatırlanır (yalnız kolaylık).
+// Tema: varsayılan açık; kişi menüden koyuya geçer (tarayıcıda hatırlanır, yalnız kolaylık).
+type Theme = "light" | "dark";
+function readTheme(): Theme {
+  try {
+    return window.localStorage.getItem("pusula.tema") === "koyu" ? "dark" : "light";
+  } catch {
+    return "light";
+  }
+}
+
 function readCollapsed(): boolean {
   try {
     return window.localStorage.getItem("pusula.menu") === "dar";
@@ -64,6 +75,19 @@ export function App() {
   const [hashRoute, setRoute] = useState<string>(readRoute);
   const [pwOpen, setPwOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [theme, setTheme] = useState<Theme>(readTheme);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+  const toggleTheme = () => {
+    const next: Theme = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    try {
+      window.localStorage.setItem("pusula.tema", next === "dark" ? "koyu" : "acik");
+    } catch {
+      /* gizli pencere vb. */
+    }
+  };
   const toggleMenu = useCallback(() => {
     setCollapsed((c) => {
       try {
@@ -235,8 +259,9 @@ export function App() {
                   <div key={g.id} className={`side-group${g.title ? " sub" : ""}`}>
                     {g.title ? <div className="side-title">{g.title}</div> : null}
                     {g.tabs.map((t) => (
-                      <a key={t.key} href={`#/${t.route}`} aria-current={activeRoute === t.route ? "page" : undefined}>
-                        {t.nav ?? t.label}
+                      <a key={t.key} href={`#/${t.route}`} title={t.nav ?? t.label} aria-current={activeRoute === t.route ? "page" : undefined}>
+                        <NavIcon name={t.route} />
+                        <span className="lbl">{t.nav ?? t.label}</span>
                       </a>
                     ))}
                   </div>
@@ -248,13 +273,15 @@ export function App() {
                 <div className="side-head">Yönetim</div>
                 <div className="side-group">
                   {perms.has(USERS_KEY) ? (
-                    <a href={`#/${USERS_KEY}`} aria-current={route === USERS_KEY ? "page" : undefined}>
-                      Kullanıcılar ve yetkiler
+                    <a href={`#/${USERS_KEY}`} title="Kullanıcılar ve yetkiler" aria-current={route === USERS_KEY ? "page" : undefined}>
+                      <NavIcon name={USERS_KEY} />
+                      <span className="lbl">Kullanıcılar ve yetkiler</span>
                     </a>
                   ) : null}
                   {adminTabs.map((t) => (
-                    <a key={t.key} href={`#/${t.route}`} aria-current={route === t.route ? "page" : undefined}>
-                      {t.nav ?? t.label}
+                    <a key={t.key} href={`#/${t.route}`} title={t.nav ?? t.label} aria-current={route === t.route ? "page" : undefined}>
+                      <NavIcon name={t.route} />
+                      <span className="lbl">{t.nav ?? t.label}</span>
                     </a>
                   ))}
                 </div>
@@ -263,8 +290,9 @@ export function App() {
             <div className="side-section">
               <div className="side-head">Destek</div>
               <div className="side-group">
-                <a href={`#/${SUPPORT_ROUTE}`} aria-current={route === SUPPORT_ROUTE ? "page" : undefined}>
-                  Hata / istek bildir
+                <a href={`#/${SUPPORT_ROUTE}`} title="Hata / istek bildir" aria-current={route === SUPPORT_ROUTE ? "page" : undefined}>
+                  <NavIcon name={SUPPORT_ROUTE} />
+                  <span className="lbl">Hata / istek bildir</span>
                 </a>
               </div>
             </div>
@@ -274,6 +302,10 @@ export function App() {
               {me.full_name ?? me.email}
             </div>
             <div className="side-actions">
+              <button className="btn theme-btn" onClick={toggleTheme} title={theme === "dark" ? "Açık temaya geç" : "Koyu temaya geç"}>
+                <NavIcon name={theme === "dark" ? "acik" : "koyu"} />
+                {theme === "dark" ? "Açık" : "Koyu"}
+              </button>
               {me.own_password ? (
                 <button className="btn" onClick={() => setPwOpen(true)}>
                   Şifremi değiştir
