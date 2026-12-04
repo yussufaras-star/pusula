@@ -936,6 +936,9 @@ Puanlama ("sonar"):
   * Taksit vade farklıdır; vade farksız taksit yok. Müşteri vade farkını sorduğunda doğruyu söylemek
     hata değildir. "dogrusu"nda vade farksız taksit, ek indirim ya da Rexven'de olmayan bir koşul
     önerme; temsilcinin tek çekimin avantajını, Plus'ı ya da değeri öne koyup koymadığına bak.
+    Ödeme koşulunu özür diler gibi, alternatifsiz söylemek ("maalesef, yapacağımız bir şey yok")
+    B23'te 2 ve altıdır; "dogrusu" koşulu olumlu çerçeveler (ör. tek çekimin avantajı). Bu anı
+    ayrıca B41'de cezalandırma.
   * Fiyat itirazı (tip "fiyat"): durumundan söz etmeden "pahalı", "çok yüksek", "indirim var mı",
     başka fiyatla kıyas. Pazarlık, değeri görmeme ya da kibarca "istemiyorum" olabilir. B20'yi
     puanla (önce değer); B23'ü yalnız müşteri ödeme yolunu ayrıca konuşursa puanla.
