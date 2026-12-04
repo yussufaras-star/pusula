@@ -226,8 +226,7 @@
   overflow: hidden;
 }
 
-[data-area] .tiles > .tile,
-[data-area] .tiles > .skeleton {
+[data-area] .tiles > .tile {
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -429,8 +428,11 @@
   color: var(--ink);
 }
 
+/* Kart içi yükleme: iki temada da görünür kayan ışık */
 [data-area] .skeleton {
-  border-radius: 0;
+  background: linear-gradient(90deg, var(--heat-0) 0%, var(--surface-2) 40%, var(--heat-0) 80%);
+  background-size: 200% 100%;
+  border: 1px solid var(--border);
 }
 
 @media (max-width: 900px) {
@@ -803,4 +805,71 @@
 /* Sütun başlıkları rakam değil: düz yazı */
 [data-area] th.num {
   font-family: var(--font);
+}
+
+/* Sayfa yüklenirken ortada pusula (components/Loader). 250 ms'den kısa yüklemede görünmez. */
+.loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--accent);
+  animation: loader-in 0.3s ease 0.25s both;
+}
+
+.loader span {
+  font-size: 12.5px;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+
+.loader span::after {
+  content: "";
+  animation: loader-dots 1.2s steps(4) infinite;
+}
+
+.loader-needle {
+  transform-origin: 12px 12px;
+  transform-box: view-box;
+  animation: loader-seek 2.2s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+
+.loader-arc {
+  transform-origin: 12px 12px;
+  transform-box: view-box;
+  animation: loader-spin 1.1s linear infinite;
+}
+
+@keyframes loader-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes loader-seek {
+  0% { transform: rotate(0deg); }
+  35% { transform: rotate(250deg); }
+  50% { transform: rotate(205deg); }
+  65% { transform: rotate(395deg); }
+  80% { transform: rotate(350deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes loader-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes loader-dots {
+  0% { content: ""; }
+  25% { content: "."; }
+  50% { content: ".."; }
+  75% { content: "..."; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loader-needle,
+  .loader-arc,
+  .loader span::after {
+    animation: none;
+  }
 }

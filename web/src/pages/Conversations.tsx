@@ -22,6 +22,7 @@ import type {
   ConvWeeks,
   Me,
 } from "../types";
+import { Loader } from "../components/Loader";
 
 
 const HOLD_LABEL: Record<string, string> = {
@@ -287,11 +288,7 @@ export function ConversationsPage({ me, team = "edinme" }: { me: Me; team?: "edi
       {isAdmin && setup?.rapor ? <RunNotes report={setup.rapor} /> : null}
 
       {!data ? (
-        <div className="tiles">
-          {Array.from({ length: 5 }, (_, i) => (
-            <div key={i} className="skeleton" />
-          ))}
-        </div>
+        <Loader />
       ) : (
         <>
           <div className="tiles">

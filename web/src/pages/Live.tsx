@@ -15,6 +15,7 @@ import { ShareButton } from "../components/ShareButton";
 import { SyncButton } from "../components/SyncButton";
 import { ago, dayLabel, duration, int, minutes, num, pace, paceTone, pct, type Tone } from "../format";
 import type { Kpis, LivePayload, Me, TargetItem, Targets } from "../types";
+import { Loader } from "../components/Loader";
 
 const REFRESH_MS = 60_000;
 const STALE_MIN = 20;
@@ -137,11 +138,7 @@ export function LivePage({ me }: { me: Me }) {
       ) : null}
 
       {!data ? (
-        <div className="tiles">
-          {Array.from({ length: 6 }, (_, i) => (
-            <div key={i} className="skeleton" />
-          ))}
-        </div>
+        <Loader />
       ) : (
         <LiveBody data={data} me={me} refresh={refresh} syncTick={syncTick} />
       )}

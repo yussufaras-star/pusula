@@ -5,6 +5,7 @@ import { CompareChart } from "../components/CompareChart";
 import { SalesBridge } from "../components/SalesBridge";
 import { duration, int, minutes, num, pct } from "../format";
 import type { ComparePayload, CompareSide, Kpis, Me, RepRef } from "../types";
+import { Loader } from "../components/Loader";
 
 type Mode = "donem" | "kisi";
 type Range = [string, string];
@@ -485,7 +486,7 @@ export function ComparePage({ me }: { me: Me }) {
       ) : null}
 
       {!data ? (
-        <div className="skeleton" style={{ height: 320 }} />
+        <Loader height={320} />
       ) : (
         <>
           {mode === "donem" ? (
