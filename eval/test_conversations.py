@@ -365,9 +365,11 @@ def test_elde_tutma_cagrisi_crm_kaydindan() -> None:
         "Who_Id": {"name": "Cem Öztürk", "id": "C9"},
         "What_Id": None,
         "Voice_Recording__s": f"https://phonebridge.zoho.com/phonebridge/recording/{UUID}?serviceID=892038563",
+        "Description": "Yenileme konuşuldu, cuma tekrar aranacak.",
     }
     row = cv.retention_call_row(record)
     assert row is not None
+    assert row["meta"]["description"] == "Yenileme konuşuldu, cuma tekrar aranacak."
     assert (row["source_ref"], row["rep_id"], row["lead_id"], row["customer"]) == (UUID, NIHAT, "C9", "Cem Öztürk")
     assert row["direction"] == "outbound" and row["duration_sec"] == 1532 and row["event_id"] is None
     assert cv.retention_call_row({**record, "Call_Duration_in_seconds": 5, "Call_Duration": "00:05"}) is None

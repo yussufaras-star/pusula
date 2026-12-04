@@ -37,7 +37,7 @@ def _pending(conn: Any, limit: int | None) -> list[dict[str, Any]]:
 
     cur = conn.execute(
         f"""
-        SELECT c.*, r.full_name AS rep_name, e.body AS event_body FROM conv_items c
+        SELECT c.*, r.full_name AS rep_name, coalesce(e.body, c.meta->>'description') AS event_body FROM conv_items c
         LEFT JOIN reps r ON r.org_id = c.org_id AND r.rep_id = c.rep_id
         LEFT JOIN events e ON e.id = c.event_id
         WHERE c.org_id = %s AND c.status = 'yazildi'
