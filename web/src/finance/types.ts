@@ -679,6 +679,10 @@ export interface PlatformSupplier {
   siparis: number;
   satis_usd: number;
   maliyet_usd: number;
+  /** Satıcıdan ürün bedeli alınmadan üreticiye ödenen siparişler (maliyet ve siparişin içinde) */
+  yeniden: number;
+  yeniden_usd: number;
+  yeniden_siparis: number;
   ilk: string;
   son: string;
 }
