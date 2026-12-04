@@ -54,7 +54,8 @@ const TITLES: Record<FinanceTab, [string, string]> = {
 const RANGED: FinanceTab[] = ["akis", "karlilik", "projeksiyon", "vergi"];
 
 
-export function FinancePage({ tab }: { tab: FinanceTab }) {
+/** alerts: Uyarılar sekmesine yetki; varsa uyarılar Genel'e gömülü gelir. */
+export function FinancePage({ tab, alerts = false }: { tab: FinanceTab; alerts?: boolean }) {
   const today = istanbulToday();
   const [scope, setScope] = useState<Scope>(() => remember<Scope>("scope", "all", ["all", "llc", "gmbh", "tr"]));
   const [preset, setPreset] = useState<Preset>(() => remember<Preset>("preset", "6", ["3", "6", "12", "yil"]));
@@ -135,6 +136,11 @@ export function FinancePage({ tab }: { tab: FinanceTab }) {
           <OverviewTab {...props} meta={meta.data}>
             <MonthlyCard tick={props.tick} scope={scope} />
           </OverviewTab>
+          {alerts ? (
+            <Part title="Finans uyarıları" sub="Yeni abonelik, olağan dışı transfer ve Rexven'e işlenmemiş üretici ödemesi">
+              <AlertsTab {...props} meta={meta.data} />
+            </Part>
+          ) : null}
           <Part title="Kararlar">
             <DecisionsTab {...props} meta={meta.data} />
           </Part>
