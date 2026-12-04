@@ -81,6 +81,8 @@ from pusula.web.ceo import router as ceo_router
 from pusula.web.conversations import router as conversations_router
 from pusula.web.finance import cron_router as finance_cron_router
 from pusula.web.finance import oauth_router as finance_oauth_router
+from pusula.web.mail import oauth_router as mail_oauth_router
+from pusula.web.mail import router as mail_router
 from pusula.web.finance import router as finance_router
 from pusula.web.okr import router as okr_router
 from pusula.web.reports import build_reports, selected_rep
@@ -104,6 +106,8 @@ app.include_router(okr_router)
 app.include_router(conversations_router)
 app.include_router(ceo_router)
 app.include_router(tickets_router)
+app.include_router(mail_router)
+app.include_router(mail_oauth_router)
 
 
 class LoginBody(BaseModel):

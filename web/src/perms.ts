@@ -41,6 +41,7 @@ export const TABS: Record<Area, TabDef[]> = {
       nav: "Görüşme Analizleri",
       part: "elde",
     },
+    { key: "satis/elde-mail", route: "elde-mail", label: "Elde tutma toplu mail", nav: "Toplu mail", part: "elde" },
   ],
   finans: [
     { key: "finans/genel", route: "finans/genel", label: "Genel" },
