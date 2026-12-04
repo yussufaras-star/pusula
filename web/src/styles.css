@@ -5509,3 +5509,64 @@ details.cp-details[open] > summary h2::before {
 .ticket-actions .btn.primary {
   margin-left: 0;
 }
+
+/* Elde tutma toplu mail: üç adım (şablon, kişiler, zaman). */
+.mail-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.mail-step {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.mail-step-n {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 650;
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+.mail-grow {
+  flex: 1 1 320px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mail-template select {
+  width: 100%;
+  max-width: 480px;
+  min-width: 0;
+}
+
+.mail-people td.name a {
+  color: inherit;
+}
+
+.mail-people {
+  max-height: 420px;
+  overflow: auto;
+}
+
+.mail-pick {
+  cursor: pointer;
+}
+
+.mail-connect {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
+}

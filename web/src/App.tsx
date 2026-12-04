@@ -10,6 +10,7 @@ import { ComparePage } from "./pages/Compare";
 import { ConversationsPage } from "./pages/Conversations";
 import { LivePage } from "./pages/Live";
 import { LoginPage } from "./pages/Login";
+import { MailPage } from "./pages/Mail";
 import { ReportsPage } from "./pages/Reports";
 import { RetentionPage } from "./pages/Retention";
 import { TicketsPage } from "./pages/Tickets";
@@ -278,6 +279,8 @@ export function App() {
             <BoardPage me={me} />
           ) : route === "elde-gorusmeler" ? (
             <ConversationsPage me={me} team="elde" />
+          ) : route === "elde-mail" ? (
+            <MailPage />
           ) : route === "elde-tutma" ? (
             <RetentionPage />
           ) : route === "ceo" ? (
