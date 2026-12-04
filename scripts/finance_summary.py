@@ -1,4 +1,4 @@
-"""Finans Yönetici Özeti: hesaplar, kaydeder, görsel kartı Cliq kanalına gönderir.
+"""Finans Yönetici Özeti: hesaplar ve kaydeder (panel); Cliq kanalına Aylık sonuç kartını gönderir.
 
 Kullanım:
     python scripts/finance_summary.py                              # yalnız yazdır
@@ -11,7 +11,7 @@ import argparse
 import json
 import logging
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -53,13 +53,17 @@ def main() -> int:
             print("--channel gerekli")
             return 2
         ceo_summary.save(conn, summary, body, table)
-        from pusula import finance_card
+        from pusula import monthly_card
         from pusula.card_share import post_channel_image
+        from pusula.finance import monthly
+        from pusula.finance.fx import load_fx
 
-        png = finance_card.render_png(finance_card.render_html(summary))
-        title = f"{finance_summary.TITLE} · {finance_summary.period_label(summary)}"
+        # Kanala Genel'deki "Aylık sonuç" kartı gider (dünün ayı; ayın 1'inde biten ay).
+        last = today - timedelta(days=1)
+        result = monthly.month_result(conn, load_fx(conn, last.replace(day=1)), last, last)
+        png = monthly_card.render_png(monthly_card.render_html(result))
         try:
-            post_channel_image(png, f"finans-ozeti-{today}.png", title, channel=args.channel)
+            post_channel_image(png, f"aylik-sonuc-{today}.png", monthly_card.title(result), channel=args.channel)
         except Exception as exc:  # noqa: BLE001 — kanal reddederse yöneticiye haber ver
             logging.exception("Kanala gönderilemedi")
             post_cliq(
