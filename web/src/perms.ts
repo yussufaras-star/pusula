@@ -11,6 +11,14 @@ export interface TabDef {
   nav?: string;
   // Satış operasyonunun kısmı: müşteri edinme ya da müşteriyi elde tutma.
   part?: SalesPart;
+  // Menüde ayrı satır değil, bu adresteki sekmenin altında: sayfanın üstündeki geçiş
+  // çubuğunda `sub` adıyla durur. Kişinin üst sekmeye yetkisi yoksa menüde kendisi görünür.
+  under?: string;
+  sub?: string;
+  // Üst sekmenin sayfasına gömülü (geçiş çubuğunda da yok).
+  embed?: boolean;
+  // Menüde bölümü yerine Yönetim altında (ayar niteliğinde).
+  admin?: boolean;
 }
 
 export type SalesPart = "edinme" | "elde";
@@ -28,11 +36,11 @@ export const AREA_LABEL: Record<Area, string> = {
 export const TABS: Record<Area, TabDef[]> = {
   satis: [
     { key: "satis/canli", route: "canli", label: "Canlı", part: "edinme" },
-    { key: "satis/karsilastir", route: "karsilastir", label: "Karşılaştır", part: "edinme" },
+    { key: "satis/karsilastir", route: "karsilastir", label: "Karşılaştır", part: "edinme", under: "raporlar", sub: "Karşılaştır" },
     { key: "satis/pano", route: "pano", label: "OKRs", part: "edinme" },
-    { key: "satis/raporlar", route: "raporlar", label: "Edinme raporları", nav: "Raporlar", part: "edinme" },
+    { key: "satis/raporlar", route: "raporlar", label: "Edinme raporları", nav: "Raporlar", sub: "Raporlar", part: "edinme" },
     { key: "satis/gorusmeler", route: "gorusmeler", label: "Görüşme Analizleri", part: "edinme" },
-    { key: "satis/ceo", route: "ceo", label: "Yönetici özeti", part: "edinme" },
+    { key: "satis/ceo", route: "ceo", label: "Yönetici özeti", part: "edinme", under: "raporlar", sub: "Yönetici özeti" },
     { key: "satis/elde-tutma", route: "elde-tutma", label: "Elde tutma raporları", nav: "Raporlar", part: "elde" },
     {
       key: "satis/elde-gorusmeler",
@@ -45,14 +53,14 @@ export const TABS: Record<Area, TabDef[]> = {
   ],
   finans: [
     { key: "finans/genel", route: "finans/genel", label: "Genel" },
-    { key: "finans/uyarilar", route: "finans/uyarilar", label: "Uyarılar" },
-    { key: "finans/akis", route: "finans/akis", label: "Nakit akışı" },
+    { key: "finans/uyarilar", route: "finans/uyarilar", label: "Uyarılar", under: "finans/genel", embed: true },
+    { key: "finans/akis", route: "finans/akis", label: "Nakit akışı", nav: "Nakit", sub: "Nakit akışı" },
     { key: "finans/karlilik", route: "finans/karlilik", label: "Kârlılık" },
-    { key: "finans/projeksiyon", route: "finans/projeksiyon", label: "Ödeme planı" },
+    { key: "finans/projeksiyon", route: "finans/projeksiyon", label: "Ödeme planı", under: "finans/akis", sub: "Ödeme planı" },
     { key: "finans/bilanco", route: "finans/bilanco", label: "Bilanço" },
     { key: "finans/vergi", route: "finans/vergi", label: "Vergi" },
     { key: "finans/personel", route: "finans/personel", label: "Maaş & prim" },
-    { key: "finans/hesaplar", route: "finans/hesaplar", label: "Hesaplar" },
+    { key: "finans/hesaplar", route: "finans/hesaplar", label: "Hesaplar", nav: "Finans hesapları", admin: true },
   ],
 };
 
@@ -62,3 +70,8 @@ export const FULL = "*";
 
 // Destek talepleri: her oturum açan kişiye açık, yetki anahtarı yok.
 export const SUPPORT_ROUTE = "destek";
+
+/** Adresin sekme tanımı. */
+export function tabOf(route: string): TabDef | undefined {
+  return [...TABS.satis, ...TABS.finans].find((t) => t.route === route);
+}

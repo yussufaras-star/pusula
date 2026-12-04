@@ -1267,6 +1267,32 @@ table.board {
   font-size: 12.5px;
 }
 
+/* Birleşik sekmelerin geçiş çubuğu (Raporlar · Karşılaştır · Yönetici özeti, Nakit akışı · Ödeme planı) */
+.sub-tabs {
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  margin-bottom: 18px;
+}
+
+.sub-tabs a {
+  padding: 6px 14px;
+  border-radius: 8px;
+  font-weight: 500;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+
+.sub-tabs a:hover {
+  color: var(--ink);
+}
+
+.sub-tabs a[aria-selected="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
 .cmp-setup {
   display: flex;
   flex-direction: column;

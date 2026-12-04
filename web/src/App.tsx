@@ -15,7 +15,7 @@ import { ReportsPage } from "./pages/Reports";
 import { RetentionPage } from "./pages/Retention";
 import { TicketsPage } from "./pages/Tickets";
 import { UsersPage } from "./pages/Users";
-import { AREA_LABEL, PART_LABEL, SUPPORT_ROUTE, TABS, USERS_KEY, type Area, type SalesPart, type TabDef } from "./perms";
+import { AREA_LABEL, PART_LABEL, SUPPORT_ROUTE, TABS, USERS_KEY, tabOf, type Area, type SalesPart, type TabDef } from "./perms";
 import type { Me } from "./types";
 
 // Pusula iki bölümdür: satış operasyonu ve finans operasyonu. Kişi yalnız
@@ -151,6 +151,20 @@ export function App() {
     setMe(null);
   }
 
+  // Üst sekmesine yetkisi olan kişide alt sekme menüde ayrı satır değildir (geçiş çubuğunda durur).
+  const parentAllowed = (t: TabDef) => !!t.under && perms.has(tabOf(t.under)?.key ?? "");
+  const inMenu = (t: TabDef) => perms.has(t.key) && !t.admin && !parentAllowed(t);
+  const current = route ? tabOf(route) : undefined;
+  const activeRoute = current && parentAllowed(current) ? current.under : route;
+  // Sayfanın üstündeki geçiş çubuğu: üst sekme ve gömülü olmayan alt sekmeleri (yetkili olanlar).
+  const familyRoot = current ? (parentAllowed(current) ? current.under : current.route) : undefined;
+  const family = familyRoot
+    ? [...TABS.satis, ...TABS.finans]
+        .filter((t) => (t.route === familyRoot || (t.under === familyRoot && !t.embed)) && perms.has(t.key))
+        .sort((x, y) => Number(y.route === familyRoot) - Number(x.route === familyRoot))
+    : [];
+  const adminTabs = TABS.finans.filter((t) => t.admin && perms.has(t.key));
+
   // Menü: ana başlık bölüm (satış / finans operasyonu); satışın altında iki kısım
   // (müşteri edinme, müşteriyi elde tutma) alt başlıkla durur.
   const sections: { area: Area; parts: { id: string; title: string | null; tabs: TabDef[] }[] }[] = [
@@ -159,10 +173,10 @@ export function App() {
       parts: (["edinme", "elde"] as SalesPart[]).map((p) => ({
         id: p,
         title: PART_LABEL[p],
-        tabs: TABS.satis.filter((t) => t.part === p && perms.has(t.key)),
+        tabs: TABS.satis.filter((t) => t.part === p && inMenu(t)),
       })),
     },
-    { area: "finans" as Area, parts: [{ id: "finans", title: null, tabs: TABS.finans.filter((t) => perms.has(t.key)) }] },
+    { area: "finans" as Area, parts: [{ id: "finans", title: null, tabs: TABS.finans.filter(inMenu) }] },
   ]
     .map((s) => ({ ...s, parts: s.parts.filter((p) => p.tabs.length) }))
     .filter((s) => s.parts.length);
@@ -221,7 +235,7 @@ export function App() {
                   <div key={g.id} className={`side-group${g.title ? " sub" : ""}`}>
                     {g.title ? <div className="side-title">{g.title}</div> : null}
                     {g.tabs.map((t) => (
-                      <a key={t.key} href={`#/${t.route}`} aria-current={route === t.route ? "page" : undefined}>
+                      <a key={t.key} href={`#/${t.route}`} aria-current={activeRoute === t.route ? "page" : undefined}>
                         {t.nav ?? t.label}
                       </a>
                     ))}
@@ -229,13 +243,20 @@ export function App() {
                 ))}
               </div>
             ))}
-            {perms.has(USERS_KEY) ? (
+            {perms.has(USERS_KEY) || adminTabs.length ? (
               <div className="side-section">
                 <div className="side-head">Yönetim</div>
                 <div className="side-group">
-                  <a href={`#/${USERS_KEY}`} aria-current={route === USERS_KEY ? "page" : undefined}>
-                    Kullanıcılar ve yetkiler
-                  </a>
+                  {perms.has(USERS_KEY) ? (
+                    <a href={`#/${USERS_KEY}`} aria-current={route === USERS_KEY ? "page" : undefined}>
+                      Kullanıcılar ve yetkiler
+                    </a>
+                  ) : null}
+                  {adminTabs.map((t) => (
+                    <a key={t.key} href={`#/${t.route}`} aria-current={route === t.route ? "page" : undefined}>
+                      {t.nav ?? t.label}
+                    </a>
+                  ))}
                 </div>
               </div>
             ) : null}
@@ -265,6 +286,15 @@ export function App() {
           </div>
         </aside>
         <main className="main">
+          {family.length > 1 ? (
+            <div className="seg sub-tabs" role="tablist" aria-label="Alt sekmeler">
+              {family.map((t) => (
+                <a key={t.key} role="tab" href={`#/${t.route}`} aria-selected={route === t.route}>
+                  {t.sub ?? t.label}
+                </a>
+              ))}
+            </div>
+          ) : null}
           {route === null ? (
             <div className="empty">Henüz hiçbir sekmeye yetkiniz yok. Pusula yöneticisinden yetki isteyin.</div>
           ) : route === "canli" ? (
@@ -291,7 +321,7 @@ export function App() {
             <UsersPage me={me} perms={perms} />
           ) : (
             // Tek bileşen: sekme değişince şirket ve tarih seçimi korunur
-            <FinancePage tab={route.slice("finans/".length) as FinanceTab} />
+            <FinancePage tab={route.slice("finans/".length) as FinanceTab} alerts={perms.has("finans/uyarilar")} />
           )}
         </main>
       </div>
