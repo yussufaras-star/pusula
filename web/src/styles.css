@@ -215,11 +215,67 @@ select {
 .brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   padding: 2px 10px;
   font-weight: 650;
-  font-size: 16px;
-  letter-spacing: -0.01em;
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+
+/* Logo: iğne açılışta sallanıp oturur, 9 sn'de bir hafifçe titrer; üstüne gelince yeniden döner. */
+.logo-needle {
+  transform-origin: 12px 12px;
+  transform-box: view-box;
+  animation: logo-settle 2.4s cubic-bezier(0.3, 0.7, 0.3, 1) both, logo-sway 9s ease-in-out 3s infinite;
+}
+
+.brand:hover .logo-needle,
+.brand-btn:hover .logo-needle {
+  animation: logo-spin 1.6s cubic-bezier(0.25, 0.8, 0.3, 1) both;
+}
+
+.logo-ring {
+  transform-origin: 12px 12px;
+  transform-box: view-box;
+  opacity: 0;
+  animation: logo-pulse 9s ease-out 3s infinite;
+}
+
+@keyframes logo-settle {
+  0% { transform: rotate(-200deg); }
+  45% { transform: rotate(28deg); }
+  65% { transform: rotate(-12deg); }
+  82% { transform: rotate(5deg); }
+  100% { transform: rotate(0deg); }
+}
+
+@keyframes logo-spin {
+  0% { transform: rotate(0deg); }
+  60% { transform: rotate(380deg); }
+  80% { transform: rotate(352deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes logo-sway {
+  0%, 88%, 100% { transform: rotate(0deg); }
+  91% { transform: rotate(9deg); }
+  94% { transform: rotate(-5deg); }
+  97% { transform: rotate(2deg); }
+}
+
+@keyframes logo-pulse {
+  0%, 88% { opacity: 0; transform: scale(1); }
+  90% { opacity: 0.5; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.35); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logo-needle,
+  .logo-ring,
+  .brand:hover .logo-needle,
+  .brand-btn:hover .logo-needle {
+    animation: none;
+  }
 }
 
 .brand svg {
