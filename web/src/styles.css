@@ -159,8 +159,25 @@ select {
   padding: 16px 8px;
 }
 
-.frame.collapsed .side-nav,
-.frame.collapsed .side-user {
+/* Daraltılmış menüde yalnız ikonlar kalır (adı üstüne gelince görünür). */
+.frame.collapsed .side-user,
+.frame.collapsed .side-head,
+.frame.collapsed .side-title,
+.frame.collapsed .side-nav .lbl {
+  display: none;
+}
+
+.frame.collapsed .side-nav {
+  align-items: center;
+  margin-right: 0;
+  padding-right: 0;
+}
+
+.frame.collapsed .side-nav a {
+  padding: 8px;
+}
+
+.frame.collapsed .side-nav a[aria-current="page"]::before {
   display: none;
 }
 
@@ -338,6 +355,9 @@ select {
 
 .side-nav a {
   position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   padding: 6px 10px;
   border-radius: 7px;
   color: var(--ink-2);
@@ -357,6 +377,22 @@ select {
   background: color-mix(in srgb, var(--ink) 7%, transparent);
   color: var(--ink);
   font-weight: 550;
+}
+
+.nav-ico {
+  flex: none;
+  opacity: 0.75;
+}
+
+.side-nav a[aria-current="page"] .nav-ico {
+  opacity: 1;
+  color: var(--accent);
+}
+
+.theme-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .side-nav a[aria-current="page"]::before {
