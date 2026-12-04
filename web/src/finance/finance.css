@@ -708,9 +708,53 @@
   letter-spacing: 0;
 }
 
-/* Kayıp zaman şeridinde toplantı, dolu süreden (limon) ayrı renkte */
+/* Renk = sinyal. Normal olan (dolu süre, arama yoğunluğu, doluluk) nötr gri; renk yalnız
+   dikkat isteyende: kayıp kırmızı, toplantı mavi. Limon vurgu eylem ve seçim içindir. */
+[data-area] .legend .sw.tl-dolu,
+[data-area] .tl-dolu {
+  background: #4b4e48;
+}
+
+[data-area] .legend .sw.tl-mola,
+[data-area] .tl-mola {
+  background: #222325;
+}
+
 [data-area] .legend .sw.tl-toplanti,
 [data-area] .tl-toplanti {
+  background: var(--series-2);
+}
+
+[data-area] .strip span.h1 {
+  background: #2a2c2e;
+}
+[data-area] .strip span.h2 {
+  background: #44474a;
+}
+[data-area] .strip span.h3 {
+  background: #6f7274;
+}
+[data-area] .strip span.h4 {
+  background: #b9bbb6;
+}
+
+[data-area] .pace-cell .meter .fill:not(.good):not(.warning):not(.critical) {
+  background: var(--ink-2);
+}
+
+[data-area] .link-btn {
+  color: var(--muted);
+}
+
+[data-area] .link-btn:hover {
+  color: var(--ink);
+}
+
+[data-area] .status.toplantida {
+  background: rgba(143, 166, 255, 0.12);
+}
+
+[data-area] .status .dot.toplantida {
   background: var(--series-2);
 }
 
