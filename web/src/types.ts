@@ -486,6 +486,7 @@ export interface ChurnPayload {
   kaybedilen_gun?: number;
   crm_oncesi?: number;
   baslangic?: string;
+  olcum?: { bas: string | null; bit: string | null };
 }
 
 export interface ChurnItem {

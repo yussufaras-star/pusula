@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from pusula.churn import due_events, monthly_churn, period_churn, plus_months
+from pusula.churn import MEASURE_START, due_events, monthly_churn, period_churn, plus_months
 
 TODAY = date(2026, 10, 13)
 
@@ -245,3 +245,12 @@ def test_early_exit_keeps_switch_day() -> None:
     # Vadeden (1 Ağustos 2026) önce free'ye çekilmiş: erken çıkış, geçiş günü.
     info = {"sales": [(date(2025, 8, 1), "Rexven-Premium")], "paket": "free", "free_since": date(2026, 3, 10)}
     assert contact_events(info, date(2026, 10, 15))[-1]["vade"] == date(2026, 3, 10)
+
+
+def test_measure_start_drops_unobservable_months():
+    # Ekim 2026 öncesi vadeler (yenilemeyen CRM öncesi müşteri görünmez) tabloya girmez.
+    today = date(2026, 12, 4)
+    ev = [{"sonuc": "yeniledi", "vade": date(2026, 6, 5)}, {"sonuc": "kaybedildi", "vade": date(2026, 10, 9)}]
+    rows = monthly_churn(ev, today, since=MEASURE_START)
+    assert rows[0]["ay"] == date(2026, 10, 1)
+    assert sum(r["yeniledi"] for r in rows) == 0 and rows[0]["churn"] == 100.0

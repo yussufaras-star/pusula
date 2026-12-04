@@ -177,6 +177,13 @@ export function ChurnBoard({ owner: fixed }: { owner?: string } = {}) {
   const lost = data.kaybedilen ?? [];
   const due30 = upcoming.filter((r) => (r.kalan_gun ?? 0) <= 30).length;
   const year = data.son_12_ay;
+  // Oran yalnız kapanmış ve vadesi dolanların tamamı görünen aylardan (ör. "Eki–Kas").
+  const span = (() => {
+    const { bas, bit } = data.olcum ?? { bas: null, bit: null };
+    if (!bas || !bit) return "";
+    const f = (d: string) => shortMonth.format(new Date(`${d}T00:00:00Z`));
+    return bas === bit ? f(bas) : `${f(bas)}–${f(bit)}`;
+  })();
   const first = data.yenileme_sirasi?.ilk;
   const later = data.yenileme_sirasi?.sonraki;
   const views: [View, string][] = [
@@ -201,13 +208,13 @@ export function ChurnBoard({ owner: fixed }: { owner?: string } = {}) {
 
       <div className="tiles">
         <StatTile
-          label="Ücretli churn · 12 ay"
+          label={`Ücretli churn${span ? ` · ${span}` : ""}`}
           value={rate(year?.churn)}
           expected={year ? `${int(year.kaybedildi)} / ${int(decided(year))} vadesi dolan yenilemedi` : ""}
           title="Vadesi dolan aboneliklerden yenilenmeyenlerin payı (logo churn). Ücretsiz pakete düşenler de dahil."
         />
         <StatTile
-          label="Tam churn · 12 ay"
+          label={`Tam churn${span ? ` · ${span}` : ""}`}
           value={rate(year?.tam_churn)}
           expected={year ? `${int(year.tamamen)} müşteri Rexven'i tamamen bıraktı` : ""}
           title="Ücretli paketi bırakıp hesabı Inactive olan ya da son 1 yılda mağazasında hiç satış olmayanlar"
@@ -226,7 +233,7 @@ export function ChurnBoard({ owner: fixed }: { owner?: string } = {}) {
           tone={(first?.churn ?? 0) > (later?.churn ?? 0) + 15 ? "warning" : "neutral"}
         />
         <StatTile
-          label="Kaybedilen ciro · 12 ay"
+          label={`Kaybedilen ciro${span ? ` · ${span}` : ""}`}
           value={tlShort(year?.kayip_ciro ?? 0)}
           expected="kaybedilen dönemlerin son abonelik tutarı"
           title="Yenilenmeyen her dönemi açan son abonelik satışının tutarı (CRM öncesi müşterilerde tutar yok)"
@@ -243,7 +250,7 @@ export function ChurnBoard({ owner: fixed }: { owner?: string } = {}) {
       <p className="muted fn-note">
         Yenileme oranı {rate(year?.yenileme)} · iade oranı{" "}
         {refunds[1] ? `%${num((100 * refunds[0]) / refunds[1])}` : "—"} ({int(refunds[0])} iade / {int(refunds[1])} abonelik
-        satışı, 12 ay; iadeler churn'e girmez) · sütunun üzerine gel: ayın ayrıntısı
+        satışı; iadeler churn'e girmez) · süren ay orana girmez · sütunun üzerine gel: ayın ayrıntısı
       </p>
 
       <div className="chips churn-views" role="tablist" aria-label="Görünüm">
@@ -327,7 +334,10 @@ export function ChurnBoard({ owner: fixed }: { owner?: string } = {}) {
           CRM'de satışı görülen müşterinin ilk yılının sonu. Deals'teki her Re-Co satışı yenilemedir; Zoho'da paketi Premium /
           Plus / Elite olan da yenilemiş sayılır ({int(year?.yeniledi_paket ?? 0)} yenileme yalnız bu alandan görünüyor).
           CRM öncesi müşteriler ({int(data.crm_oncesi ?? 0)}) Zoho'daki abonelik bitişinden kurulur. Abonelik satışı:{" "}
-          {data.packages?.join(", ")}. Tablo Ocak 2026'dan başlar.
+          {data.packages?.join(", ")}. Ölçüm Ekim 2026'dan başlar: CRM Ekim 2025'te açıldı, CRM'de satışı görülen ilk
+          abonelikler Ekim 2026'da doldu. Öncesindeki aylarda yenileyenler Re-Co satışından görünüyor ama yenilemeyen CRM öncesi
+          müşteriler görünmüyordu; o aylar churn'ü olduğundan düşük gösterirdi. CRM öncesi müşterinin ilk CRM satışı da aynı
+          nedenle orana girmez. Süren ay oran dışıdır.
         </p>
       </details>
     </>
