@@ -132,7 +132,7 @@ export function App() {
   const route = hashRoute && allowed(hashRoute) ? hashRoute : first;
   const area = route ? areaOf(route) : "satis";
 
-  // Finans bölümünün kendi teması var (finance/finance.css): kökte bölüm işareti
+  // Ortak koyu tema finance/finance.css içinde; kökte bölüm işareti
   const financeArea = area === "finans";
   useEffect(() => {
     document.documentElement.dataset.area = financeArea ? "finans" : "satis";

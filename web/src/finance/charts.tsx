@@ -37,89 +37,89 @@ export function CompanyKey({ id }: { id: CompanyId }) {
   );
 }
 
-// --- bakiye seyri ------------------------------------------------------------------
+// --- genel bakış: tek çizgi nakit -----------------------------------------------------
 
-/** Şirket başına USD bakiye çizgisi; birden çok şirkette toplam da çizilir. */
-export function BalanceChart({ history, ids }: { history: Overview["history"]; ids: CompanyId[] }) {
-  const W = NARROW;
+/** Genel bakışın büyük grafiği: seçili kapsamın toplam nakdi, tek çizgi ve altı yumuşak dolgu. */
+export function CashArea({ history, pick }: { history: Overview["history"]; pick: CompanyId | "total" }) {
+  const W = WIDE;
+  const H = 300;
   const [hover, setHover] = useState<number | null>(null);
   if (history.length < 2) return <div className="empty">Veri yetersiz.</div>;
-  const H = 240;
-  const showTotal = ids.length > 1;
-  const values = history.flatMap((p) => [...ids.map((c) => p[c] ?? 0), showTotal ? p.total : 0]);
-  const axis = niceScale(Math.min(...values), Math.max(...values));
-  const y = scale(axis.lo, axis.hi, H);
-  const iw = W - PAD.left - PAD.right;
-  const x = (i: number) => PAD.left + (i / (history.length - 1)) * iw;
-  const path = (get: (i: number) => number) => history.map((_, i) => `${i ? "L" : "M"}${x(i)},${y(get(i))}`).join("");
-  const every = Math.max(1, Math.ceil(history.length / 8));
-  const h = hover === null ? null : history[hover];
+  const get = (i: number) => (pick === "total" ? history[i].total : (history[i][pick] ?? 0));
+  const vals = history.map((_, i) => get(i));
+  const lo = Math.min(...vals);
+  const hi = Math.max(...vals);
+  const pad = (hi - lo) * 0.12 || Math.abs(hi) * 0.1 || 1;
+  const P = { top: 18, bottom: 28, left: 12, right: 24 };
+  const ih = H - P.top - P.bottom;
+  const y = (v: number) => P.top + ih - ((v - (lo - pad)) / (hi + pad - (lo - pad))) * ih;
+  const iw = W - P.left - P.right;
+  const x = (i: number) => P.left + (i / (history.length - 1)) * iw;
+  const line = history.map((_, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(get(i)).toFixed(1)}`).join("");
+  const area = `${line}L${x(history.length - 1)},${H - P.bottom}L${x(0)},${H - P.bottom}Z`;
+  const last = history.length - 1;
+  const every = Math.max(1, Math.ceil(history.length / 6));
+  const at = hover ?? last;
 
   return (
-    <div className="chart">
+    <div className="chart cash-area">
       <svg
         viewBox={`0 0 ${W} ${H}`}
+        preserveAspectRatio="none"
         role="img"
         aria-label="Nakit seyri"
         onMouseMove={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
           const px = ((e.clientX - box.left) / box.width) * W;
-          const i = Math.round(((px - PAD.left) / iw) * (history.length - 1));
-          setHover(Math.max(0, Math.min(history.length - 1, i)));
+          setHover(Math.max(0, Math.min(last, Math.round(((px - P.left) / iw) * last))));
         }}
         onMouseLeave={() => setHover(null)}
       >
-        <Grid ticks={axis.ticks} y={y} W={W} />
+        <defs>
+          <linearGradient id="cash-fill" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {[0.25, 0.5, 0.75].map((f) => (
+          <line key={f} x1={P.left} x2={W - P.right} y1={P.top + ih * f} y2={P.top + ih * f} className="gridline" />
+        ))}
+        <path d={area} fill="url(#cash-fill)" />
+        <path d={line} fill="none" stroke="var(--accent)" strokeWidth={2} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+        {hover !== null ? <line x1={x(at)} x2={x(at)} y1={P.top} y2={H - P.bottom} className="crosshair" vectorEffect="non-scaling-stroke" /> : null}
+      </svg>
+      <span
+        className="cash-dot"
+        style={{
+          left: `${(x(at) / W) * 100}%`,
+          top: `${(y(get(at)) / H) * 100}%`,
+        }}
+      />
+      <div className="cash-ticks">
         {history.map((p, i) =>
-          i % every === (history.length - 1) % every ? (
-            <text key={p.day} x={x(i)} y={H - 8} textAnchor="middle" className="tick">
+          i % every === last % every ? (
+            <span key={p.day} style={{ left: `${(x(i) / W) * 100}%` }}>
               {dayS(p.day)}
-            </text>
+            </span>
           ) : null,
         )}
-        {ids.map((c) => (
-          <path key={c} d={path((i) => history[i][c] ?? 0)} fill="none" stroke={companyColor(c)} strokeWidth={2} strokeLinejoin="round" />
-        ))}
-        {showTotal ? (
-          <path d={path((i) => history[i].total)} fill="none" className="fin-total" strokeWidth={2} strokeDasharray="5 4" />
-        ) : null}
-        {hover !== null ? (
-          <>
-            <line x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={H - PAD.bottom} className="crosshair" />
-            {ids.map((c) => (
-              <circle key={c} cx={x(hover)} cy={y(history[hover][c] ?? 0)} r={4} fill={companyColor(c)} className="ring" />
-            ))}
-          </>
-        ) : null}
-      </svg>
-      {h && hover !== null ? (
-        <div className="tooltip" style={{ left: `${(x(hover) / W) * 100}%`, top: `${(PAD.top / H) * 100}%`, transform: "translate(-50%, 0)" }}>
-          <div className="t-head">{dayS(h.day)}</div>
-          {ids.map((c) => (
-            <div key={c} className="t-row">
-              <span>{COMPANY_SHORT[c]}</span>
-              <b>{usd(h[c] ?? 0)}</b>
-            </div>
-          ))}
-          {showTotal ? (
-            <div className="t-row">
-              <span>Toplam</span>
-              <b>{usd(h.total)}</b>
-            </div>
-          ) : null}
+      </div>
+      {hover !== null ? (
+        <div
+          className="tooltip"
+          style={{
+            left: `${(x(at) / W) * 100}%`,
+            top: 0,
+            transform: "translate(-50%, 0)",
+          }}
+        >
+          <div className="t-head">{dayS(history[at].day)}</div>
+          <div className="t-row">
+            <span>Nakit</span>
+            <b>{usd(get(at))}</b>
+          </div>
         </div>
       ) : null}
-      <div className="legend fin-legend">
-        {ids.map((c) => (
-          <CompanyKey key={c} id={c} />
-        ))}
-        {showTotal ? (
-          <span className="key">
-            <span className="ln dashed" />
-            Toplam
-          </span>
-        ) : null}
-      </div>
     </div>
   );
 }

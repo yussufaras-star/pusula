@@ -132,8 +132,9 @@ export function FinancePage({ tab }: { tab: FinanceTab }) {
         <Loading error={meta.error} />
       ) : tab === "genel" ? (
         <>
-          <MonthlyCard tick={props.tick} scope={scope} />
-          <OverviewTab {...props} meta={meta.data} />
+          <OverviewTab {...props} meta={meta.data}>
+            <MonthlyCard tick={props.tick} scope={scope} />
+          </OverviewTab>
           <Part title="Kararlar">
             <DecisionsTab {...props} meta={meta.data} />
           </Part>
