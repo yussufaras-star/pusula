@@ -1,84 +1,101 @@
-/* Finans bölümü teması: koyu, ince çizgili, rakam odaklı (finans terminali).
-   App kökte <html data-area="finans"> verir; satış bölümü etkilenmez.
+/* Pusula teması (satış ve finans ortak): nötr siyah zemin, tek limon vurgu, yumuşak köşeli
+   kartlar, rakamlar sabit genişlikte. App kökte <html data-area="satis|finans"> verir.
    styles.css'ten sonra yüklenir: aynı özgüllükteki tema değişkenlerini ezer.
-   Tema kullanıcının açık/koyu tercihinden bağımsız hep koyudur. */
+   Tema kullanıcının açık/koyu tercihinden bağımsız hep koyudur. Cliq'e giden PNG kartları
+   ayrı çizilir (açık), bundan etkilenmez. */
 
-:root[data-area="finans"] {
+:root[data-area] {
   color-scheme: dark;
-  --page: #0a0d12;
-  --surface: #0f141b;
-  --surface-2: #161c25;
-  --ink: #e8ecf2;
-  --ink-2: #a9b2bf;
-  --muted: #6f7a89;
-  --grid: #1c232d;
-  --axis: #2a3340;
-  --border: #1f2731;
-  --accent: #4f8cff;
-  --accent-soft: #16294a;
-  --series-1: #4f8cff;
-  --series-2: #f08a4b;
-  --series-ref: #a9b2bf;
-  --good: #33c58a;
-  --good-ink: #3fd394;
-  --warning: #e7b14a;
-  --critical: #f0616d;
-  --critical-ink: #ff7a84;
-  --good-wash: rgba(51, 197, 138, 0.12);
-  --warning-wash: rgba(231, 177, 74, 0.1);
-  --critical-wash: rgba(240, 97, 109, 0.12);
-  --heat-0: #161c25;
-  --heat-1: #16294a;
-  --heat-2: #1f4a8a;
-  --heat-3: #4f8cff;
-  --heat-4: #a9c6ff;
-  --co-llc: #4f8cff;
-  --co-gmbh: #f08a4b;
-  --co-tr: #33c58a;
+  --page: #08090a;
+  --surface: #111213;
+  --surface-2: #1a1b1d;
+  --ink: #f2f2ee;
+  --ink-2: #b5b6af;
+  --muted: #74756f;
+  --grid: #1d1e20;
+  --axis: #2b2c2e;
+  --border: rgba(255, 255, 255, 0.075);
+  --accent: #d6f26b;
+  --accent-ink: #0b0c08;
+  --accent-soft: rgba(214, 242, 107, 0.14);
+  --series-1: #d6f26b;
+  --series-2: #8fa6ff;
+  --series-ref: #b5b6af;
+  --good: #6fdc8c;
+  --good-ink: #7fe39a;
+  --warning: #f2c14e;
+  --serious: #f2994a;
+  --critical: #ff6b6b;
+  --critical-ink: #ff8585;
+  --good-wash: rgba(111, 220, 140, 0.12);
+  --warning-wash: rgba(242, 193, 78, 0.12);
+  --critical-wash: rgba(255, 107, 107, 0.12);
+  --heat-0: #1a1b1d;
+  --heat-1: #2f3a14;
+  --heat-2: #56701f;
+  --heat-3: #9cc23c;
+  --heat-4: #d6f26b;
+  --co-llc: #8fa6ff;
+  --co-gmbh: #f2994a;
+  --co-tr: #6fdc8c;
+  --fin-in: #b9a6ff;
+  --fin-out: #6b6c66;
   --shadow: none;
-  --radius: 6px;
+  --radius: 16px;
   --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Consolas, monospace;
   --fin-label: 11px;
 }
 
-[data-area="finans"] body {
+[data-area] body {
   font-size: 13.5px;
   font-feature-settings: "tnum" 1, "cv11" 1;
 }
 
+/* Rakamlar: büyük değerler sabit genişlikli yazıyla (göz hizası kayar değil) */
+[data-area] .tile .value,
+[data-area] .fin-hero-value,
+[data-area] .fin-co-value,
+[data-area] .num {
+  font-family: var(--mono);
+  font-feature-settings: "zero" 0;
+}
+
 /* --- kabuk: yan menü ------------------------------------------------------- */
 
-[data-area="finans"] .sidebar {
-  background: #0c1016;
+[data-area] .sidebar {
+  background: #0b0c0d;
+  border-right: 1px solid var(--border);
 }
 
-[data-area="finans"] .side-nav a {
-  border-radius: 4px;
+[data-area] .side-nav a {
+  border-radius: 8px;
   color: var(--muted);
 }
 
-[data-area="finans"] .side-nav a:hover {
+[data-area] .side-nav a:hover {
   background: transparent;
   color: var(--ink);
 }
 
-[data-area="finans"] .side-nav a[aria-current="page"] {
+[data-area] .side-nav a[aria-current="page"] {
   background: var(--surface-2);
   color: var(--ink);
+  border-radius: 10px;
 }
 
-[data-area="finans"] .seg {
+[data-area] .seg {
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--border);
-  border-radius: 6px;
+  border-radius: 12px;
 }
 
-[data-area="finans"] .seg button {
-  border-radius: 4px;
+[data-area] .seg button {
+  border-radius: 9px;
   color: var(--muted);
 }
 
-[data-area="finans"] .seg button[aria-selected="true"] {
+[data-area] .seg button[aria-selected="true"] {
   background: var(--surface-2);
   box-shadow: none;
   color: var(--ink);
@@ -86,13 +103,13 @@
 
 /* --- sayfa başlığı ------------------------------------------------------------------------ */
 
-[data-area="finans"] .page-head h1 {
+[data-area] .page-head h1 {
   font-size: 22px;
   font-weight: 600;
   letter-spacing: -0.015em;
 }
 
-[data-area="finans"] .page-head .sub {
+[data-area] .page-head .sub {
   color: var(--muted);
 }
 
@@ -107,12 +124,12 @@
   margin-bottom: 4px;
 }
 
-[data-area="finans"] .fin-part-head {
+[data-area] .fin-part-head {
   border-top: 1px solid var(--border);
   padding-top: 24px;
 }
 
-[data-area="finans"] .fin-part-head h2 {
+[data-area] .fin-part-head h2 {
   font-size: var(--fin-label);
   font-weight: 600;
   letter-spacing: 0.12em;
@@ -122,18 +139,18 @@
 
 /* --- yüzeyler: kart yerine çizgiyle ayrılan paneller --------------------------------------- */
 
-[data-area="finans"] .card {
+[data-area] .card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
 
-[data-area="finans"] .card-head {
+[data-area] .card-head {
   padding: 12px 16px 10px;
   border-bottom: 1px solid var(--border);
 }
 
-[data-area="finans"] .card-head h2 {
+[data-area] .card-head h2 {
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -141,13 +158,13 @@
   color: var(--ink-2);
 }
 
-[data-area="finans"] .card-body {
+[data-area] .card-body {
   padding: 12px 16px 14px;
 }
 
 /* --- KPI şeridi: kutular tek şeritte, aralarında ince çizgi -------------------------------- */
 
-[data-area="finans"] .tiles {
+[data-area] .tiles {
   gap: 0;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -155,23 +172,23 @@
   overflow: hidden;
 }
 
-[data-area="finans"] .tiles > .tile,
-[data-area="finans"] .tiles > .skeleton {
+[data-area] .tiles > .tile,
+[data-area] .tiles > .skeleton {
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: inset -1px 0 0 var(--border);
 }
 
-[data-area="finans"] .tiles > .tile:last-child {
+[data-area] .tiles > .tile:last-child {
   box-shadow: none;
 }
 
-[data-area="finans"] .tile {
+[data-area] .tile {
   padding: 14px 18px;
 }
 
-[data-area="finans"] .tile .label {
+[data-area] .tile .label {
   font-size: var(--fin-label);
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -179,19 +196,19 @@
   color: var(--muted);
 }
 
-[data-area="finans"] .tile .value {
+[data-area] .tile .value {
   font-size: 26px;
   font-weight: 500;
   letter-spacing: -0.02em;
 }
 
-[data-area="finans"] .tile .foot {
+[data-area] .tile .foot {
   color: var(--muted);
 }
 
 /* --- genel bakış: büyük rakam + şirket defteri --------------------------------------------- */
 
-[data-area="finans"] .fin-hero {
+[data-area] .fin-hero {
   gap: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -199,18 +216,18 @@
   overflow: hidden;
 }
 
-[data-area="finans"] .fin-hero > .card {
+[data-area] .fin-hero > .card {
   border: 0;
   border-radius: 0;
   background: transparent;
 }
 
-[data-area="finans"] .fin-hero-main {
+[data-area] .fin-hero-main {
   padding: 22px 24px;
   box-shadow: inset -1px 0 0 var(--border);
 }
 
-[data-area="finans"] .fin-hero .label {
+[data-area] .fin-hero .label {
   font-size: var(--fin-label);
   font-weight: 600;
   letter-spacing: 0.12em;
@@ -218,18 +235,18 @@
   color: var(--muted);
 }
 
-[data-area="finans"] .fin-hero-value {
+[data-area] .fin-hero-value {
   font-size: 52px;
   font-weight: 300;
   letter-spacing: -0.035em;
   margin: 8px 0 6px;
 }
 
-[data-area="finans"] .fin-cards {
+[data-area] .fin-cards {
   gap: 0;
 }
 
-[data-area="finans"] .fin-co {
+[data-area] .fin-co {
   border-top: 0;
   border-radius: 0;
   border: 0;
@@ -238,12 +255,12 @@
   box-shadow: inset -1px 0 0 var(--border);
 }
 
-[data-area="finans"] .fin-co:last-child {
+[data-area] .fin-co:last-child {
   box-shadow: none;
 }
 
 /* Şirket rengi üst çizgi yerine adın önünde nokta */
-[data-area="finans"] .fin-co .label::before {
+[data-area] .fin-co .label::before {
   content: "";
   display: inline-block;
   width: 7px;
@@ -254,14 +271,14 @@
   background: var(--fin-co, var(--muted));
 }
 
-[data-area="finans"] .fin-co-value {
+[data-area] .fin-co-value {
   font-size: 24px;
   font-weight: 400;
 }
 
 /* --- tablolar: yoğun, sağa hizalı, ince çizgi --------------------------------------------- */
 
-[data-area="finans"] .board th {
+[data-area] .board th {
   font-size: var(--fin-label);
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -271,110 +288,110 @@
   padding: 8px 10px;
 }
 
-[data-area="finans"] .board td {
+[data-area] .board td {
   padding: 8px 10px;
   border-bottom: 1px solid var(--grid);
 }
 
-[data-area="finans"] .board tbody tr:hover td {
+[data-area] .board tbody tr:hover td {
   background: rgba(255, 255, 255, 0.02);
 }
 
-[data-area="finans"] .fin-table td.neg,
-[data-area="finans"] .fin-neg {
+[data-area] .fin-table td.neg,
+[data-area] .fin-neg {
   color: var(--critical-ink);
 }
 
-[data-area="finans"] .fin-pos {
+[data-area] .fin-pos {
   color: var(--good-ink);
 }
 
 /* --- kontroller ----------------------------------------------------------------------------- */
 
-[data-area="finans"] .btn {
-  border-radius: 6px;
+[data-area] .btn {
+  border-radius: 10px;
   background: transparent;
   border-color: var(--border);
   color: var(--ink-2);
 }
 
-[data-area="finans"] .btn:hover {
+[data-area] .btn:hover {
   background: var(--surface-2);
   color: var(--ink);
 }
 
-[data-area="finans"] .btn.primary {
-  background: var(--ink);
-  color: var(--page);
-  border-color: var(--ink);
+[data-area] .btn.primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
 }
 
-[data-area="finans"] .btn.primary:hover {
-  background: #ffffff;
+[data-area] .btn.primary:hover {
+  background: #e3f78f;
 }
 
-[data-area="finans"] .chip {
-  border-radius: 4px;
+[data-area] .chip {
+  border-radius: 8px;
   background: transparent;
   color: var(--muted);
   border-color: transparent;
   padding: 4px 10px;
 }
 
-[data-area="finans"] .chip:hover {
+[data-area] .chip:hover {
   color: var(--ink);
   background: var(--surface-2);
 }
 
-[data-area="finans"] .chip.on,
-[data-area="finans"] .chip[aria-checked="true"] {
+[data-area] .chip.on,
+[data-area] .chip[aria-checked="true"] {
   background: var(--surface-2);
   border-color: var(--border);
   color: var(--ink);
 }
 
-[data-area="finans"] .badge {
-  border-radius: 3px;
+[data-area] .badge {
+  border-radius: 999px;
   font-weight: 500;
   letter-spacing: 0.02em;
 }
 
-[data-area="finans"] .banner {
+[data-area] .banner {
   border-radius: var(--radius);
   border: 1px solid rgba(231, 177, 74, 0.25);
   color: var(--ink-2);
 }
 
-[data-area="finans"] .banner.error {
+[data-area] .banner.error {
   border-color: rgba(240, 97, 109, 0.3);
 }
 
-[data-area="finans"] input,
-[data-area="finans"] select {
+[data-area] input,
+[data-area] select {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 10px;
   color: var(--ink);
 }
 
-[data-area="finans"] .skeleton {
+[data-area] .skeleton {
   border-radius: 0;
 }
 
 @media (max-width: 900px) {
-  [data-area="finans"] .fin-hero-main {
+  [data-area] .fin-hero-main {
     box-shadow: inset 0 -1px 0 var(--border);
   }
-  [data-area="finans"] .fin-hero-value {
+  [data-area] .fin-hero-value {
     font-size: 38px;
   }
-  [data-area="finans"] .tiles > .tile {
+  [data-area] .tiles > .tile {
     box-shadow: inset -1px -1px 0 var(--border);
   }
 }
 
 /* Kutu sayısı sekmeden sekmeye değişir (4-5): şerit tek satırda esner */
-[data-area="finans"] .tiles.fin-tiles {
+[data-area] .tiles.fin-tiles {
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
 }
 
@@ -394,4 +411,310 @@
 }
 .share-big .fin-split {
   grid-template-columns: 1fr;
+}
+
+/* --- genel bakış (premium düzen): büyük nakit + yan kart, aylık KPI şeridi ------------------- */
+
+.gn-top {
+  display: grid;
+  grid-template-columns: minmax(0, 2.1fr) minmax(280px, 1fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.gn-hero {
+  padding: 22px 24px 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.gn-hero-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.gn-label {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.gn-value {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-family: var(--mono);
+  font-size: 52px;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+  margin: 8px 0 6px;
+  color: var(--ink);
+}
+
+.gn-chip {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.gn-chip.up {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.gn-chip.down {
+  background: var(--critical-wash);
+  color: var(--critical-ink);
+}
+
+.gn-sub {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.gn-sub b {
+  font-family: var(--mono);
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+.cash-area {
+  position: relative;
+  margin: 18px -24px 0;
+}
+
+.cash-area svg {
+  display: block;
+  width: 100%;
+  height: 260px;
+}
+
+.cash-area .gridline {
+  stroke: var(--grid);
+  stroke-dasharray: 2 6;
+}
+
+.cash-dot {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px rgba(214, 242, 107, 0.18);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.cash-ticks {
+  position: relative;
+  height: 22px;
+  margin: -24px 24px 0;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.cash-ticks span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.gn-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 6px -24px 0;
+  border-top: 1px solid var(--border);
+}
+
+.gn-strip > div {
+  padding: 14px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-shadow: inset -1px 0 0 var(--border);
+}
+
+.gn-strip > div:last-child {
+  box-shadow: none;
+}
+
+.gn-strip span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.gn-strip b {
+  font-family: var(--mono);
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.gn-strip small {
+  font-family: var(--font);
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.gn-side {
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.gn-side-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 10px;
+}
+
+.gn-side-head h2 {
+  font-size: 14.5px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.gn-side-head a {
+  color: var(--accent);
+  font-size: 12.5px;
+  text-decoration: none;
+}
+
+.gn-side-sep {
+  margin-top: 14px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.gn-cos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.gn-cos li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--grid);
+}
+
+.gn-cos li:last-child {
+  border-bottom: 0;
+}
+
+.gn-co-name::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 8px;
+  background: var(--fin-co, var(--muted));
+}
+
+.gn-cos .muted {
+  font-size: 11.5px;
+  margin-left: 16px;
+}
+
+.gn-cos b {
+  font-family: var(--mono);
+  font-weight: 500;
+  font-size: 14px;
+}
+
+.gn-alerts {
+  max-height: 260px;
+  overflow: auto;
+}
+
+.gn-month {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.gn-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.gn-kpi {
+  padding: 18px 20px;
+}
+
+.gn-kpi-value {
+  font-family: var(--mono);
+  font-size: 26px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  margin: 10px 0 8px;
+}
+
+.gn-kpi-foot {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.gn-kpi-foot.accent {
+  color: var(--accent);
+}
+
+@media (max-width: 1100px) {
+  .gn-top {
+    grid-template-columns: 1fr;
+  }
+  .gn-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .gn-value {
+    font-size: 36px;
+    flex-wrap: wrap;
+  }
+  .gn-hero-head {
+    flex-direction: column;
+  }
+  .gn-strip {
+    grid-template-columns: 1fr;
+  }
+  .gn-strip > div {
+    box-shadow: inset 0 -1px 0 var(--border);
+  }
+  .gn-kpis {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Değerin yanındaki birim/yazı (ör. "8 görüşmede", "/5") düz yazıyla kalır */
+[data-area] .tile .value small {
+  font-family: var(--font);
+  letter-spacing: 0;
+}
+
+/* Kayıp zaman şeridinde toplantı, dolu süreden (limon) ayrı renkte */
+[data-area] .legend .sw.tl-toplanti,
+[data-area] .tl-toplanti {
+  background: var(--series-2);
+}
+
+/* Sütun başlıkları rakam değil: düz yazı */
+[data-area] th.num {
+  font-family: var(--font);
 }

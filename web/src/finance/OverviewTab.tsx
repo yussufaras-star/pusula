@@ -1,22 +1,21 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
-import { StatTile } from "../components/StatTile";
-import { BalanceChart } from "./charts";
+import { CashArea } from "./charts";
 import { COMPANY_SHORT, companyColor, day, istanbulToday, money, short, signed, usd, when } from "./format";
 import type { Overview } from "./types";
-import { FxNote, Loading, PRESETS, presetRange, remember, scopeIds, store, useFin, type Preset, type TabProps } from "./ui";
+import { FxNote, Loading, PRESETS, presetRange, remember, store, useFin, type Preset, type TabProps } from "./ui";
 
 type Span = Exclude<Preset, "ozel">;
 const SPANS = PRESETS.filter((p): p is (typeof PRESETS)[number] & { key: Span } => p.key !== "ozel");
 
-/** Genel bakış: bugünkü nakit ve uyarılar. Dönem seçimi yalnız nakit seyrini ve ona bağlı iki rakamı etkiler; seçici o kartta durur. */
-export function OverviewTab({ scope, meta, tick }: TabProps) {
+/** Genel bakış: büyük nakit rakamı ve seyri, yanda şirketler ve uyarılar; altına aylık sonuç (children) gelir.
+ * Dönem seçimi yalnız nakit seyrini ve ona bağlı rakamları etkiler; seçici o kartta durur. */
+export function OverviewTab({ scope, tick, children }: TabProps & { children?: ReactNode }) {
   const [span, setSpan] = useState<Span>(() => remember<Span>("genel.span", "6", ["3", "6", "12", "yil"]));
   const [start] = presetRange(span, istanbulToday());
   const spanDef = SPANS.find((p) => p.key === span) ?? SPANS[1];
   const { data, error } = useFin<Overview>(`/api/finance/overview?company=${scope}&start=${start}`, tick);
   if (!data) return <Loading error={error} />;
-  const ids = scopeIds(scope, meta);
   const a = data.alerts;
   const noAccounts = data.companies.every((c) => c.accounts === 0);
 
@@ -30,7 +29,12 @@ export function OverviewTab({ scope, meta, tick }: TabProps) {
     );
   }
 
-  const alerts: { tone: "critical" | "warning"; title: string; text: string; href?: string }[] = [];
+  const alerts: {
+    tone: "critical" | "warning";
+    title: string;
+    text: string;
+    href?: string;
+  }[] = [];
   if (a.cash_gap) {
     alerts.push({
       tone: "critical",
@@ -48,7 +52,12 @@ export function OverviewTab({ scope, meta, tick }: TabProps) {
     });
   }
   for (const s of a.sync_errors) {
-    alerts.push({ tone: "warning", title: `${s.name} senkronize olmadı`, text: s.error, href: "#/finans/hesaplar" });
+    alerts.push({
+      tone: "warning",
+      title: `${s.name} senkronize olmadı`,
+      text: s.error,
+      href: "#/finans/hesaplar",
+    });
   }
   if (a.stale.length) {
     alerts.push({
@@ -62,48 +71,30 @@ export function OverviewTab({ scope, meta, tick }: TabProps) {
     alerts.push({ tone: "warning", title: w.name, text: w.warning });
   }
 
+  const prev = data.cash_usd - data.change_usd;
+  const pct = prev > 0 ? Math.round((data.change_usd / prev) * 1000) / 10 : null;
+  const up = data.change_usd >= 0;
+
   return (
     <>
       <FxNote missing={data.missing_fx} />
-      <div className="fin-hero">
-        <section className="card fin-hero-main">
-          <div className="label">{scope === "all" ? "Konsolide nakit" : `${COMPANY_SHORT[scope]} nakit`} · bugün</div>
-          <div className="fin-hero-value">{usd(data.cash_usd)}</div>
-          <div className="muted">
-            {spanDef.since.charAt(0).toUpperCase() + spanDef.since.slice(1)} {signed(data.change_usd)} · aktif hesapların güncel bakiyesi, son kurla
-          </div>
-        </section>
-        <div className="fin-cards">
-          {data.companies.map((c) => (
-            <section key={c.id} className="card fin-co" style={{ borderTopColor: companyColor(c.id), ["--fin-co" as string]: companyColor(c.id) }}>
-              <div className="label">{c.name}</div>
-              <div className="fin-co-value">{usd(c.cash_usd)}</div>
-              <div className="muted">
-                {c.currency !== "USD" ? `${money(c.cash_local, c.currency)} · ` : ""}
-                {c.accounts} hesap
+      <div className="gn-top">
+        <section className="card gn-hero">
+          <div className="gn-hero-head">
+            <div>
+              <div className="gn-label">{scope === "all" ? "Toplam nakit · tüm hesaplar" : `${COMPANY_SHORT[scope]} nakit`} · bugün</div>
+              <div className="gn-value">
+                {usd(data.cash_usd)}
+                {pct !== null ? (
+                  <span className={`gn-chip ${up ? "up" : "down"}`}>
+                    {up ? "↑" : "↓"} %{Math.abs(pct).toLocaleString("tr-TR")}
+                  </span>
+                ) : null}
               </div>
-            </section>
-          ))}
-        </div>
-      </div>
-
-      <div className="tiles fin-tiles">
-        <StatTile label={`Net akış · ${span === "yil" ? "bu yıl" : `son ${spanDef.label}`}`} value={short(data.net_flow_usd)} expected="transferler hariç" tone={data.net_flow_usd >= 0 ? "good" : "critical"} badge={data.net_flow_usd >= 0 ? "pozitif" : "negatif"} />
-        <StatTile
-          label="13 haftada en düşük kasa"
-          value={data.lowest ? short(data.lowest.close) : "—"}
-          expected={data.lowest ? `${day(data.lowest.week)} haftası` : "veri yetersiz"}
-          tone={data.lowest && data.lowest.close < 0 ? "critical" : "neutral"}
-          badge={data.lowest && data.lowest.close < 0 ? "açık var" : undefined}
-        />
-        <StatTile label="Aksiyon bekleyen karar" value={data.open_actions} expected="durum: aksiyon" />
-        <StatTile label="Senkron sorunu" value={a.sync_errors.length + a.stale.length} expected="hata veya eski veri" tone={a.sync_errors.length ? "warning" : "neutral"} badge={a.sync_errors.length ? "bak" : undefined} />
-      </div>
-
-      <div className="grid-2">
-        <section className="card">
-          <div className="card-head">
-            <h2>Nakit seyri</h2>
+              <div className="gn-sub">
+                <b>{signed(data.change_usd)}</b> {spanDef.since} · aktif hesapların güncel bakiyesi, son kurla
+              </div>
+            </div>
             <div className="seg small" role="tablist" aria-label="Dönem">
               {SPANS.map((p) => (
                 <button
@@ -119,40 +110,72 @@ export function OverviewTab({ scope, meta, tick }: TabProps) {
                 </button>
               ))}
             </div>
-            <span className="hint fin-head-note">haftalık, USD · o günün kuruyla</span>
           </div>
-          <div className="card-body">
-            <BalanceChart history={data.history} ids={ids} />
+          <CashArea history={data.history} pick={scope === "all" ? "total" : scope} />
+          <div className="gn-strip">
+            <div>
+              <span>Net akış · {span === "yil" ? "bu yıl" : `son ${spanDef.label}`}</span>
+              <b className={data.net_flow_usd >= 0 ? "fin-pos" : "fin-neg"}>{signed(data.net_flow_usd)}</b>
+            </div>
+            <div>
+              <span>13 haftada en düşük kasa</span>
+              <b className={data.lowest && data.lowest.close < 0 ? "fin-neg" : ""}>
+                {data.lowest ? short(data.lowest.close) : "—"}
+                {data.lowest ? <small> · {day(data.lowest.week)} haftası</small> : null}
+              </b>
+            </div>
+            <div>
+              <span>Aksiyon bekleyen karar</span>
+              <b>{data.open_actions}</b>
+            </div>
           </div>
         </section>
-        <section className="card">
-          <div className="card-head">
+
+        <aside className="card gn-side">
+          <div className="gn-side-head">
+            <h2>Şirketler</h2>
+            <a href="#/finans/hesaplar">Hesaplar</a>
+          </div>
+          <ul className="gn-cos">
+            {data.companies.map((c) => (
+              <li key={c.id} style={{ ["--fin-co" as string]: companyColor(c.id) }}>
+                <div>
+                  <div className="gn-co-name">{c.name}</div>
+                  <div className="muted">
+                    {c.currency !== "USD" ? `${money(c.cash_local, c.currency)} · ` : ""}
+                    {c.accounts} hesap
+                  </div>
+                </div>
+                <b>{usd(c.cash_usd)}</b>
+              </li>
+            ))}
+          </ul>
+          <div className="gn-side-head gn-side-sep">
             <h2>Uyarılar</h2>
-            <span className="hint">{alerts.length ? `${alerts.length} madde` : "yok"}</span>
+            <span className="muted">{alerts.length ? `${alerts.length} madde` : "yok"}</span>
           </div>
-          <div className="card-body">
-            {alerts.length ? (
-              <ul className="alerts">
-                {alerts.map((al, i) => (
-                  <li key={i} className={al.tone}>
-                    <span className="ico" aria-hidden>
-                      {al.tone === "critical" ? "!" : "•"}
-                    </span>
-                    <div>
-                      <div className="a-title">{al.title}</div>
-                      <div className="a-text">
-                        {al.text} {al.href ? <a href={al.href}>Git</a> : null}
-                      </div>
+          {alerts.length ? (
+            <ul className="alerts gn-alerts">
+              {alerts.map((al, i) => (
+                <li key={i} className={al.tone}>
+                  <span className="ico" aria-hidden>
+                    {al.tone === "critical" ? "!" : "•"}
+                  </span>
+                  <div>
+                    <div className="a-title">{al.title}</div>
+                    <div className="a-text">
+                      {al.text} {al.href ? <a href={al.href}>Git</a> : null}
                     </div>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <div className="empty">Açık uyarı yok.</div>
-            )}
-          </div>
-        </section>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="empty">Açık uyarı yok.</div>
+          )}
+        </aside>
       </div>
+      {children}
     </>
   );
 }
