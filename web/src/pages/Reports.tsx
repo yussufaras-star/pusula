@@ -10,6 +10,7 @@ import { LeadCiro } from "../components/LeadCiro";
 import { LeadFlow } from "../components/LeadFlow";
 import { ago, duration, int, num, pct, tl, tlShort } from "../format";
 import type { CiroMonth, Me, ReportRow, SalesReport } from "../types";
+import { Loader } from "../components/Loader";
 
 type Preset = "bu_ay" | "gecen_ay" | "son_30" | "son_90";
 
@@ -114,11 +115,7 @@ export function ReportsPage({ me }: { me: Me }) {
       ) : null}
 
       {!data || !a || !b ? (
-        <div className="tiles">
-          {Array.from({ length: 4 }, (_, i) => (
-            <div key={i} className="skeleton" />
-          ))}
-        </div>
+        <Loader />
       ) : (
         <Fragment key={reloadTick}>
           <div className="tiles">

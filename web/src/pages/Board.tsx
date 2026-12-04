@@ -15,6 +15,7 @@ import type {
   OkrStatus,
   OkrUnit,
 } from "../types";
+import { Loader } from "../components/Loader";
 
 // OKRs: ekip ve kişisel Objective / Key Result panosu.
 // Hesap pusula/okr.py'dedir; burada yalnız gösterim ve formlar var.
@@ -189,11 +190,7 @@ export function BoardPage({ me }: { me: Me }) {
       {error ? <div className="banner error">Pano alınamadı: {error.message}</div> : null}
 
       {!data ? (
-        <div className="tiles">
-          {Array.from({ length: 4 }, (_, i) => (
-            <div key={i} className="skeleton" />
-          ))}
-        </div>
+        <Loader />
       ) : (
         <>
           <PeriodStrip board={data} />

@@ -3,6 +3,7 @@ import { useEffect, type ReactNode } from "react";
 import { usePolling } from "../api";
 import { addDays, COMPANY_SHORT, companyColor } from "./format";
 import type { CompanyId, Meta, Scope } from "./types";
+import { Loader } from "../components/Loader";
 
 export interface TabProps {
   scope: Scope;
@@ -40,13 +41,7 @@ export function FxNote({ missing }: { missing: string[] }) {
 
 export function Loading({ error }: { error?: { message: string } | null }) {
   if (error) return <div className="banner error">Veri alınamadı: {error.message}</div>;
-  return (
-    <div className="tiles">
-      {Array.from({ length: 4 }, (_, i) => (
-        <div key={i} className="skeleton" />
-      ))}
-    </div>
-  );
+  return <Loader />;
 }
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
