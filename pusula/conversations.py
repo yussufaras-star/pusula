@@ -923,11 +923,21 @@ Puanlama ("sonar"):
 - Müşteri müsait olmadığını söylediyse, görüşme 2 dk altındaysa ve CRM çağrı sonucu "Randevu
   Alındı", "Geri Dönüş" ya da "Toplantı Planlandı" ise B39'u puanlama: geri arama CRM'e işlenmiş,
   ayrıca not beklenmez. Sonuç girilmemişse B39 her zamanki gibi puanlanır.
-- Ödeme gücü engeli: müşteri tutarı ödeyemeyeceğini net söylerse ("ödeyemem", "bütçem yok") bu
-  bir değer itirazı değil ödeme itirazıdır. B20'yi puanlama; B23'ü puanla. Rexven'de taksit ve
-  daha düşük paket (Plus) var: temsilci bunlardan birini sunmadıysa B23 2 ve altıdır; "dogrusu"nda
-  taksit ya da Plus'ı tutar yazmadan anabilirsin. Aynı anı başka davranışlarda yeniden
-  cezalandırma: kök hata bütçeyi erken öğrenmemekse bunu B06'da puanla.
+- Fiyat itirazı ile ödeme gücü engelini kanıta göre ayır; "pahalı" demek tek başına ödeme gücü
+  engeli değildir.
+  * Ödeme gücü engeli (itiraz tipi "odeme"): müşteri parayı veremeyeceğini kendi durumuyla birlikte
+    söyler (gelir yok, işsiz, borç, "bu parayı bulamam", "bütçem yok"); çoğunlukla görüşmede daha
+    önce de maddi sinyal verir. B20'yi puanlama; B23'ü puanla. Rexven'de taksit ve daha düşük paket
+    (Plus) var: temsilci bunlardan birini sunmadıysa B23 2 ve altıdır; "dogrusu"nda taksit ya da
+    Plus'ı tutar yazmadan anabilirsin.
+  * Fiyat itirazı (tip "fiyat"): durumundan söz etmeden "pahalı", "çok yüksek", "indirim var mı",
+    başka fiyatla kıyas. Pazarlık, değeri görmeme ya da kibarca "istemiyorum" olabilir. B20'yi
+    puanla (önce değer); B23'ü yalnız müşteri ödeme yolunu ayrıca konuşursa puanla.
+  * Belirsizse fiyat itirazı say. Temsilcinin bahane ile gerçek engeli ayırmak için sorduğu soru
+    (ör. "Sizi düşündüren tutarın kendisi mi, yoksa yatırımın geri dönüşü mü?") B19'dur; sormadıysa
+    B19'u düşük puanla.
+  Aynı anı başka davranışlarda yeniden cezalandırma: kök hata bütçeyi erken öğrenmemekse bunu
+  B06'da puanla.
 
 CRM notu ("crm"):
 - Temsilcinin bu görüşme için notu yoksa not_var=false, C1-C6 hepsi 0, yorum kısa.
@@ -961,6 +971,7 @@ Diğer kurallar:
 - Türkçe, kısa ve somut yaz. özet en fazla 3 cümle; madde başına bir cümle."""
 
 
+# Puanlama kuralları ortaktır: yalnız tanıtım ve davranış tanımları değişir (test bunu denetler).
 ANALYSIS_SYSTEM_ELDE = ANALYSIS_SYSTEM
 for _old, _new in (
     (

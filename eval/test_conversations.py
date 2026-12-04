@@ -372,3 +372,11 @@ def test_elde_tutma_cagrisi_crm_kaydindan() -> None:
     assert row["direction"] == "outbound" and row["duration_sec"] == 1532 and row["event_id"] is None
     assert cv.retention_call_row({**record, "Call_Duration_in_seconds": 5, "Call_Duration": "00:05"}) is None
     assert cv.retention_call_row({**record, "Voice_Recording__s": None}) is None
+
+
+def test_scoring_rules_shared_with_retention_team() -> None:
+    # Yönetici (4 Aralık 2026): SONAR-41 puanlama düzeltmeleri elde tutmaya da uygulanır.
+    rules = [line for line in cv.ANALYSIS_SYSTEM.splitlines() if line.startswith(("- ", "  * "))]
+    replaced = ("- musteri.ilgi", "- Transkript satış görüşmesi değilse")
+    missing = [r for r in rules if not r.startswith(replaced) and r not in cv.ANALYSIS_SYSTEM_ELDE]
+    assert missing == []
