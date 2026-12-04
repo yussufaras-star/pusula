@@ -445,10 +445,15 @@ export interface ChurnMonth {
   ay: string;
   vadesi_gelen: number;
   yeniledi: number;
+  yeniledi_paket: number;
   kaybedildi: number;
   geri_kazanildi: number;
+  ucretsiz: number;
+  tamamen: number;
   bekliyor: number;
+  kayip_ciro: number;
   churn: number | null;
+  tam_churn: number | null;
   iade: number;
   satis: number;
   iade_orani: number | null;
@@ -456,9 +461,15 @@ export interface ChurnMonth {
 
 export interface ChurnPeriod {
   yeniledi: number;
+  yeniledi_paket: number;
   kaybedildi: number;
   geri_kazanildi: number;
+  ucretsiz: number;
+  tamamen: number;
+  kayip_ciro: number;
   churn: number | null;
+  tam_churn: number | null;
+  yenileme: number | null;
 }
 
 export interface ChurnPayload {
@@ -466,6 +477,7 @@ export interface ChurnPayload {
   aylar?: ChurnMonth[];
   son_12_ay?: ChurnPeriod;
   bu_yil?: ChurnPeriod;
+  yenileme_sirasi?: { ilk: ChurnPeriod; sonraki: ChurnPeriod };
   musteri?: number;
   packages?: string[];
   yaklasan?: ChurnItem[];
@@ -489,6 +501,9 @@ export interface ChurnItem {
   crm_oncesi?: boolean;
   free?: boolean;
   paket_zoho?: string | null;
+  son1?: number | null;
+  tutar?: number;
+  durum?: "ucretsiz" | "tamamen" | "geri_kazanildi";
 }
 
 // pusula/paket.py load_paket.

@@ -31,21 +31,21 @@ export function RetentionPage() {
 
       <section className="card">
         <div className="card-head">
-          <h2>Re-Co · yenileme ve abonelik takibi</h2>
-          <span className="hint">mevcut müşteriler satıyor mu, yeniledi mi · abonelik bitişine göre süz · isme tıkla: CRM kişi kartı</span>
+          <h2>Churn</h2>
+          <span className="hint">ücretli churn ve tam churn · vade ayına göre yenileme kohortu · isme tıkla: CRM kişi kartı</span>
         </div>
         <div className="card-body">
-          <RecoBoard owner={owner} />
+          <ChurnBoard owner={owner} />
         </div>
       </section>
 
       <section className="card">
         <div className="card-head">
-          <h2>Churn</h2>
-          <span className="hint">aboneliği dolup yenilemeyen müşteriler · aylık ve 12 aylık</span>
+          <h2>Re-Co · yenileme ve abonelik takibi</h2>
+          <span className="hint">mevcut müşteriler satıyor mu, yeniledi mi · abonelik bitişine göre süz · isme tıkla: CRM kişi kartı</span>
         </div>
         <div className="card-body">
-          <ChurnBoard owner={owner} />
+          <RecoBoard owner={owner} />
         </div>
       </section>
 

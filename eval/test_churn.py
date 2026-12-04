@@ -187,9 +187,9 @@ def test_only_premium_plus_are_active() -> None:
     assert contact_events({**lapsed, "paket": "Premium"}, today)[-1]["sonuc"] == "yeniledi"
     # Paket boş: satış tarihine göre (kaybedildi).
     assert contact_events({**lapsed, "paket": None}, today)[-1]["sonuc"] == "kaybedildi"
-    # Inactive: geçiş gününe kaybedildi.
+    # Inactive, vadeden (1 Ağustos) sonra çekilmiş: kayıp vade gününe (CRM geç güncellendi).
     out = contact_events({**lapsed, "paket": "Inactive", "free_since": date(2026, 9, 1)}, today)
-    assert out[-1] == {"vade": date(2026, 9, 1), "sonuc": "kaybedildi", "geri_kazanildi": False, "free": True}
+    assert out[-1] == {"vade": date(2026, 8, 1), "sonuc": "kaybedildi", "geri_kazanildi": False, "free": True}
 
 
 def test_emptied_package_is_free() -> None:
@@ -210,3 +210,38 @@ def test_emptied_package_is_free() -> None:
     # Hiç paket girilmemiş yeni satış: tarihe göre bekliyor.
     new = {"sales": [(date(2026, 9, 1), "Rexven-Premium")], "paket": None, "free_since": None}
     assert contact_events(new, today)[-1]["sonuc"] == "bekliyor"
+
+
+def test_paid_and_full_churn_split() -> None:
+    from pusula.churn import lost_state, monthly_churn, period_churn, sale_amount
+
+    lost = {"sonuc": "kaybedildi", "geri_kazanildi": False, "vade": date(2026, 9, 1)}
+    # Ücretsiz pakette satışa devam eden: ücretli churn ama tam churn değil.
+    assert lost_state({"paket": "free", "son1": 40}, lost) == "ucretsiz"
+    assert lost_state({"paket": None, "son1": 3}, lost) == "ucretsiz"
+    # Satışı olmayan ya da Inactive: tamamen gitti.
+    assert lost_state({"paket": "Freemium", "son1": 0}, lost) == "tamamen"
+    assert lost_state({"paket": "Inactive", "son1": 90}, lost) == "tamamen"
+    assert lost_state({"paket": "free", "son1": 5}, {**lost, "geri_kazanildi": True}) == "geri_kazanildi"
+    info = {"amounts": [(date(2025, 3, 1), 30000.0), (date(2025, 9, 1), 44000.0)]}
+    assert sale_amount(info, date(2026, 9, 1)) == 44000.0 and sale_amount(info, date(2025, 1, 1)) == 0.0
+    today = date(2026, 10, 15)
+    ev = [
+        {**lost, "durum": "ucretsiz", "tutar": 44000.0},
+        {**lost, "durum": "tamamen", "tutar": 40000.0},
+        {"sonuc": "yeniledi", "vade": date(2026, 9, 5)},
+        {"sonuc": "yeniledi", "vade": date(2026, 9, 9)},
+    ]
+    sep = next(r for r in monthly_churn(ev, today) if r["ay"] == date(2026, 9, 1))
+    assert (sep["kaybedildi"], sep["ucretsiz"], sep["tamamen"], sep["churn"], sep["tam_churn"]) == (2, 1, 1, 50.0, 25.0)
+    assert sep["kayip_ciro"] == 84000.0
+    p = period_churn([sep])
+    assert (p["churn"], p["tam_churn"], p["yenileme"], p["kayip_ciro"]) == (50.0, 25.0, 50.0, 84000.0)
+
+
+def test_early_exit_keeps_switch_day() -> None:
+    from pusula.churn import contact_events
+
+    # Vadeden (1 Ağustos 2026) önce free'ye çekilmiş: erken çıkış, geçiş günü.
+    info = {"sales": [(date(2025, 8, 1), "Rexven-Premium")], "paket": "free", "free_since": date(2026, 3, 10)}
+    assert contact_events(info, date(2026, 10, 15))[-1]["vade"] == date(2026, 3, 10)

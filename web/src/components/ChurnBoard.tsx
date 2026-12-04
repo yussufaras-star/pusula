@@ -1,11 +1,12 @@
 import { useState } from "react";
 
 import { usePolling } from "../api";
-import { crmContact, int, num } from "../format";
+import { crmContact, int, num, tl, tlShort } from "../format";
 import { StatTile } from "./StatTile";
-import type { ChurnItem, ChurnPayload, ChurnPeriod } from "../types";
+import type { ChurnItem, ChurnMonth, ChurnPayload, ChurnPeriod } from "../types";
 
 const monthFmt = new Intl.DateTimeFormat("tr-TR", { month: "long", year: "numeric", timeZone: "UTC" });
+const shortMonth = new Intl.DateTimeFormat("tr-TR", { month: "short", timeZone: "UTC" });
 const dayFmt = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const day = (iso: string) => dayFmt.format(new Date(`${iso}T00:00:00Z`));
 const OWNERS = ["Nihat Kemer", "Burcu Özkan"];
@@ -17,15 +18,67 @@ const LIST_SHOWN = 10;
 
 const rate = (v: number | null | undefined) => (v === null || v === undefined ? "—" : `%${num(v)}`);
 
-function periodNote(p: ChurnPeriod | undefined): string {
-  if (!p) return "";
-  return `${int(p.kaybedildi)} kaybedildi · ${int(p.yeniledi)} yeniledi · ${int(p.geri_kazanildi)} geri kazanıldı`;
-}
+/** Vade ayındaki sonuçlar: grafik dilimleri, lejant ve tablo aynı sırayı kullanır. */
+const OUTCOMES = [
+  { key: "yeniledi", label: "Yeniledi", cls: "co-renewed" },
+  { key: "geri_kazanildi", label: "Geri kazanıldı", cls: "co-won" },
+  { key: "ucretsiz", label: "Ücretsize düştü, satışa devam", cls: "co-free" },
+  { key: "tamamen", label: "Tamamen gitti", cls: "co-gone" },
+  { key: "bekliyor", label: "Vadesi gelmedi", cls: "co-wait" },
+] as const;
+
+const STATE_LABEL: Record<string, string> = {
+  ucretsiz: "Ücretsizde, satışa devam",
+  tamamen: "Tamamen gitti",
+  geri_kazanildi: "Geri kazanıldı",
+};
 
 function dueTone(days: number): string {
   if (days <= 7) return "critical";
   if (days <= 30) return "warning";
   return "neutral";
+}
+
+/** Vade ayına göre yenileme kohortu: her sütun o ay aboneliği dolan müşteriler. */
+function ChurnChart({ months, thisMonth }: { months: ChurnMonth[]; thisMonth: string }) {
+  const max = Math.max(1, ...months.map((m) => m.vadesi_gelen));
+  return (
+    <figure className="churn-chart" aria-label="Aylık yenileme ve churn">
+      <div className="cc-plot">
+        {months.map((m) => {
+          const future = m.ay > thisMonth;
+          const tip = [
+            monthFmt.format(new Date(`${m.ay}T00:00:00Z`)),
+            `${int(m.vadesi_gelen)} müşterinin vadesi`,
+            ...OUTCOMES.filter((o) => m[o.key] > 0).map((o) => `${o.label}: ${int(m[o.key])}`),
+            m.churn === null ? "" : `Ücretli churn %${num(m.churn)} · tam churn %${num(m.tam_churn)}`,
+          ]
+            .filter(Boolean)
+            .join("\n");
+          return (
+            <div key={m.ay} className={`cc-col${future ? " future" : ""}`} title={tip}>
+              <div className="cc-rate">{m.churn === null ? "" : `%${num(m.churn)}`}</div>
+              <div className="cc-bar" style={{ height: `${(100 * m.vadesi_gelen) / max}%` }}>
+                {OUTCOMES.map((o) =>
+                  m[o.key] > 0 ? <div key={o.key} className={`cc-seg ${o.cls}`} style={{ flexGrow: m[o.key] }} /> : null,
+                )}
+              </div>
+              <div className="cc-label">{shortMonth.format(new Date(`${m.ay}T00:00:00Z`))}</div>
+            </div>
+          );
+        })}
+      </div>
+      <figcaption className="cc-legend">
+        {OUTCOMES.map((o) => (
+          <span key={o.key}>
+            <i className={`cc-swatch ${o.cls}`} aria-hidden />
+            {o.label}
+          </span>
+        ))}
+        <span className="muted">· sütunun üstü: ücretli churn</span>
+      </figcaption>
+    </figure>
+  );
 }
 
 /** Müşteri iş listesi: yaklaşan vadeler (yenileme araması) veya kaybedilenler (geri kazanma). */
@@ -46,10 +99,12 @@ function ItemTable({ items, kind }: { items: ChurnItem[]; kind: "yaklasan" | "ka
             <th>Müşteri</th>
             <th>Sahip</th>
             <th>Son paket</th>
+            {kind === "kaybedilen" ? <th>Bugün</th> : null}
+            <th className="num" title="Müşterinin kendi mağazasında son 1 yıldaki satış adedi">Mağaza satışı</th>
             <th className="num">Son satış</th>
+            <th className="num" title="Dönemi açan son abonelik satışının tutarı">Tutar</th>
             <th className="num">Vade</th>
             <th className="num">{kind === "yaklasan" ? "Kalan" : "Geçen"}</th>
-            <th className="num" title="Bu müşteriye yapılan abonelik satışı">Satış</th>
           </tr>
         </thead>
         <tbody>
@@ -60,11 +115,20 @@ function ItemTable({ items, kind }: { items: ChurnItem[]; kind: "yaklasan" | "ka
                   {r.musteri}
                 </a>
                 {r.crm_oncesi ? <span className="sub">CRM öncesi müşteri</span> : null}
-                {r.free ? <span className="sub">Paketi Premium / Plus değil ({r.paket_zoho ?? "boşaltıldı"})</span> : null}
+                {r.free ? <span className="sub">Zoho paketi: {r.paket_zoho ?? "boşaltıldı"}</span> : null}
               </td>
               <td>{r.sahip ?? <span className="muted">—</span>}</td>
               <td>{r.paket ?? "—"}</td>
+              {kind === "kaybedilen" ? (
+                <td>
+                  <span className={`badge ${r.durum === "tamamen" ? "critical" : r.durum === "ucretsiz" ? "warning" : "good"}`}>
+                    {STATE_LABEL[r.durum ?? ""] ?? "—"}
+                  </span>
+                </td>
+              ) : null}
+              <td className="num">{r.son1 ? int(r.son1) : <span className="muted">0</span>}</td>
               <td className="num muted">{day(r.son_satis)}</td>
+              <td className="num">{r.tutar ? tl(r.tutar) : <span className="muted">—</span>}</td>
               <td className="num">{day(r.vade)}</td>
               <td className="num">
                 {kind === "yaklasan" ? (
@@ -72,12 +136,11 @@ function ItemTable({ items, kind }: { items: ChurnItem[]; kind: "yaklasan" | "ka
                     {r.kalan_gun === 0 ? "bugün" : `${int(r.kalan_gun)} gün`}
                   </span>
                 ) : (r.gecen_gun ?? 0) < 0 ? (
-                  <span className="badge critical" title="Vadesi gelmeden free'ye çekildi">free</span>
+                  <span className="badge critical" title="Vadesi gelmeden ücretli paketten çıktı">erken çıkış</span>
                 ) : (
                   <span className="badge critical">{int(r.gecen_gun)} gün</span>
                 )}
               </td>
-              <td className="num">{int(r.satis_sayisi)}</td>
             </tr>
           ))}
         </tbody>
@@ -91,7 +154,9 @@ function ItemTable({ items, kind }: { items: ChurnItem[]; kind: "yaklasan" | "ka
   );
 }
 
-/** Churn: iş listeleri (yaklaşan vadeler, kaybedilenler) ve aylık tablo.
+const decided = (p: ChurnPeriod | undefined) => (p ? p.yeniledi + p.kaybedildi : 0);
+
+/** Churn: yenileme kohortu (vade ayı), ücretli / tam churn ayrımı, iş listeleri.
  * owner verilirse kişi sayfa düzeyinde seçilmiştir; pano kendi seçimini göstermez. */
 export function ChurnBoard({ owner: fixed }: { owner?: string } = {}) {
   const [picked, setOwner] = useState("");
@@ -104,13 +169,16 @@ export function ChurnBoard({ owner: fixed }: { owner?: string } = {}) {
 
   const months = data.aylar ?? [];
   const thisMonth = `${new Date().toISOString().slice(0, 7)}-01`;
-  const current = months.find((m) => m.ay === thisMonth);
   // Veri olmayan aylar (CRM öncesi vadeler) tabloyu boş satırla doldurmasın.
   const shown = months.filter((m) => m.satis > 0 || m.vadesi_gelen > 0);
+  const charted = months.filter((m) => m.vadesi_gelen > 0);
   const refunds = months.reduce((a, m) => (m.ay <= thisMonth ? [a[0] + m.iade, a[1] + m.satis] : a), [0, 0]);
   const upcoming = data.yaklasan ?? [];
   const lost = data.kaybedilen ?? [];
   const due30 = upcoming.filter((r) => (r.kalan_gun ?? 0) <= 30).length;
+  const year = data.son_12_ay;
+  const first = data.yenileme_sirasi?.ilk;
+  const later = data.yenileme_sirasi?.sonraki;
   const views: [View, string][] = [
     ["yaklasan", `Yaklaşan vadeler · ${upcoming.length}`],
     ["kaybedilen", `Kaybedilenler · ${lost.length}`],
@@ -133,27 +201,50 @@ export function ChurnBoard({ owner: fixed }: { owner?: string } = {}) {
 
       <div className="tiles">
         <StatTile
+          label="Ücretli churn · 12 ay"
+          value={rate(year?.churn)}
+          expected={year ? `${int(year.kaybedildi)} / ${int(decided(year))} vadesi dolan yenilemedi` : ""}
+          title="Vadesi dolan aboneliklerden yenilenmeyenlerin payı (logo churn). Ücretsiz pakete düşenler de dahil."
+        />
+        <StatTile
+          label="Tam churn · 12 ay"
+          value={rate(year?.tam_churn)}
+          expected={year ? `${int(year.tamamen)} müşteri Rexven'i tamamen bıraktı` : ""}
+          title="Ücretli paketi bırakıp hesabı Inactive olan ya da son 1 yılda mağazasında hiç satış olmayanlar"
+        />
+        <StatTile
+          label="Ücretsize düşen"
+          value={int(year?.ucretsiz ?? 0)}
+          expected={year?.kaybedildi ? `kaybedilenlerin ${rate((100 * year.ucretsiz) / year.kaybedildi)}'i satışa devam ediyor` : "—"}
+          title="Ücretli paketi bıraktı ama ücretsiz pakette mağazasında satış yapmaya devam ediyor: geri kazanma için en sıcak liste"
+        />
+        <StatTile
+          label="İlk yenilemede churn"
+          value={rate(first?.churn)}
+          expected={`sonraki yenilemelerde ${rate(later?.churn)}`}
+          title="İlk yılını bitiren müşterilerin yenilememe oranı; sonraki yıllardakiyle ayrı izlenir"
+          tone={(first?.churn ?? 0) > (later?.churn ?? 0) + 15 ? "warning" : "neutral"}
+        />
+        <StatTile
+          label="Kaybedilen ciro · 12 ay"
+          value={tlShort(year?.kayip_ciro ?? 0)}
+          expected="kaybedilen dönemlerin son abonelik tutarı"
+          title="Yenilenmeyen her dönemi açan son abonelik satışının tutarı (CRM öncesi müşterilerde tutar yok)"
+        />
+        <StatTile
           label="30 günde vadesi dolan"
           value={int(due30)}
           expected={`${int(upcoming.length)} müşteri ${int(data.yaklasan_gun ?? 60)} günde`}
           tone={due30 ? "warning" : "neutral"}
         />
-        <StatTile
-          label="Bu ay churn"
-          value={rate(current?.churn)}
-          expected={
-            current
-              ? `${int(current.kaybedildi)} kayıp · ${int(current.yeniledi)} yeniledi · ${int(current.bekliyor)} bekliyor`
-              : ""
-          }
-        />
-        <StatTile label="2026 churn" value={rate(data.bu_yil?.churn)} expected={periodNote(data.bu_yil)} />
-        <StatTile
-          label="İade oranı"
-          value={refunds[1] ? `%${num((100 * refunds[0]) / refunds[1])}` : "—"}
-          expected={`${int(refunds[0])} iade / ${int(refunds[1])} satış · 12 ay`}
-        />
       </div>
+
+      {charted.length ? <ChurnChart months={charted} thisMonth={thisMonth} /> : null}
+      <p className="muted fn-note">
+        Yenileme oranı {rate(year?.yenileme)} · iade oranı{" "}
+        {refunds[1] ? `%${num((100 * refunds[0]) / refunds[1])}` : "—"} ({int(refunds[0])} iade / {int(refunds[1])} abonelik
+        satışı, 12 ay; iadeler churn'e girmez) · sütunun üzerine gel: ayın ayrıntısı
+      </p>
 
       <div className="chips churn-views" role="tablist" aria-label="Görünüm">
         {views.map(([k, label]) => (
@@ -174,8 +265,8 @@ export function ChurnBoard({ owner: fixed }: { owner?: string } = {}) {
       ) : view === "kaybedilen" ? (
         <>
           <p className="muted fn-note">
-            Son {int(data.kaybedilen_gun ?? 120)} günde vadesi geçip yenilemeyen ve geri de dönmeyen müşteriler ile Zoho'da
-            paketi Premium / Plus dışına çekilenler (vade = free'ye geçiş günü): geri kazanma listesi, en yeni kayıp önce.
+            Son {int(data.kaybedilen_gun ?? 120)} günde yenilemeyen ve geri dönmeyen müşteriler, en yeni kayıp önce. "Ücretsizde,
+            satışa devam" edenler geri kazanma için önce aranmalı: e-ticarete devam ediyorlar, yalnız ücretli paketi bıraktılar.
           </p>
           <ItemTable items={lost} kind="kaybedilen" />
         </>
@@ -188,12 +279,14 @@ export function ChurnBoard({ owner: fixed }: { owner?: string } = {}) {
                 <th className="num">Vadesi dolan</th>
                 <th className="num">Yeniledi</th>
                 <th className="num">Kaybedildi</th>
-                <th className="num">Churn</th>
-                <th className="num" title="Vadeden sonra yeniden satın alan">Geri kazanıldı</th>
+                <th className="num" title="Ücretli paketi bıraktı, satışa devam ediyor">Ücretsize düştü</th>
+                <th className="num">Tamamen gitti</th>
+                <th className="num">Ücretli churn</th>
+                <th className="num">Tam churn</th>
+                <th className="num">Kaybedilen ciro</th>
                 <th className="num" title="Vade günü henüz gelmedi">Bekliyor</th>
                 <th className="num">Satış</th>
                 <th className="num">İade</th>
-                <th className="num">İade oranı</th>
               </tr>
             </thead>
             <tbody>
@@ -208,12 +301,14 @@ export function ChurnBoard({ owner: fixed }: { owner?: string } = {}) {
                     <td className="num">{m.vadesi_gelen ? int(m.vadesi_gelen) : <span className="muted">—</span>}</td>
                     <td className="num">{m.yeniledi ? int(m.yeniledi) : "—"}</td>
                     <td className="num">{m.kaybedildi ? <b className="warn-text">{int(m.kaybedildi)}</b> : "—"}</td>
+                    <td className="num">{m.ucretsiz ? int(m.ucretsiz) : "—"}</td>
+                    <td className="num">{m.tamamen ? int(m.tamamen) : "—"}</td>
                     <td className="num">{m.churn === null ? <span className="muted">—</span> : <b>{rate(m.churn)}</b>}</td>
-                    <td className="num">{m.geri_kazanildi ? int(m.geri_kazanildi) : "—"}</td>
+                    <td className="num">{rate(m.tam_churn)}</td>
+                    <td className="num">{m.kayip_ciro ? tlShort(m.kayip_ciro) : "—"}</td>
                     <td className="num muted">{m.bekliyor ? int(m.bekliyor) : "—"}</td>
                     <td className="num">{m.satis ? int(m.satis) : "—"}</td>
-                    <td className="num">{m.iade ? int(m.iade) : "—"}</td>
-                    <td className="num">{rate(m.iade_orani)}</td>
+                    <td className="num">{m.iade ? `${int(m.iade)} · ${rate(m.iade_orani)}` : "—"}</td>
                   </tr>
                 );
               })}
@@ -221,16 +316,20 @@ export function ChurnBoard({ owner: fixed }: { owner?: string } = {}) {
           </table>
         </div>
       )}
-      <p className="muted fn-note">
-        Churn: aboneliği (satıştan 12 ay) o ay dolan müşterilerden vade gününe kadar yeni abonelik satışı olmayanlar; ek süre
-        yok. Oran yalnız vadesi geçmiş olanlar üzerinden (bekleyenler hariç). Abonelik satışı: {data.packages?.join(", ")}.
-        CRM öncesi müşteriler ({int(data.crm_oncesi ?? 0)}) Zoho müşteri kaydındaki abonelik bitişinden kurulur: CRM'de
-        satışı yoksa vade abonelik bitişi, Re-Co (veya başka abonelik) satışı varsa o satış kendi ayına "yeniledi" yazılır.
-        Deals'teki her Re-Co satışı yenilemedir: vadeden sonra da gelse "yeniledi" sayılır. Zoho'da paketi Premium /
-        Plus olmayan (free, Freemium, Inactive, Premium'dan boşaltılmış) müşteri yenilememiştir: pakete geçtiği güne (Re-Co yapmadığı ay)
-        "kaybedildi" yazılır. Paketi Premium / Plus / Elite olan, CRM'de yenilemesi görünmese de "yeniledi" sayılır;
-        paketi hiç girilmemiş olan satış tarihlerine göre hesaplanır. Tablo Ocak 2026'dan başlar.
-      </p>
+      <details className="fn-note muted churn-how">
+        <summary>Nasıl hesaplanır</summary>
+        <p>
+          Yenileme kohortu: her abonelik satıştan 12 ay sürer; kayıp aboneliğin bittiği aya yazılır (vadeden önce ücretli
+          paketten çıkan, çıktığı güne). Ek süre yok; oran yalnız vadesi geçmişler üzerinden. Ücretli churn = yenilemeyen /
+          vadesi dolan. Kaybedilen müşteri bugünkü durumuna göre ayrılır: <b>ücretsize düştü</b> (paket free / Freemium /
+          boş, son 1 yılda mağazasında satış var), <b>tamamen gitti</b> (hesap Inactive ya da son 1 yılda hiç satış yok),{" "}
+          <b>geri kazanıldı</b> (sonradan yeniden abonelik aldı). Tam churn = tamamen gidenler / vadesi dolan. İlk yenileme:
+          CRM'de satışı görülen müşterinin ilk yılının sonu. Deals'teki her Re-Co satışı yenilemedir; Zoho'da paketi Premium /
+          Plus / Elite olan da yenilemiş sayılır ({int(year?.yeniledi_paket ?? 0)} yenileme yalnız bu alandan görünüyor).
+          CRM öncesi müşteriler ({int(data.crm_oncesi ?? 0)}) Zoho'daki abonelik bitişinden kurulur. Abonelik satışı:{" "}
+          {data.packages?.join(", ")}. Tablo Ocak 2026'dan başlar.
+        </p>
+      </details>
     </>
   );
 }
