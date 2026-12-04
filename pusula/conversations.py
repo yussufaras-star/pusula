@@ -267,6 +267,7 @@ def call_row(event: dict[str, Any]) -> dict[str, Any] | None:
             "subject": meta.get("subject"),
             "outcome_key": meta.get("outcome_key"),
             "call_status": meta.get("call_status"),
+            "description": meta.get("description"),
         },
     }
 
@@ -323,7 +324,7 @@ def _collect_calls(conn: Any, start: datetime, end: datetime) -> dict[str, Any]:
 
 RETENTION_CALL_FIELDS = (
     "id", "Owner", "Call_Start_Time", "Call_Type", "Call_Duration_in_seconds", "Call_Duration", "Call_Result",
-    "Gelen_Arama_Sonucu", "Call_Purpose", "Subject", "Who_Id", "What_Id", "Voice_Recording__s",
+    "Gelen_Arama_Sonucu", "Call_Purpose", "Subject", "Who_Id", "What_Id", "Voice_Recording__s", "Description",
 )
 
 
@@ -354,6 +355,8 @@ def retention_call_row(record: dict[str, Any]) -> dict[str, Any] | None:
             "gelen_arama_sonucu": record.get("Gelen_Arama_Sonucu"),
             "call_purpose": record.get("Call_Purpose"),
             "subject": record.get("Subject"),
+            # Çağrı kaydı açıklaması; edinmede events.body, burada CRM notu gibi okunur.
+            "description": record.get("Description"),
         },
     })
 
@@ -650,7 +653,7 @@ def _pending(conn: Any, week_start: date, status: str, limit: int | None) -> lis
     start, end = week_bounds(week_start)
     cur = conn.execute(
         f"""
-        SELECT c.*, r.full_name AS rep_name, e.body AS event_body FROM conv_items c
+        SELECT c.*, r.full_name AS rep_name, coalesce(e.body, c.meta->>'description') AS event_body FROM conv_items c
         LEFT JOIN reps r ON r.org_id = c.org_id AND r.rep_id = c.rep_id
         LEFT JOIN events e ON e.id = c.event_id
         WHERE c.org_id = %s
@@ -2000,7 +2003,7 @@ def load_item(item_id: int) -> dict[str, Any] | None:
             """
             SELECT c.id, c.kind, c.rep_id, r.full_name AS rep_name, c.customer, c.occurred_at,
                    c.duration_sec, c.crm_outcome, c.status, c.error, c.analysis, c.transcript,
-                   c.speakers, c.stt_provider, c.ai_model, c.lead_id, e.body AS event_body
+                   c.speakers, c.stt_provider, c.ai_model, c.lead_id, coalesce(e.body, c.meta->>'description') AS event_body
             FROM conv_items c LEFT JOIN reps r ON r.org_id = c.org_id AND r.rep_id = c.rep_id
             LEFT JOIN events e ON e.id = c.event_id
             WHERE c.org_id = %s AND c.id = %s
