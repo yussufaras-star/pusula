@@ -35,6 +35,20 @@ free kuralına girer. Paketi Premium / Plus / Elite olan müşteri kaybedilmemi�
 CRM'de yenileme satışı görünmese de vadesi geçen dönemi "yeniledi" sayılır.
 Paket alanı boş müşteri: Premium'dan boşa çekildiyse free'dir (boşa çekildiği
 gün kaybedildi); hiç paket girilmemişse (çoğu yeni satış) satış tarihlerine göre.
+
+Kayıp ayı (4 Aralık): sektördeki yenileme kohortu gibi kayıp aboneliğin bittiği
+aya yazılır. Paket vadeden ÖNCE free'ye çekildiyse (erken çıkış) geçiş gününe;
+vadeden SONRA çekildiyse (CRM geç güncellendi) vade gününe. Böylece CRM'deki toplu
+paket düzeltmeleri aylık oranı bozmaz.
+
+Ücretli churn ve tam churn (yönetici, 4 Aralık): kaybedilen her müşteri bugünkü
+durumuna göre üçe ayrılır —
+- geri_kazanildi: vadeden sonra yeniden abonelik aldı;
+- ucretsiz: ücretli paketi bıraktı ama Rexven'de e-ticarete devam ediyor (son 1
+  yılda mağazasında satış var; paket free / Freemium / boş);
+- tamamen: hesabı Inactive ya da son 1 yılda hiç satışı yok.
+Ücretli churn = kaybedilen / vadesi dolan; tam churn = tamamen / vadesi dolan.
+Kaybedilen ciro: kaybedilen dönemi açan son abonelik satışının tutarı.
 """
 
 from __future__ import annotations
@@ -127,34 +141,62 @@ def pre_crm_start(
     return plus_months(due, -TERM_MONTHS) if due else None
 
 
+LOST_STATES = ("ucretsiz", "tamamen", "geri_kazanildi")
+
+
+def lost_state(info: dict[str, Any], event: dict[str, Any]) -> str:
+    """Saf: kaybedilen dönemin bugünkü sonucu (LOST_STATES)."""
+    if event.get("geri_kazanildi") or is_active(info.get("paket")):
+        return "geri_kazanildi"
+    if (info.get("paket") or "").strip().lower() == "inactive":
+        return "tamamen"
+    return "ucretsiz" if (info.get("son1") or 0) > 0 else "tamamen"
+
+
+def sale_amount(info: dict[str, Any], day: date) -> float:
+    """Saf: o güne kadarki son abonelik satışının tutarı (yoksa 0)."""
+    amounts = [a for d, a in info.get("amounts") or [] if d <= day]
+    return float(amounts[-1]) if amounts else 0.0
+
+
 def monthly_churn(events: Iterable[dict[str, Any]], today: date, months_back: int = 12, months_ahead: int = 3) -> list[dict[str, Any]]:
-    """Saf: vade olayları → ay satırları (en fazla 12 ay geri, Ocak 2026'dan; + önümüzdeki 3 ay)."""
+    """Saf: vade olayları → ay satırları (en fazla 12 ay geri, Ocak 2026'dan; + önümüzdeki 3 ay).
+    Kaybedilen olayın "durum"u (LOST_STATES) ve "tutar"ı varsa ayrıca toplanır."""
     start = max(add_months(month_first(today), -(months_back - 1)), CHURN_START)
     stop = add_months(month_first(today), months_ahead)
-    rows: dict[date, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    rows: dict[date, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     for e in events:
         m = month_first(e["vade"])
         if start <= m <= stop:
             rows[m][e["sonuc"]] += 1
-            if e.get("geri_kazanildi"):
-                rows[m]["geri_kazanildi"] += 1
+            if e.get("paket_alani"):
+                rows[m]["yeniledi_paket"] += 1
+            if e["sonuc"] == "kaybedildi":
+                state = e.get("durum") or ("geri_kazanildi" if e.get("geri_kazanildi") else "tamamen")
+                rows[m][state] += 1
+                rows[m]["kayip_ciro"] += e.get("tutar") or 0
     out = []
     m = start
     while m <= stop:
-        r = rows.get(m, {})
+        r = {k: int(v) if k != "kayip_ciro" else v for k, v in rows.get(m, {}).items()}
         decided = r.get("yeniledi", 0) + r.get("kaybedildi", 0)
+        # Gelecek ayda yalnız erken yenileyenler görünür; oran yanıltır.
+        shown = bool(decided) and m <= month_first(today)
         out.append(
             {
                 "ay": m,
                 "vadesi_gelen": decided + r.get("bekliyor", 0),
                 "yeniledi": r.get("yeniledi", 0),
+                # Yenilemesi satışla değil yalnız Zoho'da paketi hâlâ Premium / Plus olmasıyla görünen.
+                "yeniledi_paket": r.get("yeniledi_paket", 0),
                 "kaybedildi": r.get("kaybedildi", 0),
                 "geri_kazanildi": r.get("geri_kazanildi", 0),
+                "ucretsiz": r.get("ucretsiz", 0),
+                "tamamen": r.get("tamamen", 0),
                 "bekliyor": r.get("bekliyor", 0),
-                # Gelecek ayda yalnız erken yenileyenler görünür; oran yanıltır.
-                "churn": round(100 * r.get("kaybedildi", 0) / decided, 1)
-                if decided and m <= month_first(today)
-                else None,
+                "kayip_ciro": round(float(r.get("kayip_ciro", 0)), 2),
+                "churn": round(100 * r.get("kaybedildi", 0) / decided, 1) if shown else None,
+                "tam_churn": round(100 * r.get("tamamen", 0) / decided, 1) if shown else None,
             }
         )
         m = add_months(m, 1)
@@ -165,11 +207,18 @@ def period_churn(rows: list[dict[str, Any]]) -> dict[str, Any]:
     lost = sum(r["kaybedildi"] for r in rows)
     renewed = sum(r["yeniledi"] for r in rows)
     decided = lost + renewed
+    full = sum(r.get("tamamen", 0) for r in rows)
     return {
         "yeniledi": renewed,
+        "yeniledi_paket": sum(r.get("yeniledi_paket", 0) for r in rows),
         "kaybedildi": lost,
         "geri_kazanildi": sum(r["geri_kazanildi"] for r in rows),
+        "ucretsiz": sum(r.get("ucretsiz", 0) for r in rows),
+        "tamamen": full,
+        "kayip_ciro": round(sum(r.get("kayip_ciro", 0) for r in rows), 2),
         "churn": round(100 * lost / decided, 1) if decided else None,
+        "tam_churn": round(100 * full / decided, 1) if decided else None,
+        "yenileme": round(100 * renewed / decided, 1) if decided else None,
     }
 
 
@@ -182,7 +231,8 @@ def contact_events(info: dict[str, Any], today: date) -> list[dict[str, Any]]:
     renewals = [d for d, pkg in info["sales"] if pkg == RENEWAL_PACKAGE]
     events = due_events(starts, today, renewals) if starts else []
     if events and is_active(info.get("paket")) and events[-1]["sonuc"] == "kaybedildi":
-        events[-1] = {**events[-1], "sonuc": "yeniledi"}
+        # Kanıtı satış değil Zoho paket alanı: kartta ayrıca sayılır.
+        events[-1] = {**events[-1], "sonuc": "yeniledi", "paket_alani": True}
     since = info.get("free_since")
     emptied = not (info.get("paket") or "").strip() and since is not None
     if not events or not (is_free(info.get("paket")) or emptied):
@@ -191,7 +241,9 @@ def contact_events(info: dict[str, Any], today: date) -> list[dict[str, Any]]:
     if since and last_sale and since < last_sale:
         return events
     if since:
-        events[-1] = {"vade": since, "sonuc": "kaybedildi", "geri_kazanildi": False, "free": True}
+        # Vadeden önce çekildiyse erken çıkış (geçiş günü), sonra çekildiyse vade günü.
+        end = events[-1]["vade"]
+        events[-1] = {"vade": min(since, end), "sonuc": "kaybedildi", "geri_kazanildi": False, "free": True}
     elif events[-1]["sonuc"] == "bekliyor":
         events[-1] = {**events[-1], "sonuc": "kaybedildi", "free": True}
     return events
@@ -233,12 +285,14 @@ def action_lists(
             "vade": last["vade"],
             "free": bool(last.get("free")),
             "paket_zoho": info.get("paket"),
+            "son1": info.get("son1"),
+            "tutar": sale_amount(info, last["vade"]),
         }
         days = (last["vade"] - today).days
         if last["sonuc"] == "bekliyor" and days <= UPCOMING_DAYS:
             upcoming.append({**base, "kalan_gun": days})
         elif last["sonuc"] == "kaybedildi" and (-days <= LOST_DAYS or (base["free"] and days > 0)):
-            lost.append({**base, "gecen_gun": -days})
+            lost.append({**base, "gecen_gun": -days, "durum": lost_state(info, last)})
     upcoming.sort(key=lambda r: (r["vade"], r["musteri"]))
     lost.sort(key=lambda r: (r["gecen_gun"], r["musteri"]))
     return {"yaklasan": upcoming, "kaybedilen": lost}
@@ -261,7 +315,7 @@ def load_churn(today: date, owner: str | None = None) -> dict[str, Any]:
         purchases = conn.execute(
             f"""
             SELECT d.contact_id, coalesce(d.closing_date, (d.created_at AT TIME ZONE 'Europe/Istanbul')::date),
-                   d.package, c.full_name, c.owner_name
+                   d.package, c.full_name, c.owner_name, coalesce(d.amount, 0)::float
             FROM deal_packages d
             LEFT JOIN contact_profiles c ON c.org_id = d.org_id AND c.contact_id = d.contact_id
             WHERE d.package = ANY(%s) AND d.org_id = %s AND d.stage = %s
@@ -273,7 +327,7 @@ def load_churn(today: date, owner: str | None = None) -> dict[str, Any]:
         profiles = conn.execute(
             f"""
             SELECT c.contact_id, c.full_name, c.owner_name, c.paket, c.abonelik_bas, c.abonelik_bit,
-                   (to_jsonb(c) ->> 'free_since')::date
+                   (to_jsonb(c) ->> 'free_since')::date, c.son1_satis
             FROM contact_profiles c
             WHERE c.org_id = %s AND (c.abonelik_bas IS NOT NULL OR c.abonelik_bit IS NOT NULL
                    OR NOT lower(coalesce(c.paket, '')) = ANY(%s)) {owner_sql}
@@ -293,17 +347,20 @@ def load_churn(today: date, owner: str | None = None) -> dict[str, Any]:
             [REFUND_STAGE, WON_STAGE, list(SUBSCRIPTION_PACKAGES), org_id, *([owner] if owner else [])],
         ).fetchall()
     contacts: dict[str, dict[str, Any]] = {}
-    for cid, day, package, name, owner_name in purchases:
+    for cid, day, package, name, owner_name, amount in purchases:
         if day:
-            info = contacts.setdefault(str(cid), {"name": name, "owner": owner_name, "sales": []})
+            info = contacts.setdefault(str(cid), {"name": name, "owner": owner_name, "sales": [], "amounts": []})
             info["sales"].append((day, package))
-    for cid, name, owner_name, paket, bas, bit, free_since in profiles:
+            info["amounts"].append((day, amount))
+    for info in contacts.values():
+        info["amounts"].sort()
+    for cid, name, owner_name, paket, bas, bit, free_since, son1 in profiles:
         info = contacts.get(str(cid))
         if info is None:
             if bit is None:
                 continue
             info = contacts.setdefault(str(cid), {"name": name, "owner": owner_name, "sales": []})
-        info.update({"paket": paket, "bas": bas, "free_since": free_since})
+        info.update({"paket": paket, "bas": bas, "free_since": free_since, "son1": son1})
         info["pre"] = pre_crm_start(info["sales"], bas, bit)
     events = []
     pre_count = 0
@@ -312,8 +369,18 @@ def load_churn(today: date, owner: str | None = None) -> dict[str, Any]:
             # Müşteri kaydında abonelik tarihi yok: ilk satış Re-Co ise yine yenileme.
             info["pre"] = pre_crm_start(info["sales"], None, None)
         pre_count += 1 if info.get("pre") else 0
-        events += contact_events(info, today)
+        for i, e in enumerate(contact_events(info, today)):
+            # İlk yenileme: CRM'de satışı görülen müşterinin ilk vadesi (CRM öncesi değil).
+            e = {**e, "ilk": i == 0 and not info.get("pre")}
+            if e["sonuc"] == "kaybedildi":
+                e = {**e, "durum": lost_state(info, e), "tutar": sale_amount(info, e["vade"])}
+            events.append(e)
     months = monthly_churn(events, today)
+    first_renewal = {
+        key: period_churn([r for r in monthly_churn([e for e in events if e["ilk"] == flag], today)
+                           if r["ay"] <= month_first(today)])
+        for key, flag in (("ilk", True), ("sonraki", False))
+    }
     refund = {m: (iade, satis) for m, iade, satis in refunds}
     for r in months:
         iade, satis = refund.get(r["ay"], (0, 0))
@@ -328,6 +395,8 @@ def load_churn(today: date, owner: str | None = None) -> dict[str, Any]:
         "aylar": months,
         "son_12_ay": period_churn(past),
         "bu_yil": period_churn(year),
+        # Sektörde ayrı izlenir: ilk yenileme (ilk yılın sonu) genelde en zor olanıdır.
+        "yenileme_sirasi": first_renewal,
         "musteri": len(contacts),
         "crm_oncesi": pre_count,
         "baslangic": CHURN_START,
