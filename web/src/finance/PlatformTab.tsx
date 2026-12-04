@@ -338,12 +338,17 @@ function SupplierCard({ rows, inUsd, cur, showPlatform }: { rows: PlatformSuppli
       m.satis_usd += s.satis_usd;
       m.maliyet_usd += s.maliyet_usd;
       m.siparis += s.siparis;
+      m.yeniden += s.yeniden;
+      m.yeniden_usd += s.yeniden_usd;
+      m.yeniden_siparis += s.yeniden_siparis;
       m.platforms.add(s.platform);
       m.ilk = m.ilk < s.ilk ? m.ilk : s.ilk;
       m.son = m.son > s.son ? m.son : s.son;
     }
   }
-  const v = (s: PlatformSupplier) => (inUsd ? [s.satis_usd, s.maliyet_usd] : [s.satis, s.maliyet]);
+  // [satış, gerçek siparişlerin üretici maliyeti, yeniden gönderim maliyeti]
+  const v = (s: PlatformSupplier) =>
+    inUsd ? [s.satis_usd, s.maliyet_usd - s.yeniden_usd, s.yeniden_usd] : [s.satis, s.maliyet - s.yeniden, s.yeniden];
   const list = [...merged.values()].filter((s) => s.supplier_id).sort((a, b) => v(b)[0] - v(b)[1] - (v(a)[0] - v(a)[1]));
   const shown = all ? list : list.slice(0, 12);
   if (!list.length) return null;
@@ -353,7 +358,8 @@ function SupplierCard({ rows, inUsd, cur, showPlatform }: { rows: PlatformSuppli
         <h2>Üreticiye göre · {list.length}</h2>
       </div>
       <div className="card-body">
-        <p className="muted fin-note">Girişimci siparişleri; satış, siparişin üreticilerine üretici payları oranında dağıtılır. En çok marj bırakan önce.</p>
+        <p className="muted fin-note">Girişimci siparişleri; satış, siparişin üreticilerine üretici payları oranında dağıtılır. Rexven marjı gerçek siparişlerden: satıcıdan ürün bedeli
+          alınmadan üreticiye ödenen yeniden gönderimler (kargoda kayıp, üretim hatası) ayrı sütunda. Rexven'e en çok marj bırakan önce.</p>
         <div className="table-wrap">
           <table className="board fin-table">
             <thead>
@@ -364,13 +370,16 @@ function SupplierCard({ rows, inUsd, cur, showPlatform }: { rows: PlatformSuppli
                 <th className="num">Sipariş</th>
                 <th className="num">Satış</th>
                 <th className="num">Üretici</th>
-                <th className="num">Marj</th>
-                <th className="num">Marj %</th>
+                <th className="num">Rexven marjı</th>
+                <th className="num">Rexven marjı %</th>
+                <th className="num" title="Satıcıdan ürün bedeli alınmadan üreticiye ödenen siparişler">
+                  Yeniden gönderim
+                </th>
               </tr>
             </thead>
             <tbody>
               {shown.map((s) => {
-                const [sat, mal] = v(s);
+                const [sat, mal, yen] = v(s);
                 return (
                   <tr key={`${s.platform}:${s.supplier_id}`}>
                     <td>{s.name}</td>
@@ -378,11 +387,14 @@ function SupplierCard({ rows, inUsd, cur, showPlatform }: { rows: PlatformSuppli
                     <td>
                       {day(s.ilk)} – {day(s.son)}
                     </td>
-                    <td className="num">{new Intl.NumberFormat("tr-TR").format(s.siparis)}</td>
+                    <td className="num">{new Intl.NumberFormat("tr-TR").format(s.siparis - s.yeniden_siparis)}</td>
                     <td className="num">{money(sat, cur)}</td>
                     <td className="num">{money(mal, cur)}</td>
                     <td className={`num ${sat - mal < 0 ? "neg" : ""}`}>{money(sat - mal, cur)}</td>
                     <td className="num">{pct(sat - mal, sat)}</td>
+                    <td className="num">
+                      {s.yeniden_siparis ? `${new Intl.NumberFormat("tr-TR").format(s.yeniden_siparis)} · ${money(yen, cur)}` : "—"}
+                    </td>
                   </tr>
                 );
               })}

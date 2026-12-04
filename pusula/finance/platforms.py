@@ -562,6 +562,17 @@ def screen(
         """,
         (start, end, plats),
     ).fetchall()
+    # Yeniden gönderim: satıcıdan ürün bedeli alınmadan (0 $) üreticiye ödenen sipariş
+    # (kargoda kayıp, üretim hatası); iptali aynı sipariş için eksi tutarla düşer
+    resend_rows = conn.execute(
+        """
+        SELECT platform, currency, supplier_id, day, sum(maliyet), sum(sign(maliyet))::int
+        FROM fin_platform_order_products
+        WHERE satis = 0 AND maliyet <> 0 AND day >= %s AND day <= %s AND platform = ANY(%s)
+        GROUP BY platform, currency, supplier_id, day
+        """,
+        (start, end, plats),
+    ).fetchall()
     adj_rows = conn.execute(
         """
         SELECT id, platform, kanal, label, period_start, period_end, amount, currency, monthly, note
@@ -658,7 +669,7 @@ def screen(
             (platform, kanal, sid),
             {"platform": platform, "kanal": kanal, "currency": cur, "supplier_id": sid, "name": name or ("Bilinmiyor" if not sid else f"#{sid}"),
              "satis": Decimal("0"), "maliyet": Decimal("0"), "siparis": 0, "satis_usd": Decimal("0"), "maliyet_usd": Decimal("0"),
-             "ilk": d, "son": d},
+             "yeniden": Decimal("0"), "yeniden_usd": Decimal("0"), "yeniden_siparis": 0, "ilk": d, "son": d},
         )
         r["satis"] += satis
         r["maliyet"] += maliyet
@@ -667,6 +678,14 @@ def screen(
         r["maliyet_usd"] += usd(maliyet, cur, d)
         r["ilk"] = min(r["ilk"], d)
         r["son"] = max(r["son"], d)
+    # Yeniden gönderimler maliyet ve siparişin içinde; ayrıca gösterilir (sipariş tablosu yalnız girişimci)
+    for platform, cur, sid, d, maliyet, n in resend_rows:
+        r = sup.get((platform, "girisimci", sid))
+        if r is None:
+            continue
+        r["yeniden"] += maliyet
+        r["yeniden_usd"] += usd(maliyet, cur, d)
+        r["yeniden_siparis"] += n
 
     return {
         "start": start,
