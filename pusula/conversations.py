@@ -933,6 +933,9 @@ Puanlama ("sonar"):
     önce de maddi sinyal verir. B20'yi puanlama; B23'ü puanla. Rexven'de taksit ve daha düşük paket
     (Plus) var: temsilci bunlardan birini sunmadıysa B23 2 ve altıdır; "dogrusu"nda taksit ya da
     Plus'ı tutar yazmadan anabilirsin.
+  * Taksit vade farklıdır; vade farksız taksit yok. Müşteri vade farkını sorduğunda doğruyu söylemek
+    hata değildir. "dogrusu"nda vade farksız taksit, ek indirim ya da Rexven'de olmayan bir koşul
+    önerme; temsilcinin tek çekimin avantajını, Plus'ı ya da değeri öne koyup koymadığına bak.
   * Fiyat itirazı (tip "fiyat"): durumundan söz etmeden "pahalı", "çok yüksek", "indirim var mı",
     başka fiyatla kıyas. Pazarlık, değeri görmeme ya da kibarca "istemiyorum" olabilir. B20'yi
     puanla (önce değer); B23'ü yalnız müşteri ödeme yolunu ayrıca konuşursa puanla.
