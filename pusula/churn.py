@@ -49,6 +49,16 @@ durumuna göre üçe ayrılır —
 - tamamen: hesabı Inactive ya da son 1 yılda hiç satışı yok.
 Ücretli churn = kaybedilen / vadesi dolan; tam churn = tamamen / vadesi dolan.
 Kaybedilen ciro: kaybedilen dönemi açan son abonelik satışının tutarı.
+
+Ölçülebilir kohort (4 Aralık, yönetici "hesap doğru değil"): oran yalnız vadesi
+dolanların tamamı görünen aylardan hesaplanır.
+- CRM Ekim 2025'te başladı; CRM'de satışı görülen ilk abonelikler Ekim 2026'da
+  doldu. Öncesinde (Ocak–Eylül 2026) yenileyenler Re-Co satışından görünür ama
+  yenilemeyen CRM öncesi müşteriler görünmez (Zoho "Abonelik Bitiş" yalnız güncel
+  dönemi tutar): o aylar 0–%5 churn gösteriyordu. Tablo ve oran Ekim 2026'dan.
+- CRM öncesi müşterinin ilk vadesi, ilk CRM satışının kendisinden kurulur ve hep
+  "yeniledi" çıkar (yenilemeyen eşi görünmez): orana girmez.
+- Süren ay orana girmez (vade günü gelmemişler yalnız erken yenileyenleri gösterir).
 """
 
 from __future__ import annotations
@@ -67,6 +77,7 @@ REFUND_STAGE = "İptaller-İadeler"
 TERM_MONTHS = 12
 CRM_START = date(2025, 10, 1)
 CHURN_START = date(2026, 1, 1)
+MEASURE_START = date(2026, 10, 1)
 RENEWAL_PACKAGE = "Re-Co-Premium"
 ACTIVE_PACKAGES = ("premium", "plus", "elite")
 
@@ -159,10 +170,12 @@ def sale_amount(info: dict[str, Any], day: date) -> float:
     return float(amounts[-1]) if amounts else 0.0
 
 
-def monthly_churn(events: Iterable[dict[str, Any]], today: date, months_back: int = 12, months_ahead: int = 3) -> list[dict[str, Any]]:
+def monthly_churn(
+    events: Iterable[dict[str, Any]], today: date, months_back: int = 12, months_ahead: int = 3, since: date = CHURN_START
+) -> list[dict[str, Any]]:
     """Saf: vade olayları → ay satırları (en fazla 12 ay geri, Ocak 2026'dan; + önümüzdeki 3 ay).
     Kaybedilen olayın "durum"u (LOST_STATES) ve "tutar"ı varsa ayrıca toplanır."""
-    start = max(add_months(month_first(today), -(months_back - 1)), CHURN_START)
+    start = max(add_months(month_first(today), -(months_back - 1)), since)
     stop = add_months(month_first(today), months_ahead)
     rows: dict[date, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     for e in events:
@@ -370,15 +383,18 @@ def load_churn(today: date, owner: str | None = None) -> dict[str, Any]:
             info["pre"] = pre_crm_start(info["sales"], None, None)
         pre_count += 1 if info.get("pre") else 0
         for i, e in enumerate(contact_events(info, today)):
+            if i == 0 and info.get("pre") and info["sales"]:
+                continue  # vade = ilk CRM satışı: hep "yeniledi", yenilemeyen eşi görünmez
             # İlk yenileme: CRM'de satışı görülen müşterinin ilk vadesi (CRM öncesi değil).
             e = {**e, "ilk": i == 0 and not info.get("pre")}
             if e["sonuc"] == "kaybedildi":
                 e = {**e, "durum": lost_state(info, e), "tutar": sale_amount(info, e["vade"])}
             events.append(e)
-    months = monthly_churn(events, today)
+    months = monthly_churn(events, today, since=MEASURE_START)
+    closed = month_first(today)
     first_renewal = {
-        key: period_churn([r for r in monthly_churn([e for e in events if e["ilk"] == flag], today)
-                           if r["ay"] <= month_first(today)])
+        key: period_churn([r for r in monthly_churn([e for e in events if e["ilk"] == flag], today, since=MEASURE_START)
+                           if r["ay"] < closed])
         for key, flag in (("ilk", True), ("sonraki", False))
     }
     refund = {m: (iade, satis) for m, iade, satis in refunds}
@@ -387,8 +403,9 @@ def load_churn(today: date, owner: str | None = None) -> dict[str, Any]:
         r["iade"] = iade
         r["satis"] = satis
         r["iade_orani"] = round(100 * iade / satis, 1) if satis else None
-    past = [r for r in months if r["ay"] <= month_first(today)]
+    past = [r for r in months if r["ay"] < closed]
     year = [r for r in past if r["ay"].year == today.year]
+    measured = [r["ay"] for r in past if r["yeniledi"] + r["kaybedildi"]]
     return {
         "available": True,
         "owner": owner,
@@ -399,7 +416,8 @@ def load_churn(today: date, owner: str | None = None) -> dict[str, Any]:
         "yenileme_sirasi": first_renewal,
         "musteri": len(contacts),
         "crm_oncesi": pre_count,
-        "baslangic": CHURN_START,
+        "baslangic": MEASURE_START,
+        "olcum": {"bas": measured[0] if measured else None, "bit": measured[-1] if measured else None},
         **action_lists(contacts, today),
         "yaklasan_gun": UPCOMING_DAYS,
         "kaybedilen_gun": LOST_DAYS,
