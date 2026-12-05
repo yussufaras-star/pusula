@@ -6,10 +6,11 @@
 
 2) Revolut Business web → Settings → APIs → Business API → Add API certificate:
    - Title: Pusula
-   - OAuth redirect URI: https://rexven-pusula.netlify.app
+   - OAuth redirect URI: https://pusula-yussufaras-3785s-projects.vercel.app/
    - X509 public key: publiccert.cer içeriği
-   Kaydedince çıkan Client ID'yi kopyala, "Enable access" ile onay ver.
-   Tarayıcı https://rexven-pusula.netlify.app/?code=oa_prod_... adresine döner;
+   Kaydedince çıkan Client ID'yi kopyala, "Enable access" ile onay ver
+   (kod düşerse "Revoke access" + "Enable access" yeni kod üretir).
+   Tarayıcı https://pusula-yussufaras-3785s-projects.vercel.app/?code=oa_prod_... adresine döner;
    code 2 dakika geçerli.
 
 3) Kodu token'a çevir, hesapları ekle, secret'ları yaz:
@@ -38,7 +39,7 @@ from pusula.finance.providers.revolut import BASE, client_assertion
 from pusula.panel_data import connect
 
 KEY_DIR = Path("revolut-keys")
-ISS = "rexven-pusula.netlify.app"
+ISS = "pusula-yussufaras-3785s-projects.vercel.app"
 COMPANY = "gmbh"
 CRED = "GMBH"
 
@@ -97,6 +98,7 @@ def exchange(client_id: str, code: str, pem: str) -> str:
             sys.exit("Revolut refresh_token dönmedi; kod süresi dolmuş olabilir, onayı tekrarla")
         headers = {"Authorization": f"Bearer {data['access_token']}"}
         accounts = request_json(client, "Revolut", "GET", f"{BASE}/accounts", headers=headers)
+    set_secret(f"REVOLUT_REFRESH_TOKEN_{CRED}", str(refresh))
     add_accounts([a for a in accounts or [] if str(a.get("state")).lower() == "active"])
     return str(refresh)
 
@@ -113,7 +115,7 @@ def add_accounts(accounts: list[dict[str, object]]) -> None:
                 "fin_accounts",
                 {
                     "company_id": COMPANY,
-                    "name": f"Revolut {acc.get('name') or acc['currency']}",
+                    "name": f"Revolut {acc['currency']}",
                     "institution": "Revolut",
                     "type": "fintech",
                     "currency": str(acc["currency"]).upper(),
@@ -137,7 +139,8 @@ def main() -> int:
     token.add_argument("--key", type=Path, default=KEY_DIR / "private.pem")
     args = parser.parse_args()
 
-    load_dotenv()
+    load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+    load_dotenv(Path.cwd() / ".env")
     if args.cmd == "keys":
         make_keys(args.out)
         return 0
@@ -145,7 +148,6 @@ def main() -> int:
     refresh = exchange(args.client_id, args.code.strip(), pem)
     set_secret(f"REVOLUT_CLIENT_ID_{CRED}", args.client_id)
     set_secret(f"REVOLUT_PRIVATE_KEY_{CRED}", pem)
-    set_secret(f"REVOLUT_REFRESH_TOKEN_{CRED}", refresh)
     set_secret(f"REVOLUT_ISS_{CRED}", ISS)
     print("tamam: GitHub secret'ları yazıldı. Vercel'e aynı dört değeri ekleyip redeploy et.")
     return 0
