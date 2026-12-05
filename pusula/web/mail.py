@@ -1,6 +1,7 @@
 """Elde tutma toplu mail API'si (/api/mail/*). Bkz. pusula/mail_campaigns.py.
 
-Sekme yetkisi satis/elde-mail. Her kişi yalnız kendi bağlantısıyla ve kendi
+Sekme yetkisi satis/elde-mail. /api/mail/lifecycle/*: yaşam döngüsü adımları
+(pusula/mail_lifecycle.py); gönderimi saatlik akış yapar. Her kişi yalnız kendi bağlantısıyla ve kendi
 gönderimlerini yönetir; kullanıcı yönetimi yetkisi olan tüm gönderimleri görür.
 """
 
@@ -16,6 +17,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 from pusula import mail_campaigns as mc
+from pusula import mail_lifecycle as ml
 from pusula import panel_perms
 from pusula.churn import load_churn
 from pusula.metrics import TZ
@@ -210,3 +212,87 @@ def campaign_detail(campaign_id: int, user: AuthUser = Depends(need(TAB))) -> An
             return jsonable_encoder(mc.recipients(conn, campaign_id, _scope(user)))
     except mc.MailError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+# --- yaşam döngüsü adımları -------------------------------------------------------------------
+
+
+class StepBody(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    anchor: Literal["baslangic", "bitis"]
+    days: int = Field(ge=0, le=ml.MAX_DAYS)
+    audience: Literal["hepsi", "yeni", "yenileyen"] = "hepsi"
+    owner_name: str | None = Field(default=None, max_length=120)
+    template_id: str = Field(pattern=r"^\d{5,25}$")
+    active: bool = True
+
+
+@router.get("/lifecycle")
+def lifecycle(user: AuthUser = Depends(need(TAB))) -> Any:
+    """Adımlar, sonuç sayıları ve önümüzdeki 14 günde düşecek müşteriler."""
+    today = datetime.now(TZ).date()
+    with connect() as conn:
+        rows = ml.steps(conn, _scope(user))
+        stats = ml.step_stats(conn, [r["id"] for r in rows])
+    coming = ml.upcoming(rows, ml.load_periods(today), today) if rows else {}
+    out = []
+    for r in rows:
+        out.append({**r, "zaman": ml.describe(r), "sonuc": stats.get(r["id"]) or {"teslim": 0, "atlandi": 0, "hata": 0, "son": None},
+                    "yaklasan": coming.get(r["id"], [])[:50], "yaklasan_sayi": len(coming.get(r["id"], []))})
+    return jsonable_encoder({"adimlar": out, "gun": ml.GRACE_DAYS})
+
+
+def _step_data(http: httpx.Client, user: AuthUser, link: dict[str, Any], body: StepBody) -> dict[str, Any]:
+    template = _template(http, user, link, body.template_id)
+    return {**body.model_dump(), "template_name": template.get("name"), "subject": template.get("subject")}
+
+
+@router.post("/lifecycle")
+def create_step(body: StepBody, user: AuthUser = Depends(need(TAB))) -> Any:
+    link = _link(user)
+    try:
+        with _http() as http:
+            data = _step_data(http, user, link, body)
+        with connect() as conn:
+            return {"id": ml.save_step(conn, _me(user), data)}
+    except mc.MailError as exc:
+        raise _fail(exc) from exc
+
+
+@router.put("/lifecycle/{step_id}")
+def update_step(step_id: int, body: StepBody, user: AuthUser = Depends(need(TAB))) -> Any:
+    link = _link(user)
+    try:
+        with _http() as http:
+            data = _step_data(http, user, link, body)
+        with connect() as conn:
+            return {"id": ml.save_step(conn, _me(user), data, step_id, scope=_scope(user))}
+    except mc.MailError as exc:
+        raise _fail(exc) from exc
+
+
+class ActiveBody(BaseModel):
+    active: bool
+
+
+@router.post("/lifecycle/{step_id}/active")
+def step_active(step_id: int, body: ActiveBody, user: AuthUser = Depends(need(TAB))) -> Any:
+    try:
+        with connect() as conn:
+            ml.set_active(conn, step_id, body.active, _scope(user))
+    except mc.MailError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"ok": True}
+
+
+@router.delete("/lifecycle/{step_id}")
+def remove_step(step_id: int, user: AuthUser = Depends(need(TAB))) -> Any:
+    with connect() as conn:
+        ml.delete_step(conn, step_id, _scope(user))
+    return {"ok": True}
+
+
+@router.get("/lifecycle/{step_id}/sends")
+def step_sends(step_id: int, user: AuthUser = Depends(need(TAB))) -> Any:
+    with connect() as conn:
+        return jsonable_encoder(ml.sends(conn, step_id, _scope(user)))
