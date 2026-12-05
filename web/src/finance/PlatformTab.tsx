@@ -5,7 +5,7 @@ import { api, ApiError } from "../api";
 import { ShareButton } from "../components/ShareButton";
 import { StatTile } from "../components/StatTile";
 import { day, dayS, money, month } from "./format";
-import type { PlatformId, PlatformKey, PlatformMonth, PlatformScreen, PlatformSupplier } from "./types";
+import type { PlatformId, PlatformKey, PlatformMonth, PlatformScreen, PlatformSeller, PlatformSupplier } from "./types";
 import { FxNote, Loading, useFin, type TabProps } from "./ui";
 
 const LABEL: Record<PlatformId, string> = {
@@ -229,6 +229,8 @@ function ProductView({ data, rows, active, inUsd, cur }: { data: PlatformScreen;
 
       <SupplierCard rows={suppliers} inUsd={inUsd} cur={cur} showPlatform={active === "tumu"} />
 
+      <SellerCard rows={(data.sellers ?? []).filter((s) => active === "tumu" || s.platform === active)} showPlatform={active === "tumu"} />
+
       {adjustments.length ? (
         <section className="card">
           <div className="card-head">
@@ -404,6 +406,109 @@ function SupplierCard({ rows, inUsd, cur, showPlatform }: { rows: PlatformSuppli
         {list.length > 12 ? (
           <button className="btn" onClick={() => setAll(!all)}>
             {all ? "İlk 12" : `Tümünü göster (${list.length})`}
+          </button>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+const SELLER_MIN = [30, 100, 300] as const;
+
+/** Girişimci başına Rexven'in kazancı (USD): ürün marjı gerçek siparişlerden, kargo marjı etiketi
+ * eşleşen siparişlerden, yeniden gönderim (satıcıdan ürün bedeli alınmadan üreticiye ödenen) düşülür. */
+function SellerCard({ rows, showPlatform }: { rows: PlatformSeller[]; showPlatform: boolean }) {
+  const [all, setAll] = useState(false);
+  const [min, setMin] = useState<(typeof SELLER_MIN)[number]>(100);
+  const merged = new Map<string, PlatformSeller & { platforms: Set<PlatformId> }>();
+  for (const s of rows) {
+    const key = showPlatform ? String(s.seller_id) : `${s.platform}:${s.seller_id}`;
+    const m = merged.get(key);
+    if (!m) merged.set(key, { ...s, platforms: new Set([s.platform]) });
+    else {
+      for (const k of ["siparis", "satis_usd", "maliyet_usd", "yeniden_usd", "yeniden_siparis", "kargo_gelir_usd", "etiket_usd", "etiketli"] as const) m[k] += s[k];
+      m.platforms.add(s.platform);
+    }
+  }
+  const calc = (s: PlatformSeller) => {
+    const urun = s.satis_usd - (s.maliyet_usd - s.yeniden_usd);
+    const kargo = s.kargo_gelir_usd - s.etiket_usd;
+    const net = urun + kargo - s.yeniden_usd;
+    return { urun, kargo, net, pct: s.satis_usd + s.kargo_gelir_usd ? net / (s.satis_usd + s.kargo_gelir_usd) : 0 };
+  };
+  const list = [...merged.values()].filter((s) => s.siparis >= min).sort((a, b) => calc(a).pct - calc(b).pct);
+  const shown = all ? list : list.slice(0, 15);
+  if (!rows.length) return null;
+  const nf = new Intl.NumberFormat("tr-TR");
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Girişimciye göre · {list.length}</h2>
+        <div className="spacer" />
+        <label className="field">
+          En az sipariş
+          <select className="f-input" value={min} onChange={(e) => setMin(Number(e.target.value) as (typeof SELLER_MIN)[number])}>
+            {SELLER_MIN.map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="card-body">
+        <p className="muted fin-note">
+          Rexven'in girişimci başına kazancı, USD. Ürün marjı gerçek siparişlerden (satıcıdan alınan − üreticiye ödenen); kargo marjı etiketi eşleşen siparişlerden
+          (satıcıdan alınan kargo − Rexven etiket kaydı, firma faturası değil); yeniden gönderim maliyeti düşülür. En az kazandıran önce.
+        </p>
+        {list.length ? (
+          <div className="table-wrap">
+            <table className="board fin-table">
+              <thead>
+                <tr>
+                  <th>Girişimci</th>
+                  {showPlatform ? <th>Platform</th> : null}
+                  <th className="num">Sipariş</th>
+                  <th className="num">Ürün satışı</th>
+                  <th className="num">Ürün marjı</th>
+                  <th className="num">Kargo marjı</th>
+                  <th className="num">Yeniden gönderim</th>
+                  <th className="num">Net Rexven kârı</th>
+                  <th className="num">Net %</th>
+                  <th className="num">Sipariş başı</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((s) => {
+                  const c = calc(s);
+                  return (
+                    <tr key={`${s.platform}:${s.seller_id}`}>
+                      <td>{s.name}</td>
+                      {showPlatform ? <td>{[...s.platforms].map((p) => LABEL[p]).join(", ")}</td> : null}
+                      <td className="num">{nf.format(s.siparis)}</td>
+                      <td className="num">{money(s.satis_usd)}</td>
+                      <td className={`num ${c.urun < 0 ? "neg" : ""}`} title={pct(c.urun, s.satis_usd)}>
+                        {money(c.urun)}
+                      </td>
+                      <td className={`num ${c.kargo < 0 ? "neg" : ""}`} title={`${nf.format(s.etiketli)} etiketli sipariş`}>
+                        {s.etiketli ? money(c.kargo) : "—"}
+                      </td>
+                      <td className="num">{s.yeniden_siparis ? `${nf.format(s.yeniden_siparis)} · ${money(s.yeniden_usd)}` : "—"}</td>
+                      <td className={`num ${c.net < 0 ? "neg" : ""}`}>{money(c.net)}</td>
+                      <td className="num">{pct(c.net, s.satis_usd + s.kargo_gelir_usd)}</td>
+                      <td className="num">{money(c.net / s.siparis, "USD", 2)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="empty">{min} siparişin üstünde girişimci yok.</div>
+        )}
+        {list.length > 15 ? (
+          <button className="btn" onClick={() => setAll(!all)}>
+            {all ? "İlk 15" : `Tümünü göster (${list.length})`}
           </button>
         ) : null}
       </div>

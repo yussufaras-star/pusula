@@ -28,7 +28,7 @@ import httpx
 import psycopg
 
 from pusula.db.models import FinAccount, FinCompany, FinReceivable
-from pusula.finance import alerts, discover, fx, platforms, store
+from pusula.finance import alerts, discover, fx, loans, platforms, store
 from pusula.finance import tr_bills
 from pusula.finance.providers import ADAPTERS, lexware, parasut, qnb, rexven
 from pusula.finance.providers.base import HTTP_TIMEOUT, AdapterResult, ProviderError
@@ -297,6 +297,8 @@ def refresh_alerts(now: datetime, send: Callable[[str, str], Any] | None = None)
             report["kargo_notified"] = platforms.kargo_notify(conn, now, send)
         with connect() as conn:
             report["spot_notified"] = platforms.spot_notify(conn, now, send)
+        with connect() as conn:
+            report["loans_notified"] = loans.notify(conn, now, send)
     except Exception as exc:
         logger.warning("uyari bildirimi basarisiz (%s)", type(exc).__name__)
         report["notify_error"] = short_error(exc)

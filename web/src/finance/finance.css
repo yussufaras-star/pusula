@@ -873,3 +873,8 @@
     animation: none;
   }
 }
+
+/* Girişimci alacakları: satıra tıklayınca kayıtlar açılır */
+[data-area] .fin-table tr.clickable {
+  cursor: pointer;
+}

@@ -170,7 +170,7 @@ export interface SnapshotLine {
   label: string;
   amount: number;
   currency: string;
-  origin: "account" | "planned" | "intercompany" | "wallet" | "receivable" | "tax" | "manual";
+  origin: "account" | "planned" | "intercompany" | "wallet" | "receivable" | "tax" | "loan" | "manual";
   sort: number;
 }
 
@@ -375,7 +375,7 @@ export interface TaxPayload extends FxMeta {
   year: number;
   start: string;
   end: string;
-  base: { cash_usd: number; seller_usd: number; producer_usd: number; net_assets_usd: number };
+  base: { cash_usd: number; seller_usd: number; producer_usd: number; loans_usd: number; net_assets_usd: number };
   year_start: {
     source: "manual" | "auto";
     net_usd: number;
@@ -687,6 +687,22 @@ export interface PlatformSupplier {
   son: string;
 }
 
+/** Girişimci (satıcı) başına Rexven'in ürün ve kargo kazancı, USD. Ürün sipariş bazlı tablodan,
+ * kargo yalnız etiketi eşleşen siparişlerden (gelir ve etiket maliyeti aynı siparişler). */
+export interface PlatformSeller {
+  seller_id: number;
+  platform: PlatformId;
+  name: string;
+  siparis: number;
+  satis_usd: number;
+  maliyet_usd: number;
+  yeniden_usd: number;
+  yeniden_siparis: number;
+  kargo_gelir_usd: number;
+  etiket_usd: number;
+  etiketli: number;
+}
+
 export interface PlatformAdjustment {
   id: number;
   platform: PlatformId;
@@ -709,6 +725,7 @@ export interface PlatformScreen {
   scanned_until: string | null;
   months: PlatformMonth[];
   suppliers: PlatformSupplier[];
+  sellers: PlatformSeller[];
   adjustments: PlatformAdjustment[];
   kargo_bank_usd: number;
   kargo_gelir_all_usd: number;
@@ -811,4 +828,42 @@ export interface MonthlyResult {
   ortak: number;
   kar_sonrasi: number;
   kur_eksik: string[];
+}
+
+export interface LoanEntry {
+  id: number;
+  company_id: CompanyId;
+  seller_id: number | null;
+  name: string;
+  kind: "verilen" | "odeme";
+  amount: number;
+  currency: string;
+  day: string;
+  note: string;
+  source: "rexven" | "manuel";
+  created_at: string;
+}
+
+/** Girişimci alacağı: Rexven cüzdanına para gelmeden borç olarak yüklenen bakiye + elle girilen. */
+export interface LoanSeller {
+  key: string;
+  company_id: CompanyId;
+  seller_id: number | null;
+  name: string;
+  currency: string;
+  verilen: number;
+  odenen: number;
+  acik: number;
+  acik_usd: number;
+  acik_gun: number | null;
+  son_odeme: string | null;
+  kayitlar: LoanEntry[];
+}
+
+export interface Loans {
+  sellers: LoanSeller[];
+  acik_usd: number;
+  borclu: number;
+  geciken: number;
+  due_days: number;
 }

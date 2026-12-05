@@ -36,6 +36,7 @@ from typing import Any
 
 import psycopg
 
+from pusula.finance import loans
 from pusula.finance.fx import FxTable
 from pusula.metrics import TZ
 
@@ -109,6 +110,14 @@ ALTER TABLE fin_shipping_labels ADD COLUMN IF NOT EXISTS label_id text;
 CREATE INDEX IF NOT EXISTS fin_shipping_labels_label ON fin_shipping_labels (label_id);
 ALTER TABLE fin_platform_orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE fin_shipping_labels ENABLE ROW LEVEL SECURITY;
+-- Siparişin girişimcisi (satıcı userId): girişimci kârlılığı için
+ALTER TABLE fin_platform_orders ADD COLUMN IF NOT EXISTS seller_id bigint;
+ALTER TABLE fin_platform_order_products ADD COLUMN IF NOT EXISTS seller_id bigint;
+CREATE TABLE IF NOT EXISTS fin_platform_sellers (
+    seller_id bigint PRIMARY KEY,
+    name      text NOT NULL
+);
+ALTER TABLE fin_platform_sellers ENABLE ROW LEVEL SECURITY;
 """
 # Banka karşı tarafı / tablo kalemi → kargo firması (anahtar küçük harfle adda geçerse).
 # Bazı firmalara aracı şirket üzerinden ödenir; eşleşme ödemeler ile etiket maliyetinin
@@ -312,6 +321,9 @@ class Aggregate:
     orders: dict[tuple[date, str, str], Decimal] = field(default_factory=lambda: defaultdict(Decimal))
     # (gün, sipariş, platform, para birimi) → (satıcıdan alınan ürün, üreticilere ödenen, ana üretici)
     products: dict[tuple[date, str, str, str], tuple[Decimal, Decimal, int]] = field(default_factory=dict)
+    # (gün, sipariş) → girişimci (satıcı userId) ve girişimci adları
+    seller_of: dict[tuple[date, str], int] = field(default_factory=dict)
+    seller_names: dict[int, str] = field(default_factory=dict)
 
     def supplier(self, key: tuple[date, str, str, str, int]) -> list[Any]:
         return self.suppliers.setdefault(key, [Decimal("0"), Decimal("0"), 0])
@@ -338,6 +350,11 @@ def aggregate(logs: Iterable[Mapping[str, Any]], own: frozenset[int] = frozenset
     for (day, order_id), items in orders.items():
         sellers = {int(log.get("userId") or 0) for log, side, _, _ in items if side == "seller"}
         kanal = "magaza" if sellers & own else "girisimci"
+        if kanal == "girisimci" and sellers and not order_id.startswith("#"):
+            seller = min(sellers)
+            agg.seller_of[(day, order_id)] = seller
+            log = next(log for log, side, _, _ in items if side == "seller" and int(log.get("userId") or 0) == seller)
+            agg.seller_names.setdefault(seller, f"{log.get('firstName') or ''} {log.get('lastName') or ''}".strip())
         first = items[0][0]
         platform = platform_of(next((log for log, side, _, _ in items if side == "seller"), first))
         currency = str(first.get("currency") or "").upper()
@@ -420,14 +437,18 @@ def save_days(conn: psycopg.Connection, agg: Aggregate, start: date, end: date) 
             "INSERT INTO fin_platform_suppliers (supplier_id, name) VALUES (%s, %s) ON CONFLICT (supplier_id) DO NOTHING",
             [(sid, name) for sid, name in agg.names.items() if name],
         )
-        with cur.copy("COPY fin_platform_orders (order_id, day, platform, kargo_gelir) FROM STDIN") as copy:
+        cur.executemany(
+            "INSERT INTO fin_platform_sellers (seller_id, name) VALUES (%s, %s) ON CONFLICT (seller_id) DO UPDATE SET name = EXCLUDED.name",
+            [(sid, name) for sid, name in agg.seller_names.items() if name],
+        )
+        with cur.copy("COPY fin_platform_orders (order_id, day, platform, kargo_gelir, seller_id) FROM STDIN") as copy:
             for (day, order_id, platform), v in agg.orders.items():
                 if start <= day < end and day >= ORDER_DETAIL_FROM and v:
-                    copy.write_row((order_id, day, platform, round(v, 2)))
-        with cur.copy("COPY fin_platform_order_products (order_id, day, platform, currency, satis, maliyet, supplier_id) FROM STDIN") as copy:
+                    copy.write_row((order_id, day, platform, round(v, 2), agg.seller_of.get((day, order_id))))
+        with cur.copy("COPY fin_platform_order_products (order_id, day, platform, currency, satis, maliyet, supplier_id, seller_id) FROM STDIN") as copy:
             for (day, order_id, platform, currency), (sale, cost, sid) in agg.products.items():
                 if start <= day < end and day >= ORDER_DETAIL_FROM:
-                    copy.write_row((order_id, day, platform, currency, round(sale, 2), round(cost, 2), sid))
+                    copy.write_row((order_id, day, platform, currency, round(sale, 2), round(cost, 2), sid, agg.seller_of.get((day, order_id))))
     return len(rows)
 
 
@@ -488,6 +509,7 @@ def scan(
         agg = aggregate(logs, own)
         with connect() as conn:
             written += save_days(conn, agg, a, b)
+            loans.save_rexven(conn, loans.from_logs(logs, own))
             mark_scanned(conn, start, b)
         if progress:
             progress(a, b, len(logs))
@@ -573,6 +595,28 @@ def screen(
         """,
         (start, end, plats),
     ).fetchall()
+    conn.execute(ORDER_SQL)
+    # Girişimci başına ürün (sipariş bazlı, ORDER_DETAIL_FROM sonrası) ve kargo (yalnız etiketi eşleşen siparişler)
+    seller_product_rows = conn.execute(
+        """
+        SELECT seller_id, platform, currency, day, sum(satis), sum(maliyet), sum(maliyet) FILTER (WHERE satis = 0),
+               count(*) FILTER (WHERE satis > 0), (sum(sign(maliyet)) FILTER (WHERE satis = 0))::int
+        FROM fin_platform_order_products
+        WHERE seller_id IS NOT NULL AND day >= %s AND day <= %s AND platform = ANY(%s)
+        GROUP BY seller_id, platform, currency, day
+        """,
+        (start, end, plats),
+    ).fetchall()
+    seller_cargo_rows = conn.execute(
+        """
+        SELECT o.seller_id, o.platform, o.day, l.carrier, sum(o.kargo_gelir), sum(l.cost), count(*)
+        FROM fin_platform_orders o JOIN fin_shipping_labels l USING (order_id)
+        WHERE o.seller_id IS NOT NULL AND o.day >= %s AND o.day <= %s AND o.platform = ANY(%s)
+        GROUP BY o.seller_id, o.platform, o.day, l.carrier
+        """,
+        (start, end, plats),
+    ).fetchall()
+    seller_names = dict(conn.execute("SELECT seller_id, name FROM fin_platform_sellers").fetchall())
     adj_rows = conn.execute(
         """
         SELECT id, platform, kanal, label, period_start, period_end, amount, currency, monthly, note
@@ -687,6 +731,28 @@ def screen(
         r["yeniden_usd"] += usd(maliyet, cur, d)
         r["yeniden_siparis"] += n
 
+    sellers: dict[tuple[int, str], dict[str, Any]] = {}
+
+    def seller_row(sid: int, platform: str) -> dict[str, Any]:
+        return sellers.setdefault(
+            (sid, platform),
+            {"seller_id": sid, "platform": platform, "name": seller_names.get(sid) or f"#{sid}", "siparis": 0, "satis_usd": Decimal("0"), "maliyet_usd": Decimal("0"),
+             "yeniden_usd": Decimal("0"), "yeniden_siparis": 0, "kargo_gelir_usd": Decimal("0"), "etiket_usd": Decimal("0"), "etiketli": 0},
+        )
+
+    for sid, platform, cur, d, satis, maliyet, yeniden, n, n_yeniden in seller_product_rows:
+        r = seller_row(sid, platform)
+        r["siparis"] += n
+        r["satis_usd"] += usd(satis, cur, d)
+        r["maliyet_usd"] += usd(maliyet, cur, d)
+        r["yeniden_usd"] += usd(yeniden or Decimal("0"), cur, d)
+        r["yeniden_siparis"] += n_yeniden or 0
+    for sid, platform, d, carrier, gelir, cost, n in seller_cargo_rows:
+        r = seller_row(sid, platform)
+        r["kargo_gelir_usd"] += gelir
+        r["etiket_usd"] += usd(cost, LABEL_CURRENCY.get(carrier, "USD"), d)
+        r["etiketli"] += n
+
     return {
         "start": start,
         "end": end,
@@ -695,6 +761,7 @@ def screen(
         "scanned_until": scan_row[1] if scan_row else None,
         "months": out_months,
         "suppliers": sorted(sup.values(), key=lambda r: r["maliyet_usd"] - r["satis_usd"]),
+        "sellers": [{k: round(v, 2) if isinstance(v, Decimal) else v for k, v in r.items()} for r in sellers.values() if r["siparis"] or r["etiketli"]],
         "adjustments": adjustments,
         "kargo_bank_usd": round(sum(kargo_month.values(), Decimal("0")), 2),
         "kargo_gelir_all_usd": round(sum(all_gelir.values(), Decimal("0")), 2),

@@ -39,7 +39,7 @@ from pusula.db.models import (
     Money,
     SnapshotSection,
 )
-from pusula.finance import alerts, analytics, compass, payroll, platforms, sheet, store, tr_bills, views, weekly
+from pusula.finance import alerts, analytics, compass, loans, payroll, platforms, sheet, store, tr_bills, views, weekly
 from pusula.finance.fx import load_fx
 from pusula.finance.snapshot import (
     SECTION_BY_KEY,
@@ -553,7 +553,8 @@ def tax_screen(company: str = "llc", start: str | None = None, end: str | None =
         bundle = _bundle(conn, min(first, date(now.year, 1, 1)), max(last, now.date()))
         wallets = store.load_wallets(conn)
         settings = store.load_tax_settings(conn, company)
-    return jsonable_encoder(views.tax_view(bundle, wallets, settings, company, first, last, now))
+        loan_entries = loans.load_entries(conn)
+    return jsonable_encoder(views.tax_view(bundle, wallets, settings, company, first, last, now, loan_entries))
 
 
 @router.get("/decisions")
@@ -1115,6 +1116,46 @@ def delete_kargo_manual(entry_id: int) -> Any:
         if not platforms.delete_manual(conn, entry_id):
             raise HTTPException(status_code=404, detail="Kayıt bulunamadı")
     return {"id": entry_id}
+
+
+class LoanBody(BaseModel):
+    company_id: str = Field(default="llc", min_length=1, max_length=20)
+    name: str = Field(min_length=1, max_length=120)
+    seller_id: int | None = Field(default=None, gt=0)
+    kind: Literal["verilen", "odeme"]
+    amount: Decimal = Field(gt=0)
+    currency: str = Field(default="USD", pattern=r"^[A-Z]{3}$")
+    day: date
+    note: str = Field(default="", max_length=300)
+
+
+@router.get("/loans")
+def seller_loans(company: str = views.ALL) -> Any:
+    """Girişimci alacakları: Rexven cüzdanına borç olarak yüklenen bakiye ve elle girilen
+    panel dışı borçlar; girişimci başına açık tutar."""
+    today = _now().date()
+    with connect() as conn:
+        scope = _scope(company, store.load_companies(conn))
+        data = loans.summary(conn, scope, load_fx(conn, today - timedelta(days=7)), today)
+    return jsonable_encoder(data)
+
+
+@router.post("/loans")
+def add_seller_loan(body: LoanBody) -> Any:
+    """Elle borç ya da ödeme (panel dışı borç, cüzdan dışında yapılan geri ödeme)."""
+    with connect() as conn:
+        if body.company_id not in {c.id for c in store.load_companies(conn)}:
+            raise HTTPException(status_code=400, detail="Bilinmeyen şirket")
+        loan_id = loans.add_manual(conn, {**body.model_dump(), "name": body.name.strip(), "note": body.note.strip()})
+    return {"id": loan_id}
+
+
+@router.delete("/loans/{loan_id}")
+def delete_seller_loan(loan_id: int) -> Any:
+    with connect() as conn:
+        if not loans.delete_manual(conn, loan_id):
+            raise HTTPException(status_code=404, detail="Elle girilmiş kayıt bulunamadı (Rexven kaydı cüzdandan düzeltilir)")
+    return {"id": loan_id}
 
 
 @router.get("/platforms/kargo-checks")

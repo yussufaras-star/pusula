@@ -30,6 +30,7 @@ from decimal import Decimal
 
 from pusula.db.models import FinAccount, FinTaxSettings, FinTransaction, FinWallet
 from pusula.finance.fx import FxTable
+from pusula.finance.loans import LoanEntry, open_usd
 
 ZERO = Decimal("0")
 # Satıcı cüzdanı LLC'de (USD: Wise / Mercury / Stripe) ve TR'de (TL: KuveytTürk
@@ -147,10 +148,11 @@ class NetAssets:
     seller_usd: Decimal  # satıcı cüzdanları (alınan avans)
     producer_usd: Decimal  # üretici bakiyeleri (avans negatif)
     prior_tax_usd: Decimal = ZERO  # geçen yılın henüz ödenmemiş vergisi
+    loans_usd: Decimal = ZERO  # girişimci alacakları: para gelmeden cüzdana yüklenen borç
 
     @property
     def net(self) -> Decimal:
-        return self.cash_usd - self.seller_usd - self.producer_usd - self.prior_tax_usd
+        return self.cash_usd + self.loans_usd - self.seller_usd - self.producer_usd - self.prior_tax_usd
 
 
 def balance_on(account: FinAccount, txs: Iterable[FinTransaction], day: date) -> Decimal:
@@ -216,10 +218,12 @@ def net_assets(
     *,
     txs: Sequence[FinTransaction] = (),
     day: date | None = None,
+    loans: Iterable[LoanEntry] = (),
 ) -> NetAssets:
     """Net varlık (USD). day None: güncel bakiyeler ve son kur. day verilirse o
     günün sonundaki bakiye (hareketlerden geri hesap), o günün kuru, o güne
-    kadar girilmiş cüzdanlar ve o gün ödenmemiş geçen yıl vergisi.
+    kadar girilmiş cüzdanlar, o gün ödenmemiş geçen yıl vergisi ve o gün açık
+    girişimci alacakları (satıcı cüzdanındaki borç bakiyesini dengeler).
     """
     cash = ZERO
     for a in accounts:
@@ -229,7 +233,8 @@ def net_assets(
         cash += fx.to_usd(balance, a.currency, day)
     seller, producer = _wallet_totals(wallets_on(wallets, company_id, day), fx, day)
     prior = ZERO if day is None else prior_tax_unpaid(txs, company_id, fx, day)
-    return NetAssets(cash, seller, producer, prior)
+    loan_usd, _ = open_usd(loans, company_id, fx, day)
+    return NetAssets(cash, seller, producer, prior, loan_usd)
 
 
 @dataclass(frozen=True)
@@ -248,6 +253,7 @@ def year_start(
     wallets: Sequence[FinWallet],
     txs: Sequence[FinTransaction],
     fx: FxTable,
+    loans: Iterable[LoanEntry] = (),
 ) -> YearStart | None:
     """1 Ocak net varlığı: elle girilen, yoksa hesaplardan geri hesap.
 
@@ -261,9 +267,9 @@ def year_start(
         return YearStart(settings.year_start_net_assets, "manual", None, history)
     if history is None or (history - first).days > HISTORY_GRACE_DAYS:
         return None
-    base = net_assets(company_id, accounts, (), fx, txs=txs, day=first - timedelta(days=1))
+    base = net_assets(company_id, accounts, (), fx, txs=txs, day=first - timedelta(days=1), loans=loans)
     seller, producer = _wallet_totals(wallets_on(wallets, company_id, first), fx, first)
-    assets = NetAssets(base.cash_usd, seller, producer, base.prior_tax_usd)
+    assets = NetAssets(base.cash_usd, seller, producer, base.prior_tax_usd, base.loans_usd)
     return YearStart(assets.net, "auto", assets, history)
 
 
