@@ -1073,7 +1073,8 @@ def spot_weeks(conn: psycopg.Connection, start: date, end: date, seed: str) -> l
 def spot_missing(conn: psycopg.Connection, start: date, end: date) -> list[str]:
     """Dönemde etiketi olup kendi dökümü yüklenmemiş (ya da hesabı eksik) firmalar."""
     conn.execute(BILL_SQL)
-    have = {bc["carrier"] for bc in bill_check(conn, start, end) if not bc["eksik"]}
+    have = {bc["_firma"] for bc in bill_check(conn, start, end) if not bc["eksik"]}
+    have |= {r[0] for r in conn.execute("SELECT DISTINCT carrier FROM fin_carrier_labels").fetchall()}
     used = conn.execute(
         "SELECT DISTINCT carrier FROM fin_shipping_labels WHERE (ordered_at AT TIME ZONE 'Europe/Istanbul')::date BETWEEN %s AND %s", (start, end)
     ).fetchall()
@@ -1200,7 +1201,10 @@ ALTER TABLE fin_carrier_account_suppliers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE fin_carrier_labels ENABLE ROW LEVEL SECURITY;
 """
 # Firma faturası hangi Rexven etiket satırıyla karşılaştırılır (etiket dökümündeki sold_platform)
-BILL_LABELS = {"Parknes (DHL)": ("parkbey",), "ShipHunt": ("shiphunt",), "Nestshipper": ("nestshipper",)}
+BILL_LABELS = {
+    "Parknes (DHL)": ("parkbey",), "ShipHunt": ("shiphunt",), "Nestshipper": ("nestshipper",),
+    "InkTeo": ("inkteo",), "Mysys Shipping": ("mysys",),
+}
 # Rexven'in tek etiket satırı firmada birden çok hesaba bölünür: hepsi yüklenmeden karşılaştırılmaz
 BILL_ACCOUNTS = {"Nestshipper": ("Aspol", "Atolye")}
 BILL_GAP_SHARE = Decimal("0.01")
@@ -1381,6 +1385,79 @@ def parse_shiphunt(rows: Iterable[Mapping[str, str]]) -> Ledger:
         if (r.get("Balance After (USD)") or "").strip():
             led.seen(at, Decimal(r["Balance After (USD)"]))
     return led
+
+
+def _istanbul_to_chicago(at: datetime) -> datetime:
+    """Türkiye saatiyle yazılmış dökümün zamanı → firma günü için ABD (Chicago) saati."""
+    from zoneinfo import ZoneInfo
+
+    return at.replace(tzinfo=TZ).astimezone(ZoneInfo(BILL_TZ)).replace(tzinfo=None)
+
+
+def parse_inkteo(rows: Iterable[Sequence[Any]]) -> Ledger:
+    """InkTeo fatura dökümü (#, Order #, Product, Style, Shipping, Total, Payment, Date (UTC+3),
+    Tracking number): "Shipping label" kesinti, "Shipping label refund" iade (eksi tutar)."""
+    led = Ledger()
+    for r in rows:
+        if len(r) < 8 or not isinstance(r[7], datetime) or r[5] in (None, ""):
+            continue
+        product = str(r[2] or "").strip().lower()
+        if not product.startswith("shipping label"):
+            continue
+        kind = "Label refund" if "refund" in product else "Label purchase"
+        led.add(_istanbul_to_chicago(r[7]), kind, -Decimal(str(r[5])))
+    return led
+
+
+def parse_mysys(rows: Iterable[Sequence[Any]]) -> Ledger:
+    """Mysys cüzdan dökümü (WhBoughtDepositList): Tutar (eksi: kesinti), Bakiye, Açıklama, ADD_DATE
+    (Türkiye saati). Yalnız etiket ödemesi ve iadesi maliyettir; yükleme bakiyeyi değiştirir."""
+    led = Ledger()
+    for r in rows:
+        if len(r) < 13 or not isinstance(r[12], datetime) or r[5] in (None, ""):
+            continue
+        at = _istanbul_to_chicago(r[12])
+        text = str(r[9] or "")
+        if text.startswith("Cargo Label Payment"):
+            led.add(at, "Label purchase", Decimal(str(r[5])))
+        elif text.startswith("Cargo Label Refund"):
+            led.add(at, "Label refund", Decimal(str(r[5])))
+        if r[6] not in (None, ""):
+            led.seen(at, Decimal(str(r[6])))
+    return led
+
+
+def parse_shipstation_report(rows: Iterable[Sequence[Any]]) -> dict[str, tuple[date, Decimal]]:
+    """ShipStation "Shipping Cost Report": sipariş no → (gönderi günü, kargo + sigorta). Başlık
+    hücreleri birleşik olduğundan sütunlar başlık satırındaki adlardan değil, veri dizilişinden okunur
+    (Ship Date, Recipient, Order #, Provider, …, Shipping Cost [16], Insurance Cost [18])."""
+    out: dict[str, tuple[date, Decimal]] = {}
+    for r in rows:
+        if len(r) < 19 or not isinstance(r[0], datetime) or not r[2]:
+            continue
+        order = str(r[2]).strip()
+        cost = Decimal(str(r[16] or 0)) + Decimal(str(r[18] or 0))
+        prev = out.get(order)
+        out[order] = (r[0].date(), cost + (prev[1] if prev else Decimal("0")))
+    return out
+
+
+def save_order_costs(conn: psycopg.Connection, carrier: str, keys: Sequence[str], costs: Mapping[str, tuple[date, Decimal]]) -> tuple[int, int, Decimal]:
+    """Sipariş numaralı firma dökümü → Rexven etiket numarasıyla fin_carrier_labels. Yalnız Rexven'in
+    aynı firmadan kestiği siparişler; kalanı (firmanın hesabını Rexven dışında kullanan müşteriler)
+    sayılır ama yazılmaz. (eşleşen, eşleşmeyen, eşleşmeyenin tutarı)"""
+    conn.execute(ORDER_SQL)
+    conn.execute(BILL_SQL)
+    found = dict(
+        conn.execute(
+            "SELECT order_id, label_id FROM fin_shipping_labels WHERE order_id = ANY(%s) AND carrier = ANY(%s) AND label_id IS NOT NULL",
+            (list(costs), list(keys)),
+        ).fetchall()
+    )
+    labels = {found[o]: [d, c] for o, (d, c) in costs.items() if o in found}
+    save_carrier_labels(conn, carrier, labels)
+    rest = [c for o, (_d, c) in costs.items() if o not in found]
+    return len(labels), len(rest), sum(rest, Decimal("0"))
 
 
 def save_carrier_labels(conn: psycopg.Connection, carrier: str, labels: Mapping[str, Sequence[Any]]) -> int:
@@ -1684,6 +1761,29 @@ def real_margin(conn: psycopg.Connection, fx: FxTable) -> dict[str, Any]:
             continue
         n, rex, sat = _label_side(conn, bc["_keys"], bc["from"], bc["until"], BILL_TZ, bc["_sup"])
         rows.append(_real_row(bc["carrier"], "firma dökümü", bc["from"], bc["until"], Decimal(bc["fatura"]), n, rex, sat))
+
+    # (1b) Yalnız sipariş eşleşmesi olan firma (ShipStation: hesap Rexven dışı müşterilerle ortak,
+    # gün toplamı karşılaştırılamaz): yalnız eşleşen siparişler
+    covered_now = {r["carrier"] for r in rows} | {bc["_firma"] for bc in bill_check(conn, date(2000, 1, 1), date(2100, 1, 1))}
+    names_keys: dict[str, list[str]] = defaultdict(list)
+    for k, name in LABEL_CARRIER.items():
+        names_keys[name].append(k)
+    for (carrier,) in conn.execute("SELECT DISTINCT carrier FROM fin_carrier_labels").fetchall():
+        if carrier in covered_now or carrier not in names_keys:
+            continue
+        row = conn.execute(
+            """
+            WITH o AS (SELECT order_id, sum(kargo_gelir) AS g FROM fin_platform_orders GROUP BY order_id)
+            SELECT count(*), coalesce(sum(fl.amount), 0), coalesce(sum(l.cost), 0), coalesce(sum(o.g), 0),
+                   min((l.ordered_at AT TIME ZONE 'Europe/Istanbul')::date), max((l.ordered_at AT TIME ZONE 'Europe/Istanbul')::date)
+            FROM fin_carrier_labels fl JOIN fin_shipping_labels l ON l.label_id = fl.ref AND l.carrier = ANY(%s)
+            LEFT JOIN o ON o.order_id = l.order_id
+            WHERE fl.carrier = %s
+            """,
+            (names_keys[carrier], carrier),
+        ).fetchone()
+        if row and row[0]:
+            rows.append(_real_row(carrier, "sipariş eşleşmesi", row[4], row[5], Decimal(row[1]), int(row[0]), Decimal(row[2]), Decimal(row[3])))
 
     # (2) Firmanın faturaları (Lexware): tam aylar; fatura INVOICE_LAG kadar sonra
     for carrier, keys in INVOICE_LABELS.items():
