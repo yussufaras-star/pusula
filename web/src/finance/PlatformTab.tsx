@@ -547,7 +547,6 @@ function CargoView({
   const borc = data.carriers.reduce((n, c) => n + c.borc, 0);
   const fark = data.carriers.reduce((n, c) => n + (c.kullanilan - c.usd), 0) * k;
   const used = t.kargoMaliyet + fark;
-  const opening = data.carriers.find((c) => c.opening_day)?.opening_day ?? null;
   const months = byMonth(usdRows).reverse();
   let running = 0;
   const table = months.map(([m, rs]) => {
@@ -571,7 +570,7 @@ function CargoView({
           label="Kullanılmamış avans"
           value={money(avans)}
           expected={`bugün kargo hesaplarında duran · ödenmemiş borç ${money(borc)}`}
-          title="Haftalık bilanço tablosundaki KARGO BAKİYELERİ ve KARGO-ARA DEPO (BORÇ) satırları"
+          title="Firmanın panelinden elle girilen son bakiye (aşağıda Elle kayıt)"
         />
         <StatTile
           label="Kargo marjı"
@@ -580,10 +579,10 @@ function CargoView({
           expected={`gerçek kullanım ${money(used)} ile · gelirin ${pct(t.kargoGelir - used, t.kargoGelir)}'i`}
         />
       </div>
-      {!opening && data.carriers.length ? (
+      {(avans || borc) && data.carriers.length ? (
         <div className="banner">
           Dönem başındaki avans ve borç bakiyesi kayıtlı değil; bugünkü bakiyelerin tamamı bu döneme yazıldı. Bu yalnız başlangıçtan bugüne bakışta
-          tam doğrudur. Bakiyeler bugünden itibaren her gün kaydediliyor, sonraki dönemlerde başlangıç bakiyesi kullanılacak.
+          tam doğrudur.
         </div>
       ) : null}
 
@@ -595,7 +594,7 @@ function CargoView({
           <p className="muted fin-note">
             Aylık tabloda maliyet bankadan ödenendir (Kargo / Lojistik kategorisi); avans ve borç düzeltmesi yukarıdaki kutularda. Stamps.com ve ShipStation'a ödemeler peşin bakiye yüklemesi olduğu için ay ay dalgalanır;
             birikimli fark daha doğru okunur. Banka ödemesi platforma ayrılmadığından platformlara kargo geliri oranında dağıtılır. FedEx'in Kuveyt kartından
-            ödenen kısmı Pusula'da yok (kart ekstresi bağlı değil).
+            ödenen kısmı kart ekstresi yüklendikçe gelir.
           </p>
           {table.length ? (
             <div className="table-wrap">
@@ -641,8 +640,8 @@ function CargoView({
           </div>
           <div className="card-body">
             <p className="muted fin-note">
-              Kullanılan = dönemde ödenen − avans artışı + borç artışı. Avans ve borç haftalık bilanço tablosundan
-              {opening ? ` (dönem başı ${day(opening)} kaydı)` : " (dönem başı kaydı yok, sıfır sayıldı)"}. Kargo geliri cüzdanda firmaya göre
+              Kullanılan = dönemde ödenen − avans artışı + borç artışı. Avans ve borç firmanın panelinden elle girilen son bakiye
+              (dönem başı kaydı yok, sıfır sayıldı). Kargo geliri cüzdanda firmaya göre
               ayrılmıyor: Rexven sipariş kaydında taşıyıcı yok, bu yüzden firma başına kâr değil, firma başına maliyet gösterilir.
             </p>
             <div className="table-wrap">
@@ -673,7 +672,6 @@ function CargoView({
                 </tbody>
               </table>
             </div>
-            {data.sheet_error ? <div className="banner error">Bilanço tablosu okunamadı: {data.sheet_error}</div> : null}
           </div>
         </section>
       ) : null}
@@ -799,7 +797,7 @@ function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void 
       <div className="card-body">
         <p className="muted fin-note">
           {day(mt.from)} – {day(mt.until)}. Kullanılan: Rexven etiket dökümü. Ödenen: bankadaki kargo ödemeleri (aracı şirketler firmasına bağlı: UNA TX →
-          Nestshipper, Yelmer → Mysys, Lorenda → ShipHunt) ve elle girilenler. Bakiye: elle girilen son değer, yoksa haftalık bilanço tablosu. Açılış = bakiye
+          Nestshipper, Yelmer → Mysys, Lorenda → ShipHunt) ve elle girilenler. Bakiye: elle girilen son değer. Açılış = bakiye
           − ödenen + kullanılan, yani dönem başında hesapta olması gereken avans. Dönem içinde başlayan bir firmada sıfıra yakın olmalı: büyük artı bulunamayan
           bir ödemeye, eksi etiket dökümünde olmayan bir kullanıma işaret eder.
         </p>
@@ -823,9 +821,9 @@ function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void 
                   <td className="num">{money(r.kullanilan)}</td>
                   <td className="num">{r.odenen ? money(r.odenen) : "—"}</td>
                   <td className={`num ${r.odenen - r.kullanilan < 0 ? "neg" : ""}`}>{money(r.odenen - r.kullanilan)}</td>
-                  <td className="num" title={r.bakiye_kaynak ? `${r.bakiye_kaynak === "elle" ? "Elle" : "Bilanço tablosu"} · ${day(r.bakiye_gun)}` : "Bakiye yok"}>
+                  <td className="num" title={r.bakiye_kaynak ? `Elle · ${day(r.bakiye_gun)}` : "Bakiye yok"}>
                     {r.bakiye === null ? "—" : money(r.bakiye)}
-                    {r.bakiye_kaynak ? <span className="muted"> · {r.bakiye_kaynak === "elle" ? "elle" : "tablo"}</span> : null}
+                    {r.bakiye_kaynak ? <span className="muted"> · elle</span> : null}
                   </td>
                   <td className="num">
                     <strong>{money(r.acilis)}</strong>

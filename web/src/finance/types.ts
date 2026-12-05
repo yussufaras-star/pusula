@@ -232,8 +232,6 @@ export interface Snapshots {
   live?: boolean;
   as_of?: string;
   stale_accounts?: { name: string; balance_at: string | null }[];
-  // Otomatik çekilemeyen kalemler haftalık bilanço tablosundan
-  sheet?: { rows: number; error: string | null };
 }
 
 export type DecisionStatus = "acik" | "aksiyon" | "devam" | "tamam" | "iptal";
@@ -739,8 +737,6 @@ export interface PlatformScreen {
     kullanilan: number;
     opening_day: string | null;
   }[];
-  balances: { label: string; kind: "avans" | "borc"; currency: string; amount: number; usd: number }[];
-  sheet_error: string | null;
   gercek?: {
     rows: {
       carrier: string;
@@ -767,7 +763,7 @@ export interface PlatformScreen {
       kullanilan: number;
       odenen: number;
       bakiye: number | null;
-      bakiye_kaynak: "tablo" | "elle" | null;
+      bakiye_kaynak: "elle" | null;
       bakiye_gun: string | null;
       acilis: number;
     }[];

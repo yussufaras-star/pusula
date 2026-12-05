@@ -103,8 +103,6 @@ export function BalanceTab({ scope, meta, tick }: TabProps) {
               {prev ? ` Kıyas: ${day(prev.week)} haftasının kapanışı.` : ""}
             </div>
           ) : null}
-          {data.sheet?.error ? <div className="banner">{data.sheet.error}; elle girilen kalemler önceki haftanın satırlarından.</div> : null}
-          {live && data.sheet?.rows ? <div className="banner fin-info">Otomatik çekilemeyen {data.sheet.rows} kalem haftalık bilanço tablosundan geldi ("tablo").</div> : null}
           {data.stale_accounts?.length ? (
             <div className="banner">Güncel olmayan hesap: {data.stale_accounts.map((a) => `${a.name} (son senkron ${when(a.balance_at)})`).join(", ")}.</div>
           ) : null}
