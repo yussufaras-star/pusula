@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { api, ApiError, usePolling } from "../api";
+import { LifecycleMail } from "../components/LifecycleMail";
 import { crmContact, int } from "../format";
 
 // Müşteriyi elde tutma ekibi (Retention.tsx ile aynı).
@@ -192,6 +193,7 @@ export function MailPage() {
             </button>
           </p>
           <Composer max={s.en_cok} />
+          <LifecycleMail />
         </>
       )}
 

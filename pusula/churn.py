@@ -311,54 +311,36 @@ def action_lists(
     return {"yaklasan": upcoming, "kaybedilen": lost}
 
 
-def load_churn(today: date, owner: str | None = None) -> dict[str, Any]:
+def load_contacts(conn: Any, owner: str | None = None) -> dict[str, dict[str, Any]]:
+    """Abonelik müşterileri: contact_id → {name, owner, sales, amounts, paket, bas,
+    free_since, son1, pre}. contact_events / action_lists girdisi."""
     org_id = get_org_id()
-    with connect() as conn:
-        ok = conn.execute(
-            """SELECT to_regclass('deal_packages') IS NOT NULL AND to_regclass('contact_profiles') IS NOT NULL
-                      AND EXISTS (SELECT 1 FROM information_schema.columns
-                                  WHERE table_name = 'deal_packages' AND column_name = 'contact_id')"""
-        ).fetchone()
-        if not ok or not ok[0]:
-            return {"available": False}
-        owner_sql = " AND c.owner_name = %s" if owner else ""
-        params: list[Any] = [list(SUBSCRIPTION_PACKAGES), org_id, WON_STAGE]
-        if owner:
-            params.append(owner)
-        purchases = conn.execute(
-            f"""
-            SELECT d.contact_id, coalesce(d.closing_date, (d.created_at AT TIME ZONE 'Europe/Istanbul')::date),
-                   d.package, c.full_name, c.owner_name, coalesce(d.amount, 0)::float
-            FROM deal_packages d
-            LEFT JOIN contact_profiles c ON c.org_id = d.org_id AND c.contact_id = d.contact_id
-            WHERE d.package = ANY(%s) AND d.org_id = %s AND d.stage = %s
-              AND d.contact_id IS NOT NULL {owner_sql}
-            """,
-            params,
-        ).fetchall()
-        # CRM öncesi müşteriler: abonelik başlangıç/bitiş müşteri kaydından.
-        profiles = conn.execute(
-            f"""
-            SELECT c.contact_id, c.full_name, c.owner_name, c.paket, c.abonelik_bas, c.abonelik_bit,
-                   (to_jsonb(c) ->> 'free_since')::date, c.son1_satis
-            FROM contact_profiles c
-            WHERE c.org_id = %s AND (c.abonelik_bas IS NOT NULL OR c.abonelik_bit IS NOT NULL
-                   OR NOT lower(coalesce(c.paket, '')) = ANY(%s)) {owner_sql}
-            """,
-            [org_id, list(ACTIVE_PACKAGES), *([owner] if owner else [])],
-        ).fetchall()
-        refunds = conn.execute(
-            f"""
-            SELECT date_trunc('month', coalesce(d.closing_date, (d.created_at AT TIME ZONE 'Europe/Istanbul')::date))::date,
-                   count(*) FILTER (WHERE d.stage = %s)::int,
-                   count(*) FILTER (WHERE d.stage = %s)::int
-            FROM deal_packages d
-            LEFT JOIN contact_profiles c ON c.org_id = d.org_id AND c.contact_id = d.contact_id
-            WHERE d.package = ANY(%s) AND d.org_id = %s {owner_sql}
-            GROUP BY 1
-            """,
-            [REFUND_STAGE, WON_STAGE, list(SUBSCRIPTION_PACKAGES), org_id, *([owner] if owner else [])],
-        ).fetchall()
+    owner_sql = " AND c.owner_name = %s" if owner else ""
+    params: list[Any] = [list(SUBSCRIPTION_PACKAGES), org_id, WON_STAGE]
+    if owner:
+        params.append(owner)
+    purchases = conn.execute(
+        f"""
+        SELECT d.contact_id, coalesce(d.closing_date, (d.created_at AT TIME ZONE 'Europe/Istanbul')::date),
+               d.package, c.full_name, c.owner_name, coalesce(d.amount, 0)::float
+        FROM deal_packages d
+        LEFT JOIN contact_profiles c ON c.org_id = d.org_id AND c.contact_id = d.contact_id
+        WHERE d.package = ANY(%s) AND d.org_id = %s AND d.stage = %s
+          AND d.contact_id IS NOT NULL {owner_sql}
+        """,
+        params,
+    ).fetchall()
+    # CRM öncesi müşteriler: abonelik başlangıç/bitiş müşteri kaydından.
+    profiles = conn.execute(
+        f"""
+        SELECT c.contact_id, c.full_name, c.owner_name, c.paket, c.abonelik_bas, c.abonelik_bit,
+               (to_jsonb(c) ->> 'free_since')::date, c.son1_satis
+        FROM contact_profiles c
+        WHERE c.org_id = %s AND (c.abonelik_bas IS NOT NULL OR c.abonelik_bit IS NOT NULL
+               OR NOT lower(coalesce(c.paket, '')) = ANY(%s)) {owner_sql}
+        """,
+        [org_id, list(ACTIVE_PACKAGES), *([owner] if owner else [])],
+    ).fetchall()
     contacts: dict[str, dict[str, Any]] = {}
     for cid, day, package, name, owner_name, amount in purchases:
         if day:
@@ -375,12 +357,40 @@ def load_churn(today: date, owner: str | None = None) -> dict[str, Any]:
             info = contacts.setdefault(str(cid), {"name": name, "owner": owner_name, "sales": []})
         info.update({"paket": paket, "bas": bas, "free_since": free_since, "son1": son1})
         info["pre"] = pre_crm_start(info["sales"], bas, bit)
-    events = []
-    pre_count = 0
     for info in contacts.values():
         if "pre" not in info:
             # Müşteri kaydında abonelik tarihi yok: ilk satış Re-Co ise yine yenileme.
             info["pre"] = pre_crm_start(info["sales"], None, None)
+    return contacts
+
+
+def load_churn(today: date, owner: str | None = None) -> dict[str, Any]:
+    org_id = get_org_id()
+    with connect() as conn:
+        ok = conn.execute(
+            """SELECT to_regclass('deal_packages') IS NOT NULL AND to_regclass('contact_profiles') IS NOT NULL
+                      AND EXISTS (SELECT 1 FROM information_schema.columns
+                                  WHERE table_name = 'deal_packages' AND column_name = 'contact_id')"""
+        ).fetchone()
+        if not ok or not ok[0]:
+            return {"available": False}
+        contacts = load_contacts(conn, owner)
+        owner_sql = " AND c.owner_name = %s" if owner else ""
+        refunds = conn.execute(
+            f"""
+            SELECT date_trunc('month', coalesce(d.closing_date, (d.created_at AT TIME ZONE 'Europe/Istanbul')::date))::date,
+                   count(*) FILTER (WHERE d.stage = %s)::int,
+                   count(*) FILTER (WHERE d.stage = %s)::int
+            FROM deal_packages d
+            LEFT JOIN contact_profiles c ON c.org_id = d.org_id AND c.contact_id = d.contact_id
+            WHERE d.package = ANY(%s) AND d.org_id = %s {owner_sql}
+            GROUP BY 1
+            """,
+            [REFUND_STAGE, WON_STAGE, list(SUBSCRIPTION_PACKAGES), org_id, *([owner] if owner else [])],
+        ).fetchall()
+    events = []
+    pre_count = 0
+    for info in contacts.values():
         pre_count += 1 if info.get("pre") else 0
         for i, e in enumerate(contact_events(info, today)):
             if i == 0 and info.get("pre") and info["sales"]:

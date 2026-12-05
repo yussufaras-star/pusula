@@ -31,6 +31,10 @@ env:
   CLIQ_WEBHOOK_URL: ${{ secrets.CLIQ_WEBHOOK_URL }}
   PUSULA_SHADOW_EMAIL: ${{ secrets.PUSULA_SHADOW_EMAIL }}
   ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+  # Yaşam döngüsü mailleri: Vercel'deki toplu mail uygulamasıyla aynı değerler.
+  ZOHO_MAIL_CLIENT_ID: ${{ secrets.ZOHO_MAIL_CLIENT_ID }}
+  ZOHO_MAIL_CLIENT_SECRET: ${{ secrets.ZOHO_MAIL_CLIENT_SECRET }}
+  ZOHO_MAIL_REDIRECT_URI: ${{ secrets.ZOHO_MAIL_REDIRECT_URI }}
   # 1: tempo dürtmesi temsilciye gider (gölge adresi atlanır). 0/boş: gölge.
   PUSULA_PACE_NUDGES_LIVE: ${{ vars.PUSULA_PACE_NUDGES_LIVE }}
   PUSULA_WHATSAPP_INGEST: ${{ vars.PUSULA_WHATSAPP_INGEST }}
@@ -115,6 +119,11 @@ jobs:
       - name: WhatsApp ve CRM işlemleri
         continue-on-error: true
         run: python scripts/live_ingest.py
+      # Elde tutma yaşam döngüsü mailleri (onboarding, ara kontrol, bitişe
+      # kala): taze abonelik verisiyle, kuranın Zoho hesabından. Kurulmadıysa atlar.
+      - name: Yaşam döngüsü mailleri
+        continue-on-error: true
+        run: python scripts/lifecycle_mail.py
       # Taze veriyle hedef temposu; gerisindekilere Cliq (ilk 14 gün AI'lı
       # mesajlar panelde onay bekler). Hata ingest'i başarısız saymaz.
       - name: Tempo dürtmesi

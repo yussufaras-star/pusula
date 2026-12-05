@@ -5689,6 +5689,53 @@ details.cp-details[open] > summary h2::before {
   align-items: flex-start;
 }
 
+/* Otomatik takip mailleri (yaşam döngüsü adımları). */
+.lc-off td {
+  opacity: 0.55;
+}
+
+.lc-actions {
+  white-space: nowrap;
+  display: flex;
+  gap: 10px;
+}
+
+.lc-detail {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: 16px;
+}
+
+.lc-detail h3,
+.lc-form h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.lc-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.lc-name {
+  flex: 1 1 320px;
+  max-width: 480px;
+}
+
+.lc-days input {
+  width: 76px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: inherit;
+}
+
 /* --- ciro + gelen lead (tek kart, ortak zaman ekseni) ------------------------------------ */
 
 .cl-chart {
