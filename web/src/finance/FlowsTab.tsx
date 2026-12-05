@@ -72,7 +72,8 @@ export function FlowsTab({ scope, start, end, meta, tick }: TabProps) {
           </div>
           <div className="card-body">
             {data.categories.length ? (
-              <table className="board fin-table">
+              <div className="table-wrap">
+              <table className="board fin-table fin-cat-table">
                 <thead>
                   <tr>
                     <th>Kategori</th>
@@ -95,6 +96,7 @@ export function FlowsTab({ scope, start, end, meta, tick }: TabProps) {
                   })}
                 </tbody>
               </table>
+              </div>
             ) : (
               <div className="empty">Veri yetersiz.</div>
             )}
