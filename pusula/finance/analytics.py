@@ -122,12 +122,12 @@ def auto_intercompany(
 OWN_CATEGORY = "hesap_arasi"
 OWN_MATCH_DAYS = 3
 OWN_MATCH_TOLERANCE = Decimal("0.005")  # aktarım ücreti payı
-_LAST4 = re.compile(r"(\d{4})\s*$")
+_LAST4 = re.compile(r"(\d{4})\)?\s*$")
 _MASKED_LAST4 = re.compile(r"(?:••|\*{2,}|x{2,}|\.{2,})\s?(\d{4})", re.I)
 
 
 def _account_last4(account: FinAccount) -> str | None:
-    """Hesap adının sonundaki 4 hane (ör. 'Mercury ••4259')."""
+    """Hesap adının sonundaki 4 hane (ör. 'Mercury ••4259', 'KuveytTürk Kredi Kartı (…7269)')."""
     match = _LAST4.search(account.name)
     return match.group(1) if match else None
 
@@ -210,8 +210,17 @@ def own_transfers(
         folded = fold_text(tx.counterparty or tx.description)
         return any(rx.match(folded) for rx in own_patterns.get(tx.company_id, []))
 
+    def card_payment(tx: FinTransaction) -> bool:
+        # Karta giren borç ödemesi kendi hesaptan gelir; ödeyen hesabın hareketleri
+        # Pusula'da olmasa da (Garanti Ana Hesap elle) gelir sayılmaz. İade değil.
+        account = by_id.get(tx.account_id)
+        if account is None or account.type != "card" or tx.amount <= 0:
+            return False
+        text = rule_key(text_of(tx))
+        return re.search(r"\bodeme(si)?\b", text) is not None and "iade" not in text
+
     pool = [t for t in txs if candidate(t)]
-    marked: set[int] = {t.id for t in pool if t.id is not None and mentions_last4(t)}
+    marked: set[int] = {t.id for t in pool if t.id is not None and (mentions_last4(t) or card_payment(t))}
 
     outs = sorted((t for t in pool if t.amount < 0), key=lambda t: t.booked_at)
     ins = [t for t in pool if t.amount > 0]

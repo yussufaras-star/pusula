@@ -53,6 +53,7 @@ from pusula.finance.statement import (
     StatementError,
     StatementMapping,
     apply_mapping,
+    card_signs,
     find_header,
     guess_mapping,
     read_rows,
@@ -142,6 +143,8 @@ def statement_preview(account_id: int, body: StatementBody) -> Any:
     sheet, mapping, parsed = parse_statement(body)
     with connect() as conn:
         account = _statement_account(conn, account_id)
+        if parsed is not None and account.type == "card":
+            parsed = card_signs(parsed)
         duplicates = 0
         if parsed is not None:
             ids = [t.external_id for t in parsed.txs]
@@ -181,6 +184,8 @@ def statement_import(account_id: int, body: StatementBody) -> Any:
         raise HTTPException(status_code=400, detail="Dosyada okunabilen hareket yok")
     with connect() as conn:
         account = _statement_account(conn, account_id)
+        if account.type == "card":
+            parsed = card_signs(parsed)
         result = store.import_statement(
             conn,
             account,
