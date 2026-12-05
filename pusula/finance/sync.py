@@ -31,7 +31,7 @@ from pusula.db.models import FinAccount, FinCompany, FinReceivable
 from pusula.finance import alerts, discover, fx, loans, platforms, store
 from pusula.finance import tr_bills
 from pusula.finance.providers import ADAPTERS, lexware, parasut, qnb, rexven
-from pusula.finance.providers.base import HTTP_TIMEOUT, AdapterResult, ProviderError
+from pusula.finance.providers.base import HTTP_TIMEOUT, AdapterResult, MissingEnvError, ProviderError
 from pusula.metrics import TZ
 from pusula.panel_data import connect
 
@@ -342,6 +342,14 @@ def _sync_account(
         with connect() as conn:
             inserted = store.insert_transactions(conn, account, rows, "api")
             store.mark_synced(conn, account.id, result.balance.quantize(Decimal("0.01")), result.warning, now)
+    except MissingEnvError as exc:
+        # Paneldeki buton (Vercel): anahtarı yalnız GitHub secret'ında olan hesap
+        # hata yazılmadan atlanır, GitHub senkronu günceller. GitHub'da eksikse hatadır.
+        if os.environ.get("GITHUB_ACTIONS") != "true":
+            return {"skipped": "anahtar_yalniz_github"}
+        with connect() as conn:
+            store.mark_error(conn, account.id, short_error(exc))
+        raise
     except Exception as exc:
         with connect() as conn:
             store.mark_error(conn, account.id, short_error(exc))
