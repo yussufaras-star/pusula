@@ -35,6 +35,8 @@ export const AREA_LABEL: Record<Area, string> = {
 
 export const TABS: Record<Area, TabDef[]> = {
   satis: [
+    // Kısımların üstünde: edinme ve elde tutma tek panoda (yönetici).
+    { key: "satis/genel", route: "genel", label: "Satış genel bakış", nav: "Genel" },
     { key: "satis/canli", route: "canli", label: "Canlı", part: "edinme" },
     { key: "satis/karsilastir", route: "karsilastir", label: "Karşılaştır", part: "edinme", under: "raporlar", sub: "Karşılaştır" },
     { key: "satis/pano", route: "pano", label: "OKRs", part: "edinme" },

@@ -1047,3 +1047,79 @@ export interface Praise {
   temsilciler: PraiseRow[];
   tebrik_sayisi: number;
 }
+
+// --- satış genel bakışı ----------------------------------------------------------
+
+export type OverviewSpan = "3" | "6" | "12" | "yil";
+
+/** Haftalık nokta; edinme = Re-Co hariç ciro, elde = Re-Co yenileme cirosu (yalnız Genel'de). */
+export interface CiroLeadWeek {
+  bas: string;
+  bit: string;
+  lead: number;
+  satis: number;
+  edinme: number;
+  suruyor: boolean;
+  elde?: number;
+  ciro?: number;
+  yenileme?: number;
+}
+
+export interface CiroLeadPayload {
+  available: boolean;
+  span: OverviewSpan;
+  seri?: CiroLeadWeek[];
+  lead_basi_ciro?: number | null;
+}
+
+export interface OverviewAlert {
+  ton: "critical" | "warning";
+  baslik: string;
+  metin: string;
+  href?: string;
+  kisim: "edinme" | "elde";
+  tutar?: number;
+}
+
+export interface SalesOverview {
+  available: boolean;
+  span: OverviewSpan;
+  bas: string;
+  seri: CiroLeadWeek[];
+  toplam: {
+    ciro: number;
+    edinme: number;
+    elde: number;
+    lead: number;
+    satis: number;
+    yenileme: number;
+    lead_basi_ciro: number | null;
+  };
+  bu_ay: {
+    bas: string;
+    bit: string;
+    onceki_bas: string;
+    onceki_bit: string;
+    ciro: number;
+    onceki_ciro: number;
+    degisim: number | null;
+    edinme: {
+      ciro: number;
+      onceki_ciro: number;
+      degisim: number | null;
+      satis: number;
+      onceki_satis: number;
+      lead: number;
+      onceki_lead: number;
+      degisim_lead: number | null;
+    };
+    elde: { ciro: number; onceki_ciro: number; degisim: number | null; yenileme: number; onceki_yenileme: number };
+  };
+  elde: {
+    churn?: number | null;
+    tam_churn?: number | null;
+    yaklasan?: number;
+    yaklasan_gun?: number;
+  };
+  uyarilar: OverviewAlert[];
+}

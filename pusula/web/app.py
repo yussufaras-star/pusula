@@ -67,6 +67,7 @@ from pusula.web.auth import (
     current_user,
     encode_session,
     finance_allowed,
+    need,
     passwords,
     perms_for,
     require_cron,
@@ -76,6 +77,7 @@ from pusula.web.auth import (
 )
 from pusula.marketing import load_marketing
 from pusula.sales_bridge import aligned_ranges, build_bridge, mix_rows, sonar_stats, won_by_package
+from pusula.sales_overview import SPANS as OVERVIEW_SPANS, load_ciro_lead, load_sales_overview
 from pusula.sales_report import REPORT_START, SOURCE_DIMS, build_sales_report, source_yield
 from pusula.web.ceo import router as ceo_router
 from pusula.web.conversations import router as conversations_router
@@ -852,6 +854,34 @@ def source_yield_api(
     key = ("source-yield", dim, chosen, start, end, today.isoformat(), data_as_of())
     return cache.cached(
         key, REPORT_TTL, lambda: jsonable_encoder(source_yield(dim, rep_id=chosen, span=span))
+    )
+
+
+@app.get("/api/sales-overview")
+def sales_overview(span: str = "6", user: AuthUser = Depends(need(panel_perms.SALES_OVERVIEW))) -> Any:
+    """Satış genel bakışı: edinme + elde tutma cirosu, gelen lead, churn ve uyarılar tek panoda."""
+    if span not in OVERVIEW_SPANS:
+        raise HTTPException(status_code=400, detail="span 3, 6, 12 veya yil olmalı")
+    require_database()
+    today = _now().date()
+    return cache.cached(
+        ("sales-overview", span, today.isoformat(), data_as_of()),
+        REPORT_TTL,
+        lambda: jsonable_encoder(load_sales_overview(span, today)),
+    )
+
+
+@app.get("/api/ciro-lead")
+def ciro_lead(span: str = "6", user: AuthUser = Depends(sales_user)) -> Any:
+    """Raporlar'daki birleşik kart: haftalık edinme cirosu (Re-Co hariç) ve gelen lead, ekip."""
+    if span not in OVERVIEW_SPANS:
+        raise HTTPException(status_code=400, detail="span 3, 6, 12 veya yil olmalı")
+    require_database()
+    today = _now().date()
+    return cache.cached(
+        ("ciro-lead", span, today.isoformat(), data_as_of()),
+        REPORT_TTL,
+        lambda: jsonable_encoder(load_ciro_lead(span, today)),
     )
 
 

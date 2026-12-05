@@ -166,8 +166,9 @@ function rTone(r: number | null | undefined): "good" | "warning" | "neutral" {
   return r >= 0.4 ? "good" : r <= -0.2 ? "warning" : "neutral";
 }
 
-/** Yeni lead (Zoho oluşma günü) ↔ ciro: dönem serisi, dağılım, gecikmeli korelasyon. */
-export function LeadCiro() {
+/** Yeni lead (Zoho oluşma günü) ↔ ciro: dönem serisi, dağılım, gecikmeli korelasyon.
+ * compact: dönem serisi çizilmez (Raporlar'da birleşik ciro + lead grafiği zaten gösterir). */
+export function LeadCiro({ compact = false }: { compact?: boolean }) {
   const [gran, setGran] = useState<LeadCiroGran>("hafta");
   const { data, error } = usePolling<LeadCiroPayload>(`/api/lead-ciro?gran=${gran}`, 0);
   const unit = GRANS.find((g) => g.key === gran)?.unit ?? "";
@@ -214,8 +215,8 @@ export function LeadCiro() {
         />
       </div>
 
-      <div className="lc-grid">
-        <TimePanels points={data.seri} gran={gran} />
+      <div className={compact ? "lc-grid compact" : "lc-grid"}>
+        {compact ? null : <TimePanels points={data.seri} gran={gran} />}
         {data.seri.filter((p) => !p.suruyor).length >= 2 ? (
           <Scatter points={data.seri} gran={gran} />
         ) : (

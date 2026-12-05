@@ -1,0 +1,85 @@
+"""Satış genel bakışı: haftalık seri, aynı güne kadar kıyas, uyarılar (saf)."""
+
+from datetime import date
+
+from pusula import panel_perms
+from pusula.sales_overview import acquisition_only, alerts, build, month_to_date, series, span_start
+
+TODAY = date(2026, 12, 5)  # cumartesi
+
+
+def deals(**days: list[float]) -> dict[date, list[float]]:
+    """d2026_11_3=[edinme satış, edinme ciro, yenileme, elde ciro]"""
+    return {date(*map(int, k[1:].split("_"))): v for k, v in days.items()}
+
+
+def test_span_start_and_floor() -> None:
+    assert span_start("3", TODAY) == date(2026, 9, 6)
+    assert span_start("yil", TODAY) == date(2026, 1, 1)
+    # Nisan 2026 öncesi CRM taşıma dönemi: seri oradan önce başlamaz.
+    out = build({}, {}, "12", TODAY)
+    assert out["seri"][0]["bas"] == date(2026, 3, 30)  # 1 Nisan'ın haftası
+
+
+def test_series_splits_acquisition_and_renewal() -> None:
+    leads = {date(2026, 11, 24): 30.0, date(2026, 12, 2): 10.0}
+    d = deals(d2026_11_25=[2, 50_000.0, 1, 20_000.0], d2026_12_6=[1, 10_000.0, 0, 0.0])
+    rows = series(leads, d, date(2026, 11, 23), TODAY)
+    assert [r["bas"] for r in rows] == [date(2026, 11, 23), date(2026, 11, 30)]
+    wk = rows[0]
+    assert (wk["lead"], wk["satis"], wk["edinme"], wk["yenileme"], wk["elde"], wk["ciro"]) == (30, 2, 50_000.0, 1, 20_000.0, 70_000.0)
+    # İleri tarihli kapanış (pazar) süren haftaya yazılır.
+    assert rows[1]["suruyor"] and rows[1]["edinme"] == 10_000.0 and rows[1]["lead"] == 10
+
+
+def test_month_to_date_compares_same_day() -> None:
+    d = deals(
+        d2026_11_3=[1, 40_000.0, 0, 0.0],
+        d2026_11_20=[1, 99_000.0, 0, 0.0],  # geçen ayın 5'inden sonra: sayılmaz
+        d2026_12_2=[1, 30_000.0, 1, 10_000.0],
+        d2026_12_20=[1, 5_000.0, 0, 0.0],  # ileri tarihli: bugüne kadar kıyasta yok
+    )
+    m = month_to_date({date(2026, 12, 1): 5.0, date(2026, 11, 2): 10.0}, d, TODAY)
+    assert m["onceki_bit"] == date(2026, 11, 5)
+    assert m["edinme"]["ciro"] == 30_000.0 and m["edinme"]["onceki_ciro"] == 40_000.0
+    assert m["edinme"]["degisim"] == -25.0
+    assert m["edinme"]["degisim_lead"] == -50.0
+    assert m["elde"]["ciro"] == 10_000.0 and m["elde"]["degisim"] is None  # önceki 0
+    assert m["ciro"] == 40_000.0
+
+
+def test_alerts_order_and_thresholds() -> None:
+    rows = [
+        {"lead": 100, "suruyor": False},
+        {"lead": 80, "suruyor": False},  # %20 düşüş
+        {"lead": 5, "suruyor": True},  # süren hafta kıyasa girmez
+    ]
+    mtd = {
+        "edinme": {"degisim": -40.0, "ciro": 60.0, "onceki_ciro": 100.0},
+        "elde": {"degisim": -10.0, "ciro": 90.0, "onceki_ciro": 100.0},
+    }
+    churn = {
+        "available": True,
+        "yaklasan": [{"kalan_gun": 3, "tutar": 100.0}, {"kalan_gun": 40, "tutar": 100.0}],
+        "kaybedilen": [{"gecen_gun": 10, "tutar": 50.0}, {"gecen_gun": 90, "tutar": 50.0}],
+    }
+    out = alerts(rows, mtd, churn, None)
+    assert out[0]["ton"] == "critical" and out[0]["kisim"] == "edinme"
+    titles = [a["baslik"] for a in out]
+    assert "Gelen lead %20 azaldı" in titles
+    assert not any("Elde tutma cirosu" in t for t in titles)  # %10: eşiğin üstünde
+    assert "1 aboneliğin vadesi 14 gün içinde" in titles
+    assert "Son 30 günde 1 müşteri yenilemedi" in titles
+
+
+def test_rep_does_not_see_overview() -> None:
+    assert panel_perms.SALES_OVERVIEW in panel_perms.SALES
+    assert panel_perms.SALES_OVERVIEW not in panel_perms.effective("rep", None)
+
+
+def test_acquisition_only_hides_renewals() -> None:
+    d = deals(d2026_12_1=[1, 10_000.0, 2, 30_000.0])
+    out = acquisition_only(build({date(2026, 12, 1): 4.0}, d, "3", TODAY))
+    last = out["seri"][-1]
+    assert last["edinme"] == 10_000.0 and last["lead"] == 4
+    assert "elde" not in last and "ciro" not in last and "yenileme" not in last

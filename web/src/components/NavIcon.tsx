@@ -1,5 +1,6 @@
 // Menü ikonları: ince çizgi (Mercury tarzı), sekme adresine göre. Daraltılmış menüde yalnız ikon kalır.
 const PATHS: Record<string, string[]> = {
+  genel: ["M4 4h7v7H4z", "M13 4h7v7h-7z", "M4 13h7v7H4z", "M13 13h7v7h-7z"],
   canli: ["M3 12h4l3-8 4 16 3-8h4"],
   pano: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z", "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z", "M12 11.5v1"],
   raporlar: ["M5 20v-9", "M12 20V5", "M19 20v-6", "M3 20h18"],

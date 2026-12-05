@@ -5,11 +5,11 @@ import { Funnel } from "../components/Funnel";
 import { StatTile } from "../components/StatTile";
 import { SyncButton } from "../components/SyncButton";
 import { SourceYield } from "../components/SourceYield";
-import { CiroTrendCard, RepCiroChange } from "../components/CiroTrend";
-import { LeadCiro } from "../components/LeadCiro";
+import { RepCiroChange } from "../components/CiroTrend";
+import { CiroLeadCard } from "../components/CiroLeadCard";
 import { LeadFlow } from "../components/LeadFlow";
 import { ago, duration, int, num, pct, tl, tlShort } from "../format";
-import type { CiroMonth, Me, ReportRow, SalesReport } from "../types";
+import type { Me, ReportRow, SalesReport } from "../types";
 import { Loader } from "../components/Loader";
 
 type Preset = "bu_ay" | "gecen_ay" | "son_30" | "son_90";
@@ -133,38 +133,15 @@ export function ReportsPage({ me }: { me: Me }) {
             />
           </div>
 
-          <div className="grid-2">
-            <section className="card">
-              <div className="card-head">
-                <h2>Satış hunisi</h2>
-                {isAdmin ? (
-                  <div className="fn-pickers">
-                    <SidePicker value={sideA ?? defaultA ?? AVG} onChange={setSideA} reps={data.reps} cls="a" />
-                    <span className="muted">ile</span>
-                    <SidePicker value={sideB} onChange={setSideB} reps={data.reps} cls="b" />
-                  </div>
-                ) : (
-                  <span className="hint">sen ve ekip ortalaması</span>
-                )}
-              </div>
-              <div className="card-body">
-                <Funnel a={a} b={b} labelA={labelA} labelB={labelB} />
-                <p className="muted fn-note">
-                  Dönemdeki faaliyetten kurulur. Satışların çoğu toplantısız (telefonda) kapandığı için satış, katılan
-                  toplantıya değil ulaşılan lead'e oranlanır.
-                </p>
-              </div>
-            </section>
-            <section className="card">
-              <div className="card-head">
-                <h2>Ciro trendi</h2>
-                <span className="hint">ekip · haftalık ve aylık değişim</span>
-              </div>
-              <div className="card-body">
-                {data.ciro_trend ? <CiroTrendCard trend={data.ciro_trend} /> : <CiroChart months={data.ciro_monthly} />}
-              </div>
-            </section>
-          </div>
+          <section className="card">
+            <div className="card-head">
+              <h2>Ciro ve gelen lead</h2>
+              <span className="hint">ekip · haftalık edinme cirosu (Re-Co hariç) ve gelen lead, aynı zaman ekseninde</span>
+            </div>
+            <div className="card-body">
+              <CiroLeadCard trend={data.ciro_trend} />
+            </div>
+          </section>
 
           {data.ciro_trend ? (
             <section className="card">
@@ -180,21 +157,33 @@ export function ReportsPage({ me }: { me: Me }) {
 
           <section className="card">
             <div className="card-head">
-              <h2>Lead akışı</h2>
-              <span className="hint">haftalık gelen lead · temsilci başına günlük lead · önceki haftaya göre %</span>
+              <h2>Satış hunisi</h2>
+              {isAdmin ? (
+                <div className="fn-pickers">
+                  <SidePicker value={sideA ?? defaultA ?? AVG} onChange={setSideA} reps={data.reps} cls="a" />
+                  <span className="muted">ile</span>
+                  <SidePicker value={sideB} onChange={setSideB} reps={data.reps} cls="b" />
+                </div>
+              ) : (
+                <span className="hint">sen ve ekip ortalaması</span>
+              )}
             </div>
             <div className="card-body">
-              <LeadFlow ranked={isAdmin} />
+              <Funnel a={a} b={b} labelA={labelA} labelB={labelB} />
+              <p className="muted fn-note">
+                Dönemdeki faaliyetten kurulur. Satışların çoğu toplantısız (telefonda) kapandığı için satış, katılan
+                toplantıya değil ulaşılan lead'e oranlanır.
+              </p>
             </div>
           </section>
 
           <section className="card">
             <div className="card-head">
-              <h2>Yeni lead ↔ ciro</h2>
-              <span className="hint">ekip · lead oluşma zamanı ile ciro arasındaki korelasyon</span>
+              <h2>Lead dağıtımı ve kanallar</h2>
+              <span className="hint">temsilci başına günlük lead · kanal kırılımı · önceki haftaya göre %</span>
             </div>
             <div className="card-body">
-              <LeadCiro />
+              <LeadFlow ranked={isAdmin} />
             </div>
           </section>
 
@@ -372,84 +361,6 @@ function RankTable({ data, ranked }: { data: SalesReport; ranked: boolean }) {
           ) : null}
         </tfoot>
       </table>
-    </div>
-  );
-}
-
-// --- aylık ciro --------------------------------------------------------------
-
-const W = 440;
-const H = 220;
-const PAD = { top: 16, right: 12, bottom: 28, left: 56 };
-
-function niceMax(v: number): number {
-  if (v <= 0) return 1;
-  const mag = 10 ** Math.floor(Math.log10(v));
-  const step = [1, 2, 2.5, 5, 10].map((s) => s * mag).find((s) => v / s <= 4) ?? mag * 10;
-  return Math.ceil(v / step) * step;
-}
-
-function CiroChart({ months }: { months: CiroMonth[] }) {
-  const shown = months.filter((m, i) => m.ciro > 0 || months.slice(0, i).some((x) => x.ciro > 0));
-  const [hover, setHover] = useState<number | null>(null);
-  if (!shown.length) return <div className="empty">Bu dönemde satış yok.</div>;
-  const max = niceMax(Math.max(...shown.map((m) => m.ciro)));
-  const iw = W - PAD.left - PAD.right;
-  const ih = H - PAD.top - PAD.bottom;
-  const slot = iw / shown.length;
-  const bw = Math.min(44, slot * 0.6);
-  const y = (v: number) => PAD.top + ih - (v / max) * ih;
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => t * max);
-  const h = hover === null ? null : shown[hover];
-
-  return (
-    <div className="chart ciro-chart">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Aylık ekip cirosu" onMouseLeave={() => setHover(null)}>
-        {ticks.map((t) => (
-          <g key={t}>
-            <line x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} className="gridline" />
-            <text x={PAD.left - 6} y={y(t) + 4} textAnchor="end" className="tick">
-              {tlShort(t).replace(" TL", "")}
-            </text>
-          </g>
-        ))}
-        {shown.map((m, i) => {
-          const x = PAD.left + slot * i + (slot - bw) / 2;
-          const top = y(m.ciro);
-          const height = PAD.top + ih - top;
-          return (
-            <g key={m.ay} onMouseEnter={() => setHover(i)}>
-              <rect x={PAD.left + slot * i} y={PAD.top} width={slot} height={ih} fill="transparent" />
-              <path
-                className={`ciro-bar${hover === i ? " on" : ""}`}
-                d={
-                  height > 4
-                    ? `M${x},${top + height} V${top + 4} Q${x},${top} ${x + 4},${top} H${x + bw - 4} Q${x + bw},${top} ${x + bw},${top + 4} V${top + height} Z`
-                    : `M${x},${top + height} V${top} H${x + bw} V${top + height} Z`
-                }
-              />
-              <text x={x + bw / 2} y={H - 8} textAnchor="middle" className="tick">
-                {m.ay_etiket.split(" ")[0].slice(0, 3)}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
-      {h ? (
-        <div
-          className="tooltip"
-          style={{
-            left: `${((PAD.left + slot * (hover ?? 0) + slot / 2) / W) * 100}%`,
-            top: `${(y(h.ciro) / H) * 100}%`,
-          }}
-        >
-          <b>{h.ay_etiket}</b>
-          <div>{tl(h.ciro)}</div>
-          <div className="muted">
-            {int(h.satis)} satış · ort. {tl(h.ortalama)}
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }

@@ -1,0 +1,321 @@
+"""Satış genel bakışı: edinme ve elde tutma tek panoda (finans Genel'in satıştaki karşılığı).
+
+Kaynaklar (diğer kartlarla aynı tanımlar):
+- Ciro: deal_packages, "Kapandı Kazanıldı", TL, kapanış günü (ciro trendi ve
+  prim kartıyla aynı). Re-Co paketleri elde tutma cirosu (mevcut müşteriye
+  yenileme), geri kalanı edinme cirosu.
+- Gelen lead: Zoho'da oluşturulduğu gün (lead_attribution.zoho_created_at,
+  lead ↔ ciro kartıyla aynı); toplu aktarım günleri sayılmaz.
+- Churn ve vadesi yaklaşanlar: pusula.churn (Elde tutma raporlarıyla aynı).
+
+Seri haftalık (pazartesi başlar); süren hafta işaretli. Nisan 2026 öncesi CRM
+taşıma dönemi, satış verisi güvenilmez: seri oradan önce başlamaz. "Aynı güne
+kadar": bu ay 1→bugün ile geçen ay 1→aynı gün (süren ayı tam ayla kıyaslamak
+yanıltır).
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import date, timedelta
+from typing import Any
+
+from pusula.ciro_trend import change, same_day_last_month, week_start
+from pusula.config import get_org_id
+from pusula.lead_ciro import SERIES_START, split_imports
+from pusula.panel_ciro import REAL_SALES_START, add_months, month_first
+from pusula.panel_data import connect
+from pusula.sifir_satis import WON_STAGE
+
+SPANS = ("3", "6", "12", "yil")
+LEAD_DROP = -15.0  # geçen hafta gelen lead, önceki haftaya göre %
+CIRO_DROP = -15.0  # bu ay aynı güne kadar ciro, geçen aya göre %
+UPCOMING_ALERT_DAYS = 14
+LOST_ALERT_DAYS = 30
+
+_WON_DAY = "coalesce(closing_date, (created_at AT TIME ZONE 'Europe/Istanbul')::date)"
+
+# gün → [edinme satış, edinme ciro, yenileme adedi, elde ciro]
+Deals = dict[date, list[float]]
+
+
+def span_start(span: str, today: date) -> date:
+    """Seçili dönemin ilk günü (haftaya hizalanmadan önce)."""
+    if span == "yil":
+        return date(today.year, 1, 1)
+    m = add_months(month_first(today), -int(span))
+    last = (add_months(m, 1) - timedelta(days=1)).day
+    return m.replace(day=min(today.day, last)) + timedelta(days=1)
+
+
+def series(leads: dict[date, float], deals: Deals, first: date, today: date) -> list[dict[str, Any]]:
+    """Saf: haftalık gelen lead, edinme ve elde tutma cirosu."""
+    agg: dict[date, list[float]] = defaultdict(lambda: [0.0] * 5)
+    for day, n in leads.items():
+        agg[week_start(day)][0] += n
+    for day, (s, e, r, k) in deals.items():
+        row = agg[week_start(day)]
+        row[1] += s
+        row[2] += e
+        row[3] += r
+        row[4] += k
+    rows = []
+    wk = week_start(first)
+    current = week_start(today)
+    while wk <= current:
+        lead, satis, edinme, yenileme, elde = agg.get(wk, [0.0] * 5)
+        rows.append({
+            "bas": wk, "bit": wk + timedelta(days=6),
+            "lead": int(lead), "satis": int(satis), "yenileme": int(yenileme),
+            "edinme": round(edinme, 2), "elde": round(elde, 2), "ciro": round(edinme + elde, 2),
+            "suruyor": wk == current,
+        })
+        wk += timedelta(weeks=1)
+    return rows
+
+
+def _sum(deals: Deals, a: date, b: date) -> list[float]:
+    out = [0.0] * 4
+    for day, vals in deals.items():
+        if a <= day <= b:
+            for i, v in enumerate(vals):
+                out[i] += v
+    return out
+
+
+def _leads(leads: dict[date, float], a: date, b: date) -> int:
+    return int(sum(v for d, v in leads.items() if a <= d <= b))
+
+
+def month_to_date(leads: dict[date, float], deals: Deals, today: date) -> dict[str, Any]:
+    """Saf: bu ay 1→bugün ile geçen ay 1→aynı gün."""
+    m, pm = month_first(today), add_months(month_first(today), -1)
+    pd = same_day_last_month(today)
+    s, e, r, k = _sum(deals, m, today)
+    ps, pe, pr, pk = _sum(deals, pm, pd)
+    lead, plead = _leads(leads, m, today), _leads(leads, pm, pd)
+    return {
+        "bas": m, "bit": today, "onceki_bas": pm, "onceki_bit": pd,
+        "ciro": round(e + k, 2), "onceki_ciro": round(pe + pk, 2), "degisim": change(e + k, pe + pk),
+        "edinme": {"ciro": round(e, 2), "onceki_ciro": round(pe, 2), "degisim": change(e, pe),
+                   "satis": int(s), "onceki_satis": int(ps),
+                   "lead": lead, "onceki_lead": plead, "degisim_lead": change(lead, plead)},
+        "elde": {"ciro": round(k, 2), "onceki_ciro": round(pk, 2), "degisim": change(k, pk),
+                 "yenileme": int(r), "onceki_yenileme": int(pr)},
+    }
+
+
+def span_totals(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    lead = sum(r["lead"] for r in rows)
+    edinme = sum(r["edinme"] for r in rows)
+    return {
+        "ciro": round(sum(r["ciro"] for r in rows), 2),
+        "edinme": round(edinme, 2),
+        "elde": round(sum(r["elde"] for r in rows), 2),
+        "lead": lead,
+        "satis": sum(r["satis"] for r in rows),
+        "yenileme": sum(r["yenileme"] for r in rows),
+        # Süren hafta lead'i satışa dönmemiş olabilir; lead başı ciro tamamlanmış haftalardan.
+        "lead_basi_ciro": _per_lead([r for r in rows if not r["suruyor"]]),
+    }
+
+
+def _per_lead(rows: list[dict[str, Any]]) -> float | None:
+    lead = sum(r["lead"] for r in rows)
+    return round(sum(r["edinme"] for r in rows) / lead, 2) if lead else None
+
+
+def _num(v: float) -> str:
+    return f"{v:.1f}".replace(".", ",")
+
+
+def _pct(v: float) -> str:
+    return f"%{abs(round(v))}"
+
+
+def alerts(
+    rows: list[dict[str, Any]],
+    mtd: dict[str, Any],
+    churn: dict[str, Any] | None,
+    sonar: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Saf: panoda öne çıkan maddeler (en önemli önce). ton: critical | warning."""
+    out: list[dict[str, Any]] = []
+    done = [r for r in rows if not r["suruyor"]]
+    if len(done) >= 2:
+        last, prev = done[-1], done[-2]
+        ch = change(last["lead"], prev["lead"])
+        if ch is not None and ch <= LEAD_DROP:
+            out.append({
+                "ton": "warning", "baslik": f"Gelen lead {_pct(ch)} azaldı",
+                "metin": f"Geçen hafta {last['lead']} lead geldi, önceki hafta {prev['lead']}. Kanal kırılımına bak.",
+                "href": "#/raporlar", "kisim": "edinme",
+            })
+    for part, name, href in (("edinme", "Edinme", "#/raporlar"), ("elde", "Elde tutma", "#/elde-tutma")):
+        p = mtd[part]
+        if p["degisim"] is not None and p["degisim"] <= CIRO_DROP:
+            out.append({
+                "ton": "critical" if p["degisim"] <= 2 * CIRO_DROP else "warning",
+                "baslik": f"{name} cirosu {_pct(p['degisim'])} geride",
+                "metin": "Bu ay aynı güne kadar, geçen aya göre.",
+                "href": href, "kisim": part, "tutar": p["ciro"], "onceki": p["onceki_ciro"],
+            })
+    if churn and churn.get("available"):
+        soon = [r for r in churn.get("yaklasan") or [] if r["kalan_gun"] <= UPCOMING_ALERT_DAYS]
+        if soon:
+            out.append({
+                "ton": "warning", "baslik": f"{len(soon)} aboneliğin vadesi {UPCOMING_ALERT_DAYS} gün içinde",
+                "metin": "Henüz yenilemediler; Re-Co listesinden ara.",
+                "href": "#/elde-tutma", "kisim": "elde", "tutar": round(sum(r.get("tutar") or 0 for r in soon), 2),
+            })
+        lost = [r for r in churn.get("kaybedilen") or [] if 0 <= r["gecen_gun"] <= LOST_ALERT_DAYS]
+        if lost:
+            out.append({
+                "ton": "warning", "baslik": f"Son {LOST_ALERT_DAYS} günde {len(lost)} müşteri yenilemedi",
+                "metin": "Geri kazanma listesinde.",
+                "href": "#/elde-tutma", "kisim": "elde", "tutar": round(sum(r.get("tutar") or 0 for r in lost), 2),
+            })
+    if sonar:
+        for g in sonar.get("gerileyen") or []:
+            out.append({
+                "ton": "warning", "baslik": f"SONAR-41 geriledi: {g['ad']}",
+                "metin": f"Son 4 haftada {_num(g['b'])}, önceki 4 haftada {_num(g['a'])} ({g['kod']}).",
+                "href": "#/gorusmeler", "kisim": "edinme",
+            })
+    order = {"critical": 0, "warning": 1}
+    return sorted(out, key=lambda a: order[a["ton"]])
+
+
+def build(
+    leads: dict[date, float], deals: Deals, span: str, today: date,
+    churn: dict[str, Any] | None = None, sonar: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    first = max(span_start(span, today), REAL_SALES_START)
+    rows = series(leads, deals, first, today)
+    mtd = month_to_date(leads, deals, today)
+    elde: dict[str, Any] = {}
+    if churn and churn.get("available"):
+        year = churn.get("son_12_ay") or {}
+        elde = {
+            "churn": year.get("churn"), "tam_churn": year.get("tam_churn"),
+            "yaklasan": len(churn.get("yaklasan") or []), "yaklasan_gun": churn.get("yaklasan_gun"),
+            "olcum": churn.get("olcum"),
+        }
+    return {
+        "available": True,
+        "span": span,
+        "bas": rows[0]["bas"] if rows else first,
+        "seri": rows,
+        "toplam": span_totals(rows),
+        "bu_ay": mtd,
+        "elde": elde,
+        "uyarilar": alerts(rows, mtd, churn, sonar),
+    }
+
+
+def load_deals(first: date, last: date) -> Deals:
+    with connect() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT {_WON_DAY}, package ILIKE 'Re-Co%%', count(*)::int, coalesce(sum(amount), 0)::float
+            FROM deal_packages
+            WHERE org_id = %s AND stage = %s AND {_WON_DAY} BETWEEN %s AND %s
+            GROUP BY 1, 2
+            """,
+            (get_org_id(), WON_STAGE, first, last),
+        ).fetchall()
+    out: Deals = defaultdict(lambda: [0.0] * 4)
+    for day, reco, n, c in rows:
+        if reco:
+            out[day][2] += n
+            out[day][3] += c
+        else:
+            out[day][0] += n
+            out[day][1] += c
+    return dict(out)
+
+
+def load_leads(last: date) -> dict[date, float] | None:
+    """Gelen lead (günlük); toplu aktarım günleri çıkarılmış. Sütun yoksa None."""
+    with connect() as conn:
+        has = conn.execute(
+            """
+            SELECT 1 FROM information_schema.columns
+            WHERE table_name = 'lead_attribution' AND column_name = 'zoho_created_at'
+            """
+        ).fetchone()
+        if not has:
+            return None
+        rows = conn.execute(
+            """
+            SELECT (zoho_created_at AT TIME ZONE 'Europe/Istanbul')::date, count(*)
+            FROM lead_attribution
+            WHERE org_id = %s AND zoho_created_at >= %s AND zoho_created_at < %s
+            GROUP BY 1
+            """,
+            (get_org_id(), SERIES_START, last + timedelta(days=1)),
+        ).fetchall()
+    kept, _ = split_imports({d: float(n) for d, n in rows if d})
+    return kept
+
+
+def load_sonar(today: date) -> dict[str, Any] | None:
+    """Edinme ekibinin SONAR-41'i: son 4 tamamlanmış hafta, önceki 4 haftayla."""
+    from pusula.panel_data import load_reps
+    from pusula.sales_bridge import sonar_changes, sonar_stats
+
+    end = week_start(today) - timedelta(days=1)
+    mid = end - timedelta(weeks=4)
+    reps = [r.rep_id for r in load_reps()]
+    if not reps:
+        return None
+    prev = sonar_stats(mid - timedelta(weeks=4) + timedelta(days=1), mid, reps)
+    cur = sonar_stats(mid + timedelta(days=1), end, reps)
+    return sonar_changes(prev, cur)
+
+
+def _load(span: str, today: date) -> tuple[dict[date, float], Deals] | None:
+    first = min(max(span_start(span, today), REAL_SALES_START), add_months(month_first(today), -1))
+    leads = load_leads(today)
+    if leads is None:
+        return None
+    # Hafta / ay toplamı ileri tarihli kapanışları da sayar; aynı güne kadar kıyas bugünle sınırlı.
+    return leads, load_deals(week_start(first), week_start(today) + timedelta(days=6))
+
+
+def acquisition_only(payload: dict[str, Any]) -> dict[str, Any]:
+    """Saf: Raporlar (edinme) için yalnız gelen lead ve edinme cirosu; Re-Co alanları çıkar."""
+    keep = ("bas", "bit", "lead", "satis", "edinme", "suruyor")
+    return {
+        "available": True,
+        "span": payload["span"],
+        "seri": [{k: r[k] for k in keep} for r in payload["seri"]],
+        "lead_basi_ciro": payload["toplam"]["lead_basi_ciro"],
+    }
+
+
+def load_ciro_lead(span: str, today: date) -> dict[str, Any]:
+    """Raporlar'daki birleşik kart: haftalık edinme cirosu ve gelen lead."""
+    loaded = _load(span, today)
+    if loaded is None:
+        return {"available": False, "span": span}
+    return acquisition_only(build(*loaded, span, today))
+
+
+def load_sales_overview(span: str, today: date) -> dict[str, Any]:
+    from pusula.churn import load_churn
+
+    loaded = _load(span, today)
+    if loaded is None:
+        return {"available": False, "span": span}
+    leads, deals = loaded
+    churn = sonar = None
+    try:
+        churn = load_churn(today)
+    except Exception:  # noqa: BLE001 — churn kartı ayrı; pano yine açılsın
+        churn = None
+    try:
+        sonar = load_sonar(today)
+    except Exception:  # noqa: BLE001
+        sonar = None
+    return build(leads, deals, span, today, churn, sonar)

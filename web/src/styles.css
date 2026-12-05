@@ -5688,3 +5688,145 @@ details.cp-details[open] > summary h2::before {
   gap: 12px;
   align-items: flex-start;
 }
+
+/* --- ciro + gelen lead (tek kart, ortak zaman ekseni) ------------------------------------ */
+
+.cl-chart {
+  position: relative;
+}
+
+.cl-chart.bleed {
+  margin: 18px -24px 0;
+}
+
+.cl-area {
+  position: relative;
+}
+
+.cl-area svg {
+  display: block;
+  width: 100%;
+  height: 240px;
+}
+
+.cl-area .gridline {
+  stroke: var(--grid);
+  stroke-dasharray: 2 6;
+}
+
+.cl-max {
+  position: absolute;
+  top: 2px;
+  right: 24px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.cash-dot.partial {
+  background: var(--surface);
+  border: 2px solid var(--accent);
+}
+
+.cl-strip {
+  margin-top: 6px;
+  border-top: 1px dashed var(--grid);
+  padding-top: 6px;
+}
+
+.cl-strip-head {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 24px 0 16px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.cl-strip-head .sw {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 4px;
+  background: var(--series-2);
+}
+
+.cl-strip svg {
+  display: block;
+  width: 100%;
+  height: 56px;
+}
+
+.cash-ticks.cl-ticks {
+  margin: 6px 0 0;
+}
+
+.cl-chart .tooltip {
+  pointer-events: none;
+  min-width: 190px;
+}
+
+/* --- satış genel bakışı ------------------------------------------------------------------ */
+
+.so-parts li {
+  align-items: flex-start;
+}
+
+.so-parts .gn-co-name a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.so-parts .so-val {
+  text-align: right;
+}
+
+.so-parts .so-val .chg {
+  display: block;
+  font-size: 11.5px;
+  margin-top: 2px;
+}
+
+.gn-strip.four {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+@media (max-width: 600px) {
+  .gn-strip.four {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.gn-cos-note {
+  font-size: 11.5px;
+  margin-top: 4px;
+}
+
+.lf-tiles {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  margin: 0;
+}
+
+.lc-grid.compact {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 420px;
+}
+
+.cl-detail {
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.cl-detail > summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--accent);
+  margin-bottom: 10px;
+}
+
+/* Son tarih etiketi kenara taşmasın. */
+.cash-ticks.cl-ticks span:last-child {
+  transform: translateX(-100%);
+}
