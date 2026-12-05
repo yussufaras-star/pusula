@@ -13,6 +13,7 @@ const PROVIDER_LABEL: Record<Provider, string> = {
   kuveytturk: "Kuveyt Türk API",
   garanti: "Garanti BBVA API",
   rexven: "Rexven API (Kuveyt Türk)",
+  kontoflux: "Kontoflux (finAPI)",
   csv: "Ekstre yükleme",
   manual: "Elle bakiye",
 };
@@ -24,7 +25,7 @@ const TYPE_LABEL: Record<AccountType, string> = {
   shipping: "Kargo bakiyesi",
   other: "Diğer",
 };
-const API: Provider[] = ["mercury", "wise", "stripe", "revolut", "kuveytturk", "garanti", "rexven"];
+const API: Provider[] = ["mercury", "wise", "stripe", "revolut", "kuveytturk", "garanti", "rexven", "kontoflux"];
 const ID_HINT: Partial<Record<Provider, string>> = {
   mercury: "Mercury hesap id",
   wise: "<profileId>:<balanceId>",
@@ -33,6 +34,7 @@ const ID_HINT: Partial<Record<Provider, string>> = {
   kuveytturk: "hesap ek numarası (ana 1, cüzdan 2, döviz 101)",
   garanti: "hesap numarası",
   rexven: "Kuveyt Türk hesap ek numarası (ana 1, cüzdan 2, döviz 101)",
+  kontoflux: "Kontoflux hesap id veya IBAN",
 };
 
 export function AccountsTab({ scope, meta, tick, reload }: TabProps) {
@@ -275,6 +277,8 @@ function AccountForm({
                   ? "token veritabanında, kendini yeniler; yalnız NetBird'li GitHub senkronunda güncellenir · ek yalnız etiket (ör. REXVEN)"
                   : f.provider === "revolut"
                   ? `ortam değişkeni: REVOLUT_*_${f.credential_key.toUpperCase() || "<EK>"}`
+                  : f.provider === "kontoflux"
+                  ? `ortam değişkenleri: KONTOFLUX_API_KEY_${f.credential_key.toUpperCase() || "<EK>"}, KONTOFLUX_WORKSPACE_${f.credential_key.toUpperCase() || "<EK>"}`
                   : `ortak: ${f.provider === "stripe" ? "STRIPE_RESTRICTED_KEY" : `${f.provider.toUpperCase()}_API_TOKEN`} · şirkete özel varsa ${f.provider === "stripe" ? "STRIPE_KEY" : `${f.provider.toUpperCase()}_TOKEN`}_${f.credential_key.toUpperCase() || "<EK>"}`
               }
             >
