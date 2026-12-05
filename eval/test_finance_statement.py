@@ -308,3 +308,13 @@ def test_card_signs_all_positive_statement() -> None:
     # İşaretli ekstreye (Garanti) dokunulmaz.
     signed = Parsed(txs=[tx("FİX GROSS", "-5913.60", 0), tx("Cep Şube Ödeme", "200000.00", 1)], skipped=0)
     assert card_signs(signed) is signed
+
+
+def test_garanti_card_header_islem_is_description() -> None:
+    """Garanti kart ekstresi: açıklama "İşlem" sütununda; "İşlem Tutarı" açıklama sanılmaz."""
+    from pusula.finance.statement import guess_mapping
+
+    m = guess_mapping(["Tarih", "İşlem", "Etiket", "Bonus", "Tutar(TL)"])
+    assert m is not None and (m.date, m.description, m.amount) == (0, 1, 4)
+    m = guess_mapping(["İşlem Tarihi", "İşlem Tutarı", "Bakiye"])
+    assert m is not None and m.description is None and m.amount == 1

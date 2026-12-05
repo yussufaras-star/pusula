@@ -228,6 +228,10 @@ def guess_mapping(header: Sequence[str]) -> StatementMapping | None:
         found[field] = index
         if index is not None:
             taken.add(index)
+    if found["description"] is None:
+        # Garanti kart ekstresi açıklamayı "İşlem" başlığına yazar. Yalnız tam eşleşme:
+        # içerme "İşlem Tutarı" sütununu açıklama sanardı.
+        found["description"] = next((i for i, h in enumerate(header) if i not in taken and _fold(h) == "islem"), None)
     if found["debit"] is not None and found["credit"] is not None:
         found["amount"] = None
     elif found["amount"] is not None:
