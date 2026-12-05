@@ -7,11 +7,14 @@ Kullanım:
     python scripts/carrier_bill_import.py inkteo "Inkteo_Invoices_Rexven_2026-09-01_2026-11-30.xlsx"
     python scripts/carrier_bill_import.py mysys "Mysys 1 Eylül - 30 Kasım.xlsx"
     python scripts/carrier_bill_import.py shipstation "Shipstation USA 1 Eylül-30Kasım.xlsx"
+    python scripts/carrier_bill_import.py fedex "Fedex Kasım-Eylül transaction.XLSX"
 
 Parknes: "Shipping Credit Ledger" Excel'i; Credit_Ledger sayfasının son yürüyen bakiyesi (eksi: Parknes'e borç).
 Nestshipper: hesap başına (Aspol, Atolye) wallet-transactions dökümleri; dönem dönem birden çok dosya.
 ShipHunt: işlem dökümü CSV; Order Ref = Rexven etiket numarası (sipariş sipariş karşılaştırma).
 InkTeo: fatura dökümü (etiket ve iadesi, Türkiye saati). Mysys: cüzdan dökümü (etiket ödemesi / iadesi, bakiye).
+FedEx: TR hesabının fatura dökümü (TL → USD gönderi gününün kuruyla); taşıma + gümrük vergisi tek tek
+müşteriye giden gönderinin maliyeti; Aspol / Rexven GmbH depolarına toplu gönderim ayrı yazdırılır, karşılaştırılmaz.
 ShipStation: "Shipping Cost Report"; hesap Rexven dışı müşterilerle ortak olduğundan yalnız Rexven'in
 ShipStation'dan kestiği siparişler sipariş numarasıyla eşleştirilir (gün toplamı yazılmaz).
 Gün başına net kesinti = etiket − iade + kargo firmasının ek ücreti (yükleme ve tazminat sayılmaz).
@@ -41,7 +44,7 @@ def main() -> int:
     from pusula.panel_data import connect
 
     args = sys.argv[1:]
-    if not args or args[0] not in ("parknes", "nestshipper", "shiphunt", "inkteo", "mysys", "shipstation") or len(args) < 2:
+    if not args or args[0] not in ("parknes", "nestshipper", "shiphunt", "inkteo", "mysys", "shipstation", "fedex") or len(args) < 2:
         print(__doc__, file=sys.stderr)
         return 1
     kind = args[0]
@@ -54,6 +57,23 @@ def main() -> int:
                 platforms.save_panel_balance(conn, PARKNES, balance[0], balance[1], NOTE)
         total = sum(v[0] for v in days.values())
         print(f"{PARKNES}: {n} gün, {total} etiket ({min(days)} – {max(days)}); bakiye {balance[1] if balance else '-'}")
+        return 0
+
+    if kind == "fedex":
+        from datetime import timedelta
+        from decimal import Decimal
+
+        from pusula.finance.fx import load_fx
+
+        ws = openpyxl.load_workbook(args[1], read_only=True, data_only=True).worksheets[0]
+        days_tl, bulk = platforms.parse_fedex(ws.iter_rows(values_only=True))
+        with connect() as conn:
+            fx = load_fx(conn, min(days_tl) - timedelta(days=7))
+            days = {d: (n, fx.to_usd(v, "TRY", d)) for d, (n, v) in days_tl.items()}
+            n = platforms.save_bills(conn, "FedEx", days, Path(args[1]).name)
+            bulk_usd = sum((fx.to_usd(v, "TRY", d) for d, v in bulk.items()), Decimal("0"))
+        print(f"FedEx: {n} gün, {sum(v[0] for v in days.values())} müşteri gönderisi, {sum(v[1] for v in days.values()):.0f} $"
+              f" ({min(days)} – {max(days)}); depolara toplu gönderim {bulk_usd:.0f} $ (karşılaştırmaya girmez)")
         return 0
 
     if kind == "shipstation":
