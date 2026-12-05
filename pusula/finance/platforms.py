@@ -1203,7 +1203,7 @@ ALTER TABLE fin_carrier_labels ENABLE ROW LEVEL SECURITY;
 # Firma faturası hangi Rexven etiket satırıyla karşılaştırılır (etiket dökümündeki sold_platform)
 BILL_LABELS = {
     "Parknes (DHL)": ("parkbey",), "ShipHunt": ("shiphunt",), "Nestshipper": ("nestshipper",),
-    "InkTeo": ("inkteo",), "Mysys Shipping": ("mysys",),
+    "InkTeo": ("inkteo",), "Mysys Shipping": ("mysys",), "FedEx": ("fedex",),
 }
 # Rexven'in tek etiket satırı firmada birden çok hesaba bölünür: hepsi yüklenmeden karşılaştırılmaz
 BILL_ACCOUNTS = {"Nestshipper": ("Aspol", "Atolye")}
@@ -1425,6 +1425,45 @@ def parse_mysys(rows: Iterable[Sequence[Any]]) -> Ledger:
         if r[6] not in (None, ""):
             led.seen(at, Decimal(str(r[6])))
     return led
+
+
+# FedEx TR hesabından depolarımıza giden toplu gönderiler (depo ikmali): satıcıya yansıtılmaz,
+# etiket karşılaştırmasına girmez (ayrıca toplanır)
+FEDEX_BULK_RECIPIENTS = ("ASPOL PRINT", "REXVEN GMBH")
+
+
+def parse_fedex(rows: Iterable[Sequence[Any]]) -> tuple[dict[date, list[Any]], dict[date, Decimal]]:
+    """FedEx TR fatura dökümü (Türkçe sütun adlarıyla, gönderi başına satır, TL). Gönderi tutarı
+    "Havayolu Konşimentosu Toplam Tutar" (Orijinal Ödenecek Tutar fatura toplamıdır, satırlarda
+    tekrarlanır). Taşıma ve gümrük vergisi ayrı satırdır; ikisi de gönderinin maliyetidir.
+    (gün → [taşıma gönderisi adedi, TL]) tek tek müşteriye; (gün → TL) depolara toplu gönderim."""
+    it = iter(rows)
+    header = next(it, None)
+    if not header:
+        return {}, {}
+    idx: dict[str, int] = {}
+    for i, h in enumerate(header):
+        idx.setdefault(str(h or "").strip(), i)
+    need = ("Fatura Türü", "Havayolu Konşimentosu Toplam Tutar", "Gönderi Tarihi", "Fatura Tarihi", "Alıcı Şirket Adı")
+    if any(k not in idx for k in need):
+        raise ValueError("FedEx dökümünde beklenen sütunlar yok: " + ", ".join(k for k in need if k not in idx))
+    days: dict[date, list[Any]] = defaultdict(lambda: [0, Decimal("0")])
+    bulk: dict[date, Decimal] = defaultdict(Decimal)
+    for r in it:
+        raw = str(r[idx["Havayolu Konşimentosu Toplam Tutar"]] or "").replace(",", "").strip()
+        if not raw:
+            continue
+        sd = str(r[idx["Gönderi Tarihi"]] or "").strip()
+        d = datetime.strptime(sd, "%Y%m%d").date() if len(sd) == 8 else datetime.strptime(str(r[idx["Fatura Tarihi"]]), "%d-%b-%Y").date()
+        amount = Decimal(raw)
+        who = str(r[idx["Alıcı Şirket Adı"]] or "").upper()
+        if any(b in who for b in FEDEX_BULK_RECIPIENTS):
+            bulk[d] += amount
+            continue
+        if str(r[idx["Fatura Türü"]]).strip() == "Taşıma":
+            days[d][0] += 1
+        days[d][1] += amount
+    return dict(days), dict(bulk)
 
 
 def parse_shipstation_report(rows: Iterable[Sequence[Any]]) -> dict[str, tuple[date, Decimal]]:

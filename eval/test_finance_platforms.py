@@ -382,3 +382,18 @@ def test_parse_shipstation_report_reads_shifted_columns() -> None:
     r = [datetime(2026, 9, 2), "Ad", "4161914416", "UPS", None, None, "UPS GS", None, "Pkg", None, 1, None, 5, 0, None, None, 5.88, None, 0.5, None, 7.05]
     got = platforms.parse_shipstation_report([("Ship Date", "Recipient", "Order #"), tuple(r), tuple(r)])
     assert got["4161914416"] == (date(2026, 9, 2), D("12.76"))  # iki paket toplanır, sigorta dahil
+
+
+def test_parse_fedex_splits_customer_and_bulk_and_uses_awb_total() -> None:
+    header = ("Fatura Türü", "Fatura Tarihi", "Orijinal Ödenecek Tutar", "Gönderi Tarihi", "Alıcı Şirket Adı", "Havayolu Konşimentosu Toplam Tutar")
+    rows = [
+        header,
+        ("Taşıma", "01-Sep-2026", "9,999.00", "20260821", "", "71.86"),
+        ("Gümrük Vergisi/Vergi", "01-Sep-2026", "9,999.00", "20260821", "", "20.00"),
+        ("Taşıma", "01-Sep-2026", "9,999.00", "20260821", "REXVEN GMBH", "654.02"),
+        ("Taşıma", "01-Sep-2026", "9,999.00", "", "", "1,000.00"),  # gönderi tarihi yoksa fatura tarihi
+    ]
+    days, bulk = platforms.parse_fedex(rows)
+    assert days[date(2026, 8, 21)] == [1, D("91.86")]  # taşıma + gümrük, fatura toplamı değil
+    assert days[date(2026, 9, 1)] == [1, D("1000.00")]
+    assert bulk == {date(2026, 8, 21): D("654.02")}
