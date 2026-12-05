@@ -151,7 +151,7 @@ DecisionStatus = Literal["acik", "aksiyon", "devam", "tamam", "iptal"]
 DecisionPriority = Literal["yuksek", "orta", "dusuk"]
 
 # API ile senkronize edilen sağlayıcılar; credential_key zorunlu.
-API_PROVIDERS: frozenset[str] = frozenset({"mercury", "wise", "stripe", "revolut", "kuveytturk", "garanti", "rexven"})
+API_PROVIDERS: frozenset[str] = frozenset({"mercury", "wise", "stripe", "revolut", "kuveytturk", "garanti", "rexven", "kontoflux"})
 
 
 class FinCompany(BaseModel):

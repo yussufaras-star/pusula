@@ -48,6 +48,11 @@ def fetch(account: FinAccount, since: datetime, client: httpx.Client) -> Adapter
     base = f"{BASE}/{workspace}/accounts/{account_ref}"
 
     info = request_json(client, "Kontoflux", "GET", base, headers=headers)
+    if isinstance(info, list):  # tek hesap da liste içinde döner
+        ref = provider_id(account).replace(" ", "")
+        info = next((a for a in info if ref in (str(a.get("id")), a.get("iban"))), None)
+        if info is None:
+            raise ProviderError("Kontoflux: hesap bulunamadı")
     balance = num(info.get("balance"))
 
     txs: list[NormTx] = []
@@ -69,6 +74,8 @@ def fetch(account: FinAccount, since: datetime, client: httpx.Client) -> Adapter
         if isinstance(rows, dict):  # zarf dönerse
             rows = rows.get("data") or rows.get("transactions") or []
         for row in rows:
+            if row.get("amount") is None:  # Rechnungsabschluss gibi tutarsız bilgi satırı
+                continue
             counterparty = (row.get("counterpart") or {}).get("name") or None
             txs.append(
                 NormTx(

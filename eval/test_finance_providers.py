@@ -363,7 +363,11 @@ def test_kontoflux_balance_pages_and_day_only(monkeypatch) -> None:
             {"id": 12, "amount": 12500, "currency": "EUR", "bookingDate": "2026-11-25T00:00:00.000+01:00",
              "purpose": "", "counterpart": {"name": "REXVEN LLC"}},
         ],
-        "2": [{"id": 13, "amount": -4.9, "currency": "EUR", "bookingDate": "2026-11-26T00:00:00.000Z", "type": "Entgelt"}],
+        "2": [
+            {"id": 13, "amount": -4.9, "currency": "EUR", "bookingDate": "2026-11-26T00:00:00.000Z", "type": "Entgelt"},
+            {"id": 14, "currency": "EUR", "bookingDate": "2026-11-30T00:00:00.000Z", "purpose": "Rechnungsabschluss"},
+        ],
+        "4": [],
     }
     seen: list[str] = []
 
@@ -375,7 +379,7 @@ def test_kontoflux_balance_pages_and_day_only(monkeypatch) -> None:
             seen.append(request.url.params["offset"])
             return httpx.Response(200, json=pages[request.url.params["offset"]])
         assert request.url.path == "/v1/ws_1/accounts/DE001"
-        return httpx.Response(200, json={"id": 7, "iban": "DE001", "currency": "EUR", "balance": 147784.71})
+        return httpx.Response(200, json=[{"id": 7, "iban": "DE001", "currency": "EUR", "balance": 147784.71}])
 
     result = ADAPTERS["kontoflux"](
         _account("kontoflux", company_id="gmbh", currency="EUR", credential_key="GMBH", provider_account_id="DE 001"),
@@ -383,9 +387,15 @@ def test_kontoflux_balance_pages_and_day_only(monkeypatch) -> None:
         _client(handler),
     )
     assert result.balance == D("147784.71")
-    assert seen == ["0", "2"]
+    assert seen == ["0", "2", "4"]
     assert [(t.external_id, t.booked_at, t.amount, t.description, t.counterparty) for t in result.transactions] == [
         ("11", date(2026, 11, 24), D("-58.63"), "DHL Paket", "DHL"),
         ("12", date(2026, 11, 25), D("12500"), "REXVEN LLC", "REXVEN LLC"),
         ("13", date(2026, 11, 26), D("-4.9"), "Entgelt", None),
     ]
+
+
+def test_every_adapter_is_an_api_provider() -> None:
+    from pusula.db.models import API_PROVIDERS
+
+    assert set(ADAPTERS) == set(API_PROVIDERS)
