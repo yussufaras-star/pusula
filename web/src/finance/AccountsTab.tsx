@@ -13,6 +13,7 @@ const PROVIDER_LABEL: Record<Provider, string> = {
   kuveytturk: "Kuveyt Türk API",
   garanti: "Garanti BBVA API",
   rexven: "Rexven API (Kuveyt Türk)",
+  kontoflux: "Kontoflux (finAPI)",
   csv: "Ekstre yükleme",
   manual: "Elle bakiye",
 };
