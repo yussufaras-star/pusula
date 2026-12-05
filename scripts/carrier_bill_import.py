@@ -4,10 +4,16 @@ Kullanım:
     python scripts/carrier_bill_import.py parknes "C:/Users/yussu/Downloads/Parknes DHL _ Eylül-Kasım.xlsx"
     python scripts/carrier_bill_import.py nestshipper Aspol "Nestshipper Aspol 1-15 Eylül.xlsx" "Nestshipper Aspol 16-30 Eylül.xlsx" ...
     python scripts/carrier_bill_import.py shiphunt "Shiphunt Eylül-Kasım.csv"
+    python scripts/carrier_bill_import.py inkteo "Inkteo_Invoices_Rexven_2026-09-01_2026-11-30.xlsx"
+    python scripts/carrier_bill_import.py mysys "Mysys 1 Eylül - 30 Kasım.xlsx"
+    python scripts/carrier_bill_import.py shipstation "Shipstation USA 1 Eylül-30Kasım.xlsx"
 
 Parknes: "Shipping Credit Ledger" Excel'i; Credit_Ledger sayfasının son yürüyen bakiyesi (eksi: Parknes'e borç).
 Nestshipper: hesap başına (Aspol, Atolye) wallet-transactions dökümleri; dönem dönem birden çok dosya.
 ShipHunt: işlem dökümü CSV; Order Ref = Rexven etiket numarası (sipariş sipariş karşılaştırma).
+InkTeo: fatura dökümü (etiket ve iadesi, Türkiye saati). Mysys: cüzdan dökümü (etiket ödemesi / iadesi, bakiye).
+ShipStation: "Shipping Cost Report"; hesap Rexven dışı müşterilerle ortak olduğundan yalnız Rexven'in
+ShipStation'dan kestiği siparişler sipariş numarasıyla eşleştirilir (gün toplamı yazılmaz).
 Gün başına net kesinti = etiket − iade + kargo firmasının ek ücreti (yükleme ve tazminat sayılmaz).
 Aynı dosya yeniden yüklenebilir: kapsanan günler yeniden yazılır. Son bakiye firma paneli bakiyesi
 olarak elle kayda yazılır (aynı günün Rexven admin bakiyesinin yerine geçer).
@@ -35,7 +41,7 @@ def main() -> int:
     from pusula.panel_data import connect
 
     args = sys.argv[1:]
-    if not args or args[0] not in ("parknes", "nestshipper", "shiphunt") or len(args) < 2:
+    if not args or args[0] not in ("parknes", "nestshipper", "shiphunt", "inkteo", "mysys", "shipstation") or len(args) < 2:
         print(__doc__, file=sys.stderr)
         return 1
     kind = args[0]
@@ -50,7 +56,20 @@ def main() -> int:
         print(f"{PARKNES}: {n} gün, {total} etiket ({min(days)} – {max(days)}); bakiye {balance[1] if balance else '-'}")
         return 0
 
-    if kind == "nestshipper":
+    if kind == "shipstation":
+        ws = openpyxl.load_workbook(args[1], read_only=True, data_only=True).worksheets[0]
+        costs = platforms.parse_shipstation_report(ws.iter_rows(values_only=True))
+        with connect() as conn:
+            n, rest, rest_usd = platforms.save_order_costs(conn, "ShipStation / Stamps.com", ("shipstation",), costs)
+        print(f"ShipStation: {len(costs)} gönderi; Rexven siparişiyle eşleşen {n}; Rexven dışı {rest} gönderi ({rest_usd:.0f} $)")
+        return 0
+
+    if kind in ("inkteo", "mysys"):
+        ws = openpyxl.load_workbook(args[1], read_only=True, data_only=True).worksheets[0]
+        rows = ws.iter_rows(values_only=True)
+        led = platforms.parse_inkteo(rows) if kind == "inkteo" else platforms.parse_mysys(rows)
+        account, carrier, source = "", ("InkTeo" if kind == "inkteo" else "Mysys Shipping"), Path(args[1]).name
+    elif kind == "nestshipper":
         if len(args) < 3:
             print(__doc__, file=sys.stderr)
             return 1
@@ -63,7 +82,7 @@ def main() -> int:
             ws = openpyxl.load_workbook(f, read_only=True, data_only=True).worksheets[0]
             platforms.parse_nestshipper(ws.iter_rows(values_only=True), led)
         carrier, source = "Nestshipper", f"{account}: " + ", ".join(Path(f).name for f in files)
-    else:
+    elif kind == "shiphunt":
         account = ""
         with open(args[1], encoding="utf-8-sig", newline="") as fh:
             led = platforms.parse_shiphunt(csv.DictReader(fh))

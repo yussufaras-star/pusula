@@ -344,3 +344,41 @@ def test_current_balances_sums_latest_entry_per_account() -> None:
     ]
     got = platforms.current_balances(manual)["Nestshipper"]
     assert sorted(m["amount"] for m in got) == [D("300"), D("500")]  # hesap başına son kayıt, farklı günler toplanır
+
+
+def test_parse_inkteo_labels_and_refunds_on_chicago_day() -> None:
+    from datetime import datetime
+
+    rows = [
+        ("#", "Order #", "Product", "Style", "Shipping", "Total", "Payment", "Date (UTC+3)", "Tracking number"),
+        (1.0, "-", "Shipping label", "std", 4.0, 4.0, "Wallet", datetime(2026, 10, 2, 12, 0), "T1"),
+        (2.0, "-", "Shipping label", "std", 5.0, 5.0, "Wallet", datetime(2026, 10, 2, 5, 0), "T2"),  # Chicago'da 1 Ekim
+        (3.0, "-", "Shipping label refund", "std", -4.0, -4.0, "Wallet", datetime(2026, 10, 2, 13, 0), "T1"),
+        (None, None, None, None, None, 5.0),  # toplam satırı
+    ]
+    led = platforms.parse_inkteo(rows)
+    assert led.days[date(2026, 10, 2)] == [0, D("0.0")] and led.days[date(2026, 10, 1)] == [1, D("5.0")]
+
+
+def test_parse_mysys_costs_and_balance() -> None:
+    from datetime import datetime
+
+    def row(amount, balance, text, at):
+        return (1, 33, 130, 0, 0, amount, balance, "USD", None, text, "API_GENERATED_LABELS", 9, at)
+
+    rows = [
+        row(-5.0, 95.0, "Cargo Label Payment. TransactionId: x", datetime(2026, 11, 29, 20, 0)),
+        row(5.0, 100.0, "Cargo Label Refund. TransactionId: x", datetime(2026, 11, 29, 21, 0)),
+        row(500.0, 600.0, "29 November 2026", datetime(2026, 11, 29, 22, 0)),
+    ]
+    led = platforms.parse_mysys(rows)
+    assert led.days[date(2026, 11, 29)] == [0, D("0.0")]  # yükleme maliyet değil
+    assert led.balance[1] == D("600.0")
+
+
+def test_parse_shipstation_report_reads_shifted_columns() -> None:
+    from datetime import datetime
+
+    r = [datetime(2026, 9, 2), "Ad", "4161914416", "UPS", None, None, "UPS GS", None, "Pkg", None, 1, None, 5, 0, None, None, 5.88, None, 0.5, None, 7.05]
+    got = platforms.parse_shipstation_report([("Ship Date", "Recipient", "Order #"), tuple(r), tuple(r)])
+    assert got["4161914416"] == (date(2026, 9, 2), D("12.76"))  # iki paket toplanır, sigorta dahil
