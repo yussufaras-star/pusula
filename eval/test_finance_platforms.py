@@ -123,19 +123,6 @@ def test_carrier_grouping() -> None:
     assert platforms.carrier_of("Supplies") is None
 
 
-def test_kargo_balances_only_cargo_blocks_and_carriers() -> None:
-    from pusula.finance.sheet import SheetLine
-
-    lines = [
-        SheetLine("llc", "current_assets", "x", "Shipstation ABD", D("100"), "USD", "KARGO BAKİYELERİ (ALACAK)"),
-        SheetLine("llc", "current_assets", "x", "Clemta Affiliate", D("50"), "USD", "KARGO BAKİYELERİ (ALACAK)"),
-        SheetLine("tr", "current_liabilities", "x", "FedEx", D("2000"), "TRY", "KARGO-ARA DEPO (BORÇ)"),
-        SheetLine("llc", "current_assets", "x", "Shipstation", D("5"), "USD", "BANKA HESAPLARIMIZ"),
-    ]
-    got = platforms.kargo_balances(lines)
-    assert [(b.label, b.kind) for b in got] == [("Shipstation ABD", "avans"), ("FedEx", "borc")]
-
-
 def test_carrier_rows_used_is_paid_minus_prepaid_plus_debt() -> None:
     from pusula.finance.fx import FxTable
 
@@ -397,3 +384,16 @@ def test_parse_fedex_splits_customer_and_bulk_and_uses_awb_total() -> None:
     assert days[date(2026, 8, 21)] == [1, D("91.86")]  # taşıma + gümrük, fatura toplamı değil
     assert days[date(2026, 9, 1)] == [1, D("1000.00")]
     assert bulk == {date(2026, 8, 21): D("654.02")}
+
+
+def test_manual_balances_sign_to_avans_borc() -> None:
+    """Firma panelinden girilen son bakiye: artı avans, eksi borç; sıfır atlanır, kaynak başına en son kayıt."""
+    rows = [
+        {"id": 1, "carrier": "Nestshipper", "kind": "bakiye", "day": date(2026, 11, 1), "amount": D("900"), "currency": "USD", "note": "Aspol"},
+        {"id": 2, "carrier": "Nestshipper", "kind": "bakiye", "day": date(2026, 11, 20), "amount": D("400"), "currency": "USD", "note": "Aspol"},
+        {"id": 3, "carrier": "Mysys", "kind": "bakiye", "day": date(2026, 11, 20), "amount": D("-250"), "currency": "USD", "note": ""},
+        {"id": 4, "carrier": "ShipHunt", "kind": "bakiye", "day": date(2026, 11, 20), "amount": D("0"), "currency": "USD", "note": ""},
+        {"id": 5, "carrier": "Mysys", "kind": "odeme", "day": date(2026, 11, 21), "amount": D("100"), "currency": "USD", "note": ""},
+    ]
+    got = sorted((b.label, b.kind, b.amount) for b in platforms.manual_balances(rows))
+    assert got == [("Mysys", "borc", D("250")), ("Nestshipper", "avans", D("400"))]

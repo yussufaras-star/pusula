@@ -137,22 +137,6 @@ CARRIERS = (
     ((" ups ",), "UPS"),
     (("usps",), "USPS"),
 )
-# Bilanço tablosunda kargo blokları: avans (yüklenmiş, kullanılmamış) ve borç (kullanılmış, ödenmemiş)
-KARGO_BLOCKS = {"ALACAK BAKİYELERİ": "avans", "KARGO BAKİYELERİ (ALACAK)": "avans", "KARGO-ARA DEPO (BORÇ)": "borc"}
-
-BALANCE_SQL = """
-CREATE TABLE IF NOT EXISTS fin_kargo_balances (
-    day      date NOT NULL,
-    label    text NOT NULL,
-    kind     text NOT NULL CHECK (kind IN ('avans', 'borc')),
-    currency text NOT NULL,
-    amount   numeric(18, 2) NOT NULL,
-    PRIMARY KEY (day, label, kind)
-);
-ALTER TABLE fin_kargo_balances ENABLE ROW LEVEL SECURITY;
-"""
-
-
 def carrier_of(name: str) -> str | None:
     # "SHİPENTEGRA" gibi Türkçe büyük harfler: İ küçülünce i + birleşik nokta olur, eşleşmez
     plain = unicodedata.normalize("NFKD", name.replace("İ", "I").replace("ı", "i")).encode("ascii", "ignore").decode()
@@ -170,40 +154,6 @@ class KargoBalance:
     currency: str
     amount: Decimal
 
-
-def kargo_balances(lines: Iterable[Any]) -> list[KargoBalance]:
-    """Bilanço tablosu satırlarından kargo firmasına ait avans ve borçlar
-    (aynı bloktaki şirket kuruluşu, affiliate gibi kargo dışı kalemler alınmaz)."""
-    out = []
-    for ln in lines:
-        kind = KARGO_BLOCKS.get(getattr(ln, "block", ""))
-        if kind and carrier_of(ln.label):
-            out.append(KargoBalance(ln.label, kind, ln.currency, Decimal(ln.amount)))
-    return out
-
-
-def save_balances(conn: psycopg.Connection, day: date, rows: Sequence[KargoBalance]) -> None:
-    """Günün bakiyeleri (her açılışta üzerine yazılır); ileride dönem başı bakiyesi buradan."""
-    conn.execute(BALANCE_SQL)
-    if not rows:
-        return
-    conn.execute("DELETE FROM fin_kargo_balances WHERE day = %s", (day,))
-    with conn.cursor() as cur:
-        cur.executemany(
-            "INSERT INTO fin_kargo_balances (day, label, kind, currency, amount) VALUES (%s, %s, %s, %s, %s)"
-            " ON CONFLICT (day, label, kind) DO UPDATE SET amount = EXCLUDED.amount, currency = EXCLUDED.currency",
-            [(day, r.label, r.kind, r.currency, r.amount) for r in rows],
-        )
-
-
-def balances_on(conn: psycopg.Connection, day: date) -> tuple[date | None, list[KargoBalance]]:
-    """Verilen günden önceki (ya da o günkü) en yakın kayıtlı bakiyeler."""
-    conn.execute(BALANCE_SQL)
-    row = conn.execute("SELECT max(day) FROM fin_kargo_balances WHERE day <= %s", (day,)).fetchone()
-    if not row or not row[0]:
-        return None, []
-    rows = conn.execute("SELECT label, kind, currency, amount FROM fin_kargo_balances WHERE day = %s", (row[0],)).fetchall()
-    return row[0], [KargoBalance(r[0], r[1], r[2], Decimal(r[3])) for r in rows]
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS fin_platform_days (
@@ -562,7 +512,6 @@ def screen(
     end: date,
     platforms: Sequence[str],
     today: date,
-    balances: Sequence[KargoBalance] = (),
     light: bool = False,
 ) -> dict[str, Any]:
     """Seçili platformların aylık ürün ve kargo kârlılığı. Tutarlar hem kendi para
@@ -768,14 +717,11 @@ def screen(
         # light: yalnız aylık kalemler (aylık sonuç kartı); kargo mutabakatı ve firma kıyasları atlanır
         **({} if light else {
             "labels": label_profit(conn, start, end, platforms),
-            "mutabakat": reconciliation(conn, fx, start, end, balances, today),
+            "mutabakat": reconciliation(conn, fx, start, end, today),
             "gercek": real_margin(conn, fx),
-            "carriers": carrier_rows(carriers, balances, fx, today, *balances_on(conn, start - timedelta(days=1))),
+            # Bugünkü avans / borç: firmanın panelinden elle girilen son bakiye; dönem başı kaydı yok
+            "carriers": carrier_rows(carriers, manual_balances(manual_entries(conn)), fx, today, None, []),
         }),
-        "balances": [
-            {"label": r.label, "kind": r.kind, "currency": r.currency, "amount": r.amount, "usd": round(usd(r.amount, r.currency, today), 2)}
-            for r in balances
-        ],
         "fx_missing": sorted(fx.missing),
     }
 
@@ -983,9 +929,7 @@ def reconcile(
     return sorted(out, key=lambda r: -max(r["kullanilan"], r["odenen"]))
 
 
-def reconciliation(
-    conn: psycopg.Connection, fx: FxTable, start: date, end: date, sheet_balances: Sequence[KargoBalance], today: date
-) -> dict[str, Any]:
+def reconciliation(conn: psycopg.Connection, fx: FxTable, start: date, end: date, today: date) -> dict[str, Any]:
     """Etiket dökümünün kapsadığı dönemde kargo firması başına mutabakat (dolar)."""
     conn.execute(ORDER_SQL)
     rng = conn.execute("SELECT min(ordered_at AT TIME ZONE 'Europe/Istanbul')::date, max(ordered_at AT TIME ZONE 'Europe/Istanbul')::date FROM fin_shipping_labels").fetchone()
@@ -1012,17 +956,10 @@ def reconciliation(
             paid[name] += usd(amount, cur, d)
     manual = manual_entries(conn)
     balance: dict[str, tuple[Decimal, str, date | None]] = {}
-    for r in sheet_balances:
-        name = carrier_of(r.label)
-        if not name:
-            continue
-        sign = 1 if r.kind == "avans" else -1
-        prev = balance.get(name, (Decimal("0"), "tablo", today))
-        balance[name] = (prev[0] + sign * usd(r.amount, r.currency, today), "tablo", today)
     for m in manual:
         if m["kind"] == "odeme" and a <= m["day"] <= b:
             paid[m["carrier"]] += usd(Decimal(m["amount"]), m["currency"], m["day"])
-    # Elle girilen / firma dökümünden gelen bakiye tablodakinden önceliklidir
+    # Bakiye: elle girilen / firma panelinden gelen son değer
     for name, entries in current_balances(manual).items():
         d = max(m["day"] for m in entries)
         balance[name] = (sum((usd(Decimal(m["amount"]), m["currency"], m["day"]) for m in entries), Decimal("0")), "elle", d)
@@ -1593,6 +1530,17 @@ def current_balances(manual: Sequence[Mapping[str, Any]]) -> dict[str, list[Mapp
     for (carrier, _note), m in latest.items():
         out[carrier].append(m)
     return dict(out)
+
+
+def manual_balances(manual: Sequence[Mapping[str, Any]]) -> list[KargoBalance]:
+    """Firmanın güncel bakiye kayıtları → avans (artı) / borç (eksi) satırları. Saf."""
+    out = []
+    for carrier, entries in current_balances(manual).items():
+        for m in entries:
+            amount = Decimal(m["amount"])
+            if amount:
+                out.append(KargoBalance(carrier, "avans" if amount > 0 else "borc", m["currency"], abs(amount)))
+    return out
 
 
 def save_panel_balance(conn: psycopg.Connection, carrier: str, day: date, amount: Decimal, note: str) -> None:

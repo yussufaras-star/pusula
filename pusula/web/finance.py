@@ -39,7 +39,7 @@ from pusula.db.models import (
     Money,
     SnapshotSection,
 )
-from pusula.finance import alerts, analytics, compass, loans, payroll, platforms, sheet, store, tr_bills, views, weekly
+from pusula.finance import alerts, analytics, compass, loans, payroll, platforms, store, tr_bills, views, weekly
 from pusula.finance.fx import load_fx
 from pusula.finance.snapshot import (
     SECTION_BY_KEY,
@@ -449,27 +449,20 @@ LIVE_STALE_HOURS = 12
 def snapshot_live(company: str = views.ALL) -> Any:
     """Anlık bilanço: bu haftanın bilançosu güncel bakiyelerle kurulur, okunur ve
     işlem geri alınır (hiçbir şey kaydedilmez). Toplamlar, kurlar ve önceki
-    hafta kıyası kayıtlı bilançoyla aynı yoldan hesaplanır.
-
-    Otomatik çekilemeyen kalemler haftalık bilanço tablosundan gelir (sheet.py);
-    tablo okunursa önceki haftadan kopyalanan elle satırların ve elle bakiyeli
-    hesapların yerini alır."""
+    hafta kıyası kayıtlı bilançoyla aynı yoldan hesaplanır. Kaynak yalnız Rexven,
+    banka / fintech API'leri ve yüklenen ekstreler (elle tablo okunmaz)."""
     now = _now()
     today = now.date()
     week = today - timedelta(days=today.weekday())
-    rows, sheet_error = sheet.load()
     with connect() as conn:
         companies = store.load_companies(conn)
         scope = _scope(company, companies)
         accounts = store.load_accounts(conn)
-        # Hesabı olmayan şirket (GmbH) tabloda kalemi varsa bilançoya girer
-        wanted = set(weekly.auto_companies(conn)) | {r.company_id for r in rows}
+        wanted = set(weekly.auto_companies(conn))
         try:
             # Bu hafta elle açılmışsa yerine anlık olanı kur (geri alınır)
             conn.execute("DELETE FROM fin_snapshots WHERE week_date = %s", (week,))
-            created = weekly.create_week(conn, week, today, [c for c in scope if c in wanted])
-            if rows:
-                _apply_sheet(conn, created, rows, accounts)
+            weekly.create_week(conn, week, today, [c for c in scope if c in wanted])
             _, snaps, lines = _snapshot_data(conn)
         finally:
             conn.rollback()
@@ -483,38 +476,7 @@ def snapshot_live(company: str = views.ALL) -> Any:
         and (a.balance_at is None or a.balance_at < limit)
     ]
     view = views.snapshots_view(snaps, lines, scope, week)
-    sheet_info = {"rows": sum(r.company_id in scope for r in rows), "error": sheet_error}
-    return jsonable_encoder({**view, "live": True, "as_of": now, "stale_accounts": stale, "sheet": sheet_info})
-
-
-def _apply_sheet(conn: Any, snapshot_ids: list[int], rows: list[sheet.SheetLine], accounts: list[FinAccount]) -> None:
-    """Tablo satırlarını anlık bilançoya yazar; kopyalanan elle satırlar ve elle
-    bakiyeli hesap satırları (ör. Garanti ana hesap) çıkarılır, tablo onların yerini alır."""
-    for snapshot_id in snapshot_ids:
-        snap = store.load_snapshot(conn, snapshot_id)
-        if snap is None:
-            continue
-        manual = [a.name for a in accounts if a.company_id == snap.company_id and a.provider == "manual"]
-        conn.execute(
-            "DELETE FROM fin_snapshot_lines WHERE snapshot_id = %s"
-            " AND (origin = 'manual' OR (origin = 'account' AND label = ANY(%s)))",
-            (snapshot_id, manual),
-        )
-        for i, r in enumerate(x for x in rows if x.company_id == snap.company_id):
-            store.insert_line(
-                conn,
-                snapshot_id,
-                {
-                    "side": sheet.side_of(r.section),
-                    "section": r.section,
-                    "group_name": r.group_name,
-                    "label": r.label,
-                    "amount": r.amount,
-                    "currency": r.currency,
-                    "origin": "manual",
-                    "sort": 1000 + i,
-                },
-            )
+    return jsonable_encoder({**view, "live": True, "as_of": now, "stale_accounts": stale})
 
 
 @router.get("/snapshots/summary")
@@ -1085,15 +1047,9 @@ def platform_screen(company: str = views.ALL, start: str | None = None, end: str
         plats = PLATFORM_COMPANY[company]
     else:
         raise HTTPException(status_code=400, detail="Bilinmeyen şirket")
-    # Kargo avans / borç bakiyeleri haftalık bilanço tablosundan; her açılışta günlük kaydedilir
-    lines, sheet_error = sheet.load()
-    balances = platforms.kargo_balances(lines)
     with connect() as conn:
-        if balances:
-            platforms.save_balances(conn, today, balances)
         fx = load_fx(conn, first)
-        data = platforms.screen(conn, fx, first, last, plats, today, balances)
-    data["sheet_error"] = sheet_error
+        data = platforms.screen(conn, fx, first, last, plats, today)
     return jsonable_encoder(data)
 
 
