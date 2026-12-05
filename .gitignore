@@ -17,7 +17,7 @@ transcripts/
 *.log
 node_modules/
 # web/ derlemesi; Vercel build sırasında üretilir.
-public/
+/public/
 tmp_*
 tmp_*.py
 *.tsbuildinfo
