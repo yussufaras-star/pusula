@@ -50,6 +50,7 @@ FINANCE_API_TAB = {
     "recurring": "projeksiyon",
     "snapshots": "bilanco",
     "snapshot-lines": "bilanco",
+    "loans": "bilanco",
     "tax": "vergi",
     "tax-settings": "vergi",
     "wallets": "vergi",

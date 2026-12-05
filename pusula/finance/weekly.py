@@ -15,7 +15,7 @@ from decimal import Decimal
 import psycopg
 
 from pusula.db.models import FinAccount, FinReceivable, FinSnapshotLine, FinTaxSettings, FinTransaction, FinWallet
-from pusula.finance import store, tax
+from pusula.finance import loans, store, tax
 from pusula.finance.fx import FxTable, load_fx
 from pusula.finance.snapshot import build_week_lines, intercompany_balances, previous_snapshot, week_end
 
@@ -75,6 +75,7 @@ def create_week(
     us = {c.id for c in companies if c.country == "US"}
     wallets = store.load_wallets(conn)
     receivables = store.load_receivables(conn)
+    loan_entries = loans.load_entries(conn)
     tax_settings = {c: store.load_tax_settings(conn, c) for c in ids}
     created: list[int] = []
     for company_id in ids:
@@ -101,11 +102,12 @@ def create_week(
             wallets=tax.wallets_on(wallets, company_id, as_of),
             receivables=receivables_on(receivables, company_id, as_of),
             tax_due=(
-                tax_due(tax_settings[company_id], accounts_, wallets, own, fx_table, end, as_of)
+                tax_due(tax_settings[company_id], accounts_, wallets, own, fx_table, end, as_of, loan_entries)
                 if company_id in us
                 else []
             ),
             balances=balances,
+            loans=loans.open_usd(loan_entries, company_id, fx_table, as_of),
         )
         for line in lines:
             store.insert_line(conn, snapshot_id, line.__dict__)
@@ -146,6 +148,7 @@ def tax_due(
     fx_table: FxTable,
     end: date,
     as_of: date | None,
+    loan_entries: Sequence[loans.LoanEntry] = (),
 ) -> list[tuple[str, Decimal]]:
     """Vergi satırları (USD): ödenmemiş geçen yıl vergisi + bugünkü yapıyla
     yıl başından bilanço tarihine kârın tahmini vergisi.
@@ -154,12 +157,12 @@ def tax_due(
     yıl vergisi. FDII payı girilmediyse 0. as_of None: güncel bakiyeler.
     """
     company_id = settings.company_id
-    assets = tax.net_assets(company_id, accounts_, wallets, fx_table, txs=txs, day=as_of)
+    assets = tax.net_assets(company_id, accounts_, wallets, fx_table, txs=txs, day=as_of, loans=loan_entries)
     out = []
     unpaid = tax.prior_tax_unpaid(txs, company_id, fx_table, end)
     if unpaid > 0:
         out.append((f"{end.year - 1} ABD vergisi (ödenecek)", unpaid))
-    begin = tax.year_start(company_id, end.year, settings, accounts_, wallets, txs, fx_table)
+    begin = tax.year_start(company_id, end.year, settings, accounts_, wallets, txs, fx_table, loan_entries)
     prof = tax.profit(assets.net, begin.net if begin else None, settings, end)
     if prof is not None:
         due = tax.structure_tax(prof.ytd, settings, settings.fdii_share or Decimal("0"))

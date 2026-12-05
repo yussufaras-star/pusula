@@ -211,6 +211,7 @@ def build_week_lines(
     receivables: Iterable[FinReceivable] = (),
     tax_due: Sequence[tuple[str, Decimal]] = (),
     balances: Mapping[int, Decimal] | None = None,
+    loans: tuple[Decimal, int] = (Decimal("0"), 0),
 ) -> list[DraftLine]:
     """Yeni hafta satırları.
 
@@ -225,6 +226,7 @@ def build_week_lines(
       Ticari borçlar (negatifse verilen avans).
     - Ödeme kuruluşunda bekleyen net tahsilat (iyzico, Lidio) → Ticari alacaklar.
     - Tahmini vergi (USD) → Ödenecek vergi, SGK ve maaş.
+    - Girişimci alacakları (para gelmeden cüzdana yüklenen borç, USD) → Diğer alacaklar.
     - Önceki haftanın elle girilen satırları kopyalanır; otomatik gelen bir
       satırla aynı bölüm + etiketi taşıyan kopyalanmaz.
     """
@@ -282,6 +284,10 @@ def build_week_lines(
     for label, usd in tax_due:
         if usd > 0:
             push("current_liabilities", TAX_PAYROLL, label, usd, "USD", "tax")
+
+    loan_usd, debtors = loans
+    if loan_usd > 0:
+        push("current_assets", OTHER_RECEIVABLE, f"Girişimci alacakları · {debtors} kişi", loan_usd, "USD", "loan")
 
     auto = {(line.section, line.label) for line in lines}
     for prev in sorted(previous_lines, key=lambda line: line.sort):

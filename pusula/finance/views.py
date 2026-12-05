@@ -28,6 +28,7 @@ from pusula.db.models import (
 )
 from pusula.finance import analytics, recurring, tax
 from pusula.finance.fx import FxTable
+from pusula.finance.loans import LoanEntry
 from pusula.finance.snapshot import SECTIONS, BalanceSheet, balance_sheet, section_of
 
 ALL = "all"
@@ -580,6 +581,7 @@ def tax_view(
     start: date,
     end: date,
     now: datetime,
+    loans: Sequence[LoanEntry] = (),
 ) -> dict[str, Any]:
     """Net varlık, yılın kârı ve beş yapıda ABD vergisi.
 
@@ -592,12 +594,12 @@ def tax_view(
     fx = bundle.fx
     today = now.date()
     year_start = date(today.year, 1, 1)
-    assets = tax.net_assets(company_id, bundle.accounts, wallets, fx)
+    assets = tax.net_assets(company_id, bundle.accounts, wallets, fx, loans=loans)
     own = [t for t in bundle.transactions if t.company_id == company_id]
     dep = tax.deposits([t for t in own if start <= t.booked_at <= end], bundle.accounts, fx)
     estimate = tax.foreign_share_estimate(dep)
     foreign = settings.fdii_share if settings.fdii_share is not None else (estimate or Decimal("0"))
-    begin = tax.year_start(company_id, today.year, settings, bundle.accounts, wallets, own, fx)
+    begin = tax.year_start(company_id, today.year, settings, bundle.accounts, wallets, own, fx, loans)
     prof = tax.profit(assets.net, begin.net if begin else None, settings, today)
     scenarios = tax.scenarios(prof.projected, settings, foreign) if prof else []
     ytd_tax = {s.key: s.tax for s in tax.scenarios(prof.ytd, settings, foreign)} if prof else {}
@@ -620,6 +622,7 @@ def tax_view(
             "cash_usd": money(assets.cash_usd),
             "seller_usd": money(assets.seller_usd),
             "producer_usd": money(assets.producer_usd),
+            "loans_usd": money(assets.loans_usd),
             "net_assets_usd": money(assets.net),
         },
         "year_start": (

@@ -4,6 +4,7 @@ import { api, ApiError } from "../api";
 import { StatTile } from "../components/StatTile";
 import { day, istanbulToday, money, monday, short, signed, usd, when } from "./format";
 import type { CompanyId, Meta, SectionKey, Sheet, SheetBrief, SnapshotCard, SnapshotLine, Snapshots } from "./types";
+import { LoansCard } from "./LoansCard";
 import { CompanyTag, Field, Loading, Modal, scopeIds, useFin, type TabProps } from "./ui";
 
 const ORIGIN: Record<SnapshotLine["origin"], string> = {
@@ -13,6 +14,7 @@ const ORIGIN: Record<SnapshotLine["origin"], string> = {
   wallet: "cüzdan",
   receivable: "tahsilatı bekleyen",
   tax: "tahmini vergi",
+  loan: "girişimci borcu",
   manual: "elle",
 };
 // Hafta seçicide anlık bilanço (kaydedilmez, o anki bakiyeler)
@@ -147,6 +149,8 @@ export function BalanceTab({ scope, meta, tick }: TabProps) {
           ))}
         </>
       )}
+
+      <LoansCard scope={scope} meta={meta} tick={tick} onChanged={refresh} />
 
       {creating ? (
         <NewWeek

@@ -677,7 +677,7 @@ CREATE INDEX IF NOT EXISTS idx_fin_snapshot_lines_snapshot ON fin_snapshot_lines
 ALTER TABLE fin_snapshot_lines ADD COLUMN IF NOT EXISTS section text;
 ALTER TABLE fin_snapshot_lines DROP CONSTRAINT IF EXISTS fin_snapshot_lines_origin_check;
 ALTER TABLE fin_snapshot_lines ADD CONSTRAINT fin_snapshot_lines_origin_check
-    CHECK (origin IN ('account', 'planned', 'intercompany', 'wallet', 'receivable', 'tax', 'manual'));
+    CHECK (origin IN ('account', 'planned', 'intercompany', 'wallet', 'receivable', 'tax', 'loan', 'manual'));
 ALTER TABLE fin_snapshot_lines DROP CONSTRAINT IF EXISTS fin_snapshot_lines_section_check;
 ALTER TABLE fin_snapshot_lines ADD CONSTRAINT fin_snapshot_lines_section_check
     CHECK (
@@ -1127,3 +1127,30 @@ ON CONFLICT (id) DO NOTHING;
 INSERT INTO fin_category_rules (company_id, direction, match_type, pattern, category_id, source)
 VALUES ('tr', 'out', 'contains', 'kredi karti no', 'kredi_karti', 'system')
 ON CONFLICT DO NOTHING;
+
+-- Girişimci alacakları: Rexven cüzdanına para gelmeden borç olarak yüklenen bakiye
+-- (taramadan, log_id tekil) ve panel dışı borçlar (elle). Bkz. pusula/finance/loans.py
+CREATE TABLE IF NOT EXISTS fin_seller_loans (
+    id          bigserial PRIMARY KEY,
+    company_id  text NOT NULL,
+    seller_id   bigint,
+    name        text NOT NULL,
+    kind        text NOT NULL CHECK (kind IN ('verilen', 'odeme')),
+    amount      numeric(14, 2) NOT NULL CHECK (amount > 0),
+    currency    text NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
+    day         date NOT NULL,
+    note        text NOT NULL DEFAULT '',
+    source      text NOT NULL CHECK (source IN ('rexven', 'manuel')),
+    log_id      bigint UNIQUE,
+    notified_at timestamptz,
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS fin_seller_loans_day ON fin_seller_loans (day);
+
+CREATE TABLE IF NOT EXISTS fin_seller_loan_reminders (
+    seller_key  text PRIMARY KEY,
+    reminded_at timestamptz NOT NULL
+);
+
+ALTER TABLE fin_seller_loans ENABLE ROW LEVEL SECURITY;
+ALTER TABLE fin_seller_loan_reminders ENABLE ROW LEVEL SECURITY;

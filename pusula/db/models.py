@@ -142,7 +142,7 @@ FlowDirection = Literal["in", "out"]
 Recurrence = Literal["none", "weekly", "monthly"]
 PlannedStatus = Literal["open", "done", "cancelled"]
 SnapshotSide = Literal["asset", "liability"]
-SnapshotOrigin = Literal["account", "planned", "intercompany", "wallet", "receivable", "tax", "manual"]
+SnapshotOrigin = Literal["account", "planned", "intercompany", "wallet", "receivable", "tax", "loan", "manual"]
 SnapshotSection = Literal[
     "current_assets", "noncurrent_assets", "current_liabilities", "longterm_liabilities", "equity"
 ]
