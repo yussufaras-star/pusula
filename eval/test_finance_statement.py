@@ -283,3 +283,28 @@ def test_binary_xls_and_headerless_files_are_rejected() -> None:
 )
 def test_bank_counterparty(description: str, amount: str, expected: str | None) -> None:
     assert bank_counterparty(description, D(amount)) == expected
+
+
+def test_card_signs_all_positive_statement() -> None:
+    """KuveytTürk kart ekstresi: tutarlar hep pozitif; harcama eksi, kart borcu ödemesi artı olur."""
+    from datetime import date
+    from decimal import Decimal as D
+
+    from pusula.finance.statement import Parsed, ParsedTx, card_signs, external_id
+
+    def tx(desc: str, amount: str, row: int) -> ParsedTx:
+        d = date(2026, 11, 4)
+        return ParsedTx(d, D(amount), desc, None, row, external_id(d, D(amount), desc, 1))
+
+    parsed = Parsed(txs=[
+        tx("GOOGLE *ADS2969223796 DUBLIN 4 IRL", "10000.00", 0),
+        tx("Kredi Kartı Borç Ödeme", "327306.01", 1),
+        tx("SGK Borç Ödemesi,SGK No : 1 KK:5116XXXXXXXX2292", "592474.04", 2),
+        tx("Adobe iade", "1356.00", 3),
+    ], skipped=0)
+    out = card_signs(parsed)
+    assert [t.amount for t in out.txs] == [D("-10000.00"), D("327306.01"), D("-592474.04"), D("1356.00")]
+    assert out.txs[0].external_id != parsed.txs[0].external_id  # tutar değişti, kimlik yeniden türetildi
+    # İşaretli ekstreye (Garanti) dokunulmaz.
+    signed = Parsed(txs=[tx("FİX GROSS", "-5913.60", 0), tx("Cep Şube Ödeme", "200000.00", 1)], skipped=0)
+    assert card_signs(signed) is signed

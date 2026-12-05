@@ -547,3 +547,25 @@ def test_card_purchase_and_ach_beneficiary_are_not_transfers() -> None:
     pay_in = _tx("llc", date(2026, 10, 1), "5000", account_id=15, counterparty="Mercury Checking ••6808")
     marked = own_transfers([stamps, customer, supplier, deposit, pay_out, pay_in], accounts, COMPANIES)
     assert marked == {pay_out.id, pay_in.id}
+
+
+def test_card_payment_counts_as_own_transfer() -> None:
+    """Karta giren borç ödemesi aktarımdır (ödeyen hesap Pusula'da olmasa da); banka tarafı
+    '(…7269)' adlı kart hesabının son 4 hanesini gösterince o da aktarım. İade ve harcama değil."""
+    from pusula.finance.analytics import own_transfers
+
+    accounts = [
+        _account(id=1, company_id="tr", name="KuveytTürk Ana Hesap", institution="KuveytTürk", currency="TRY"),
+        _account(id=21, company_id="tr", name="KuveytTürk Kredi Kartı (…7269)", institution="KuveytTürk",
+                 type="card", currency="TRY"),
+        _account(id=30, company_id="tr", name="Garanti Kredi Kartı (…5012)", institution="Garanti BBVA",
+                 type="card", currency="TRY"),
+    ]
+    bank_out = _tx("tr", date(2026, 11, 4), "-327306.01", "TRY", account_id=1,
+                   description="Kredi Kartı No:5116********7269 , Kredi Kartı Borç Ödemesi")
+    card_in = _tx("tr", date(2026, 11, 4), "327306.01", "TRY", account_id=21, description="Kredi Kartı Borç Ödeme")
+    garanti_in = _tx("tr", date(2026, 11, 12), "91115.74", "TRY", account_id=30, description="Şubeden Ödeme")
+    refund = _tx("tr", date(2026, 11, 13), "500", "TRY", account_id=30, description="Ödeme iade")
+    spend = _tx("tr", date(2026, 11, 5), "-10000", "TRY", account_id=21, description="GOOGLE *ADS")
+    marked = own_transfers([bank_out, card_in, garanti_in, refund, spend], accounts, COMPANIES)
+    assert marked == {bank_out.id, card_in.id, garanti_in.id}
