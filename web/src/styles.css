@@ -5877,3 +5877,9 @@ details.cp-details[open] > summary h2::before {
 .cash-ticks.cl-ticks span:last-child {
   transform: translateX(-100%);
 }
+
+/* Dar sütundaki kategori kırılımı: uzun kategori adı satır kaydırır, tablo kartı taşırmaz. */
+.fin-cat-table td:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
