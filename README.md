@@ -207,7 +207,8 @@ bilanço ve stratejik kararlar. Üst barda "Finans operasyonu" geçişiyle açı
   Hareketler işlem tarihindeki, bakiyeler son kurla çevrilir. Kur yoksa
   tutar toplama girmez, ekranda "kur verisi yetersiz" yazar.
 - **API hesapları:** Mercury, Wise, Stripe, Revolut Business, Kuveyt Türk
-  (`KUVEYT_TURK_*`, imzalı istek), Garanti BBVA (`GARANTI_*`, onaya bağlı). Anahtarlar
+  (`KUVEYT_TURK_*`, imzalı istek), Garanti BBVA (`GARANTI_*`, onaya bağlı),
+  Kontoflux.io (GmbH Commerzbank; `KONTOFLUX_API_KEY_<EK>`, `KONTOFLUX_WORKSPACE_<EK>`). Anahtarlar
   yalnız ortam değişkeninden okunur; kodda, veritabanında veya tarayıcıda
   yer almaz: `MERCURY_API_TOKEN`, `WISE_API_TOKEN`, `STRIPE_RESTRICTED_KEY`.
   Bir şirketin ayrı token'ı olursa şirkete özel ad önceliklidir

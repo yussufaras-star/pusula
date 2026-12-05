@@ -348,3 +348,44 @@ def test_revolut_client_assertion_is_valid_rs256() -> None:
     key.public_key().verify(unb64(sig), f"{head}.{body}".encode(), padding.PKCS1v15(), hashes.SHA256())
     with pytest.raises(ProviderError, match="PKCS8"):
         revolut_mod.client_assertion("cid", "iss", "not a pem")
+
+
+def test_kontoflux_balance_pages_and_day_only(monkeypatch) -> None:
+    from pusula.finance.providers import kontoflux as kontoflux_mod
+
+    monkeypatch.setenv("KONTOFLUX_API_KEY_GMBH", "sk-test")
+    monkeypatch.setenv("KONTOFLUX_WORKSPACE_GMBH", "ws_1")
+    monkeypatch.setattr(kontoflux_mod, "PAGE", 2)
+    pages = {
+        "0": [
+            {"id": 11, "amount": -58.63, "currency": "EUR", "bookingDate": "2026-11-24T00:00:00.000Z",
+             "purpose": "DHL Paket", "counterpart": {"name": "DHL"}},
+            {"id": 12, "amount": 12500, "currency": "EUR", "bookingDate": "2026-11-25T00:00:00.000+01:00",
+             "purpose": "", "counterpart": {"name": "REXVEN LLC"}},
+        ],
+        "2": [{"id": 13, "amount": -4.9, "currency": "EUR", "bookingDate": "2026-11-26T00:00:00.000Z", "type": "Entgelt"}],
+    }
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["Authorization"] == "Bearer sk-test"
+        if request.url.path.endswith("/transactions"):
+            assert request.url.path == "/v1/ws_1/accounts/DE001/transactions"
+            assert request.url.params["bookedAfter"] == "2026-09-01"
+            seen.append(request.url.params["offset"])
+            return httpx.Response(200, json=pages[request.url.params["offset"]])
+        assert request.url.path == "/v1/ws_1/accounts/DE001"
+        return httpx.Response(200, json={"id": 7, "iban": "DE001", "currency": "EUR", "balance": 147784.71})
+
+    result = ADAPTERS["kontoflux"](
+        _account("kontoflux", company_id="gmbh", currency="EUR", credential_key="GMBH", provider_account_id="DE 001"),
+        SINCE,
+        _client(handler),
+    )
+    assert result.balance == D("147784.71")
+    assert seen == ["0", "2"]
+    assert [(t.external_id, t.booked_at, t.amount, t.description, t.counterparty) for t in result.transactions] == [
+        ("11", date(2026, 11, 24), D("-58.63"), "DHL Paket", "DHL"),
+        ("12", date(2026, 11, 25), D("12500"), "REXVEN LLC", "REXVEN LLC"),
+        ("13", date(2026, 11, 26), D("-4.9"), "Entgelt", None),
+    ]
