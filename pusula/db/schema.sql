@@ -1117,3 +1117,13 @@ BEGIN
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     END LOOP;
 END $$;
+
+-- Kredi kartı borç ödemesi: banka kart harcamalarının dökümünü vermez; ödeme tek kalem gider
+-- olarak sayılır (aylık sonuçta kendi satırı). Ekstre yüklenirse kalemlere ayrılabilir.
+INSERT INTO fin_categories (id, name, kind, sort) VALUES
+    ('kredi_karti', 'Kredi kartı ödemesi (döküm yok)', 'out', 18)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO fin_category_rules (company_id, direction, match_type, pattern, category_id, source)
+VALUES ('tr', 'out', 'contains', 'kredi karti no', 'kredi_karti', 'system')
+ON CONFLICT DO NOTHING;
