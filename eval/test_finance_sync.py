@@ -188,3 +188,38 @@ def test_kopan_kilit_baglantisi_raporu_dusurmez(caplog) -> None:
     sync._release(conn)  # hata yükseltmez
     assert conn.closed
     assert "kilit kendiliğinden düştü" in caplog.text
+
+
+def test_missing_key_skipped_on_panel_but_error_on_github(monkeypatch) -> None:
+    from contextlib import contextmanager
+
+    import pytest
+
+    from pusula.finance.providers.base import MissingEnvError
+
+    errors: list[str] = []
+
+    @contextmanager
+    def connect():
+        yield object()
+
+    def adapter(account, since, http):
+        raise MissingEnvError("Eksik ortam değişkeni: KONTOFLUX_API_KEY_GMBH")
+
+    monkeypatch.setattr(sync, "connect", connect)
+    monkeypatch.setattr(sync.store, "mark_error", lambda conn, account_id, message: errors.append(message))
+    monkeypatch.setitem(sync.ADAPTERS, "kontoflux", adapter)
+    account = FinAccount(
+        id=20, company_id="gmbh", name="Commerzbank EUR", institution="Commerzbank", currency="EUR",
+        provider="kontoflux", credential_key="GMBH", provider_account_id="1",
+    )
+    now = datetime(2026, 12, 5, 12, tzinfo=ZoneInfo("Europe/Istanbul"))
+
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    assert sync._sync_account(account, [], None, now, None) == {"skipped": "anahtar_yalniz_github"}
+    assert errors == []
+
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    with pytest.raises(MissingEnvError):
+        sync._sync_account(account, [], None, now, None)
+    assert errors == ["Eksik ortam değişkeni: KONTOFLUX_API_KEY_GMBH"]

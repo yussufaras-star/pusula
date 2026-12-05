@@ -51,6 +51,10 @@ class ProviderError(Exception):
     """Kısa, kullanıcıya gösterilebilir sağlayıcı hatası."""
 
 
+class MissingEnvError(ProviderError):
+    """Anahtar bu ortamda tanımlı değil (ör. yalnız GitHub secret'ında duruyor)."""
+
+
 class ProviderHttpError(ProviderError):
     def __init__(self, provider: str, status: int, headers: httpx.Headers, detail: str) -> None:
         self.provider = provider
@@ -100,7 +104,7 @@ def request_json(
 def require_env(name: str) -> str:
     value = os.environ.get(name, "").strip()
     if not value:
-        raise ProviderError(f"Eksik ortam değişkeni: {name}")
+        raise MissingEnvError(f"Eksik ortam değişkeni: {name}")
     return value
 
 
@@ -113,7 +117,7 @@ def provider_secret(account: FinAccount, scoped_prefix: str, global_name: str) -
         value = os.environ.get(name, "").strip()
         if value:
             return value
-    raise ProviderError(f"Eksik ortam değişkeni: {global_name}")
+    raise MissingEnvError(f"Eksik ortam değişkeni: {global_name}")
 
 
 def cred_key(account: FinAccount) -> str:
