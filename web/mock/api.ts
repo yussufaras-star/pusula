@@ -495,7 +495,7 @@ const ME: Me = {
 };
 
 // Kullanıcılar ve yetkiler: uydurma ekip (gerçek kişi yok).
-const SALES_KEYS = ["satis/canli", "satis/karsilastir", "satis/pano", "satis/raporlar", "satis/gorusmeler", "satis/ceo"];
+const SALES_KEYS = ["satis/genel", "satis/canli", "satis/karsilastir", "satis/pano", "satis/raporlar", "satis/gorusmeler", "satis/ceo"];
 const FIN_KEYS = ["genel", "uyarilar", "akis", "karlilik", "projeksiyon", "bilanco", "vergi", "personel", "hesaplar"].map((t) => `finans/${t}`);
 const userRow = (email: string, full_name: string, category: string, role: "rep" | "admin", perms: string[] | null, effective: string[], extra = {}) => ({
   email, rep_id: email, full_name, category, role, perms, effective, active: true, ana: false,
@@ -515,6 +515,26 @@ const USERS = {
     { email: "selin.destek@rexven.com", full_name: "Selin Destek", category: "other" },
   ],
 };
+
+// Satış genel bakışı: 26 hafta, edinme + Re-Co cirosu ve gelen lead.
+function overviewWeeks(n: number) {
+  const now = new Date("2026-12-05T00:00:00Z");
+  const monday = new Date(now.getTime() - ((now.getUTCDay() + 6) % 7) * 86400000);
+  return Array.from({ length: n }, (_, i) => {
+    const bas = new Date(monday.getTime() - (n - 1 - i) * 7 * 86400000);
+    const lead = Math.round(520 + 140 * Math.sin(i / 2.6) + i * 6);
+    const edinme = Math.round((lead * 2100 + 90000 * Math.cos(i / 3)) / 1000) * 1000;
+    const elde = Math.round((180000 + 60000 * Math.sin(i / 4)) / 1000) * 1000;
+    const run = i === n - 1;
+    const k = run ? 0.7 : 1;
+    return {
+      bas: bas.toISOString().slice(0, 10),
+      bit: new Date(bas.getTime() + 6 * 86400000).toISOString().slice(0, 10),
+      lead: Math.round(lead * k), satis: Math.round((edinme * k) / 26000), yenileme: Math.round((elde * k) / 30000),
+      edinme: edinme * k, elde: elde * k, ciro: (edinme + elde) * k, suruyor: run,
+    };
+  });
+}
 
 export function mockApi(method: string, url: string): unknown {
   const path = url.split("?")[0];
@@ -543,6 +563,32 @@ export function mockApi(method: string, url: string): unknown {
     return { ok: true };
   }
   if (path === "/api/sales-report") return mockReport();
+  if (path === "/api/ciro-lead" || path === "/api/sales-overview") {
+    const span = new URLSearchParams(url.split("?")[1] ?? "").get("span") ?? "6";
+    const n = span === "3" ? 13 : span === "12" ? 36 : span === "yil" ? 36 : 26;
+    const seri = overviewWeeks(n);
+    if (path === "/api/ciro-lead")
+      return { available: true, span, lead_basi_ciro: 2140, seri: seri.map(({ bas, bit, lead, satis, edinme, suruyor }) => ({ bas, bit, lead, satis, edinme, suruyor })) };
+    const sum = (k: "ciro" | "edinme" | "elde" | "lead" | "satis" | "yenileme") => seri.reduce((a, r) => a + r[k], 0);
+    return {
+      available: true, span, bas: seri[0].bas, seri,
+      toplam: { ciro: sum("ciro"), edinme: sum("edinme"), elde: sum("elde"), lead: sum("lead"), satis: sum("satis"), yenileme: sum("yenileme"), lead_basi_ciro: 2140 },
+      bu_ay: {
+        bas: "2026-12-01", bit: "2026-12-05", onceki_bas: "2026-11-01", onceki_bit: "2026-11-05",
+        ciro: 1480000, onceki_ciro: 1390000, degisim: 6.5,
+        edinme: { ciro: 1210000, onceki_ciro: 1060000, degisim: 14.2, satis: 46, onceki_satis: 41, lead: 1820, onceki_lead: 2210, degisim_lead: -17.6 },
+        elde: { ciro: 270000, onceki_ciro: 330000, degisim: -18.2, yenileme: 9, onceki_yenileme: 11 },
+      },
+      elde: { churn: 57.8, tam_churn: 30.2, yaklasan: 188, yaklasan_gun: 60 },
+      uyarilar: [
+        { ton: "warning", baslik: "Gelen lead %18 azaldı", metin: "Geçen hafta 512 lead geldi, önceki hafta 624. Kanal kırılımına bak.", href: "#/raporlar", kisim: "edinme" },
+        { ton: "warning", baslik: "Elde tutma cirosu %18 geride", metin: "Bu ay aynı güne kadar, geçen aya göre.", href: "#/elde-tutma", kisim: "elde", tutar: 270000 },
+        { ton: "warning", baslik: "23 aboneliğin vadesi 14 gün içinde", metin: "Henüz yenilemediler; Re-Co listesinden ara.", href: "#/elde-tutma", kisim: "elde", tutar: 690000 },
+        { ton: "warning", baslik: "SONAR-41 geriledi: İhtiyaç analizi", metin: "Son 4 haftada 3,1, önceki 4 haftada 3,5 (S07).", href: "#/gorusmeler", kisim: "edinme" },
+      ],
+      data_as_of: new Date().toISOString(),
+    };
+  }
   if (path === "/api/paket") {
     const g = (key: string, ad: string, tur: string, musteri: number, extra: Record<string, number> = {}) => ({
       key, ad, tur, musteri, pay: Math.round((1000 * musteri) / 1950) / 10,

@@ -175,56 +175,35 @@ export function LeadFlow({ ranked }: { ranked: boolean }) {
           ) : null}
         </p>
       ) : null}
-      <div className="tiles">
-        <StatTile
-          label="Geçen hafta gelen lead"
-          value={last ? int(last.gelen) : "—"}
-          expected={last ? `günde ${num(last.gunluk_gelen)} · ${d(last.bas)} haftası` : ""}
-          tone={tone(last?.degisim_gelen)}
-          badge={badge(last?.degisim_gelen)}
-          title="Zoho'ya düşen tekil kişi (aynı e-posta/telefon tekrar sayılmaz). Rozet: önceki haftaya göre."
-        />
-        <StatTile
-          label="Temsilci başı günlük lead"
-          value={last ? num(last.kisi_gunluk) : "—"}
-          expected={last ? `geçen hafta · ${int(last.temsilci)} temsilci` : ""}
-          tone={tone(last?.degisim_kisi_gunluk)}
-          badge={badge(last?.degisim_kisi_gunluk)}
-          title="Satış temsilcisine atanan lead / lead alan temsilci / 7 gün (lead'ler pazar dahil her gün atanır)."
-        />
-        <StatTile
-          label="Bu hafta · aynı güne kadar"
-          value={td ? int(td.gelen) : "—"}
-          expected={td ? `geçen hafta ${int(td.onceki_gelen)} · ${td.gun} gün` : "pazartesi: tamamlanmış gün yok"}
-          tone={tone(td?.degisim_gelen)}
-          badge={badge(td?.degisim_gelen)}
-          title={
-            td
-              ? `Gelen lead, ${d(series[series.length - 1].bas)} – ${d(td.bit)} ile ${d(td.onceki_bas)} – ${d(td.onceki_bit)}. Bugün yarım gün olduğu için sayılmaz. Temsilci başı günlük: ${num(td.kisi_gunluk)} (geçen hafta ${num(td.onceki_kisi_gunluk)}).`
-              : undefined
-          }
-        />
-        <StatTile
-          label="Son 4 hafta · temsilci başı günlük"
-          value={four ? num(four.kisi_gunluk) : "—"}
-          expected={four ? `önceki 4 hafta ${num(four.onceki_kisi_gunluk)}` : "8 tamamlanmış hafta gerekir"}
-          tone={tone(four?.degisim_kisi_gunluk)}
-          badge={badge(four?.degisim_kisi_gunluk)}
-          title="Tek haftalık dalgalanmayı süzer: son 4 tamamlanmış haftanın ortalaması, önceki 4 haftayla."
-        />
-      </div>
-
       <div className="lf-grid">
-        <div>
-          <div className="lf-chart-title">Gelen lead · haftalık</div>
-          <WeekBars
-            weeks={series}
-            value={(w) => w.gelen}
-            delta={(w) => w.degisim_gelen}
-            fmt={(v) => int(v)}
-            cls="lc-lead"
-            label="Haftalık gelen lead"
-            detail={(w) => `${int(w.gelen)} lead${w.gunluk_gelen !== null ? ` · günde ${num(w.gunluk_gelen)}` : ""}`}
+        <div className="tiles lf-tiles">
+          <StatTile
+            label="Geçen hafta gelen lead"
+            value={last ? int(last.gelen) : "—"}
+            expected={last ? `günde ${num(last.gunluk_gelen)} · ${d(last.bas)} haftası` : ""}
+            tone={tone(last?.degisim_gelen)}
+            badge={badge(last?.degisim_gelen)}
+            title="Zoho'ya düşen tekil kişi (aynı e-posta/telefon tekrar sayılmaz). Rozet: önceki haftaya göre. Haftalık seri üstteki ciro ve gelen lead kartında."
+          />
+          <StatTile
+            label="Temsilci başı günlük lead"
+            value={last ? num(last.kisi_gunluk) : "—"}
+            expected={last ? `geçen hafta · ${int(last.temsilci)} temsilci` : ""}
+            tone={tone(last?.degisim_kisi_gunluk)}
+            badge={badge(last?.degisim_kisi_gunluk)}
+            title="Satış temsilcisine atanan lead / lead alan temsilci / 7 gün (lead'ler pazar dahil her gün atanır)."
+          />
+          <StatTile
+            label="Bu hafta · aynı güne kadar"
+            value={td ? int(td.gelen) : "—"}
+            expected={td ? `geçen hafta ${int(td.onceki_gelen)} · ${td.gun} gün` : "pazartesi: tamamlanmış gün yok"}
+            tone={tone(td?.degisim_gelen)}
+            badge={badge(td?.degisim_gelen)}
+            title={
+              td
+                ? `Gelen lead, ${d(series[series.length - 1].bas)} – ${d(td.bit)} ile ${d(td.onceki_bas)} – ${d(td.onceki_bit)}. Bugün yarım gün olduğu için sayılmaz.`
+                : undefined
+            }
           />
         </div>
         <div>

@@ -19,7 +19,7 @@ from collections.abc import Iterable
 
 # Satış operasyonu iki kısım: müşteri edinme (satış ekibi) ve müşteriyi elde
 # tutma (satış sonrası: Nihat, Burcu). Anahtarlar ikisinde de "satis/".
-SALES_TABS = ("canli", "karsilastir", "pano", "raporlar", "gorusmeler", "ceo", "elde-tutma", "elde-gorusmeler", "elde-mail")
+SALES_TABS = ("genel", "canli", "karsilastir", "pano", "raporlar", "gorusmeler", "ceo", "elde-tutma", "elde-gorusmeler", "elde-mail")
 FINANCE_TABS = ("genel", "uyarilar", "akis", "karlilik", "projeksiyon", "bilanco", "vergi", "personel", "hesaplar")
 USERS = "kullanicilar"
 FULL = "*"
@@ -28,9 +28,10 @@ SALES = frozenset(f"satis/{t}" for t in SALES_TABS)
 FINANCE = frozenset(f"finans/{t}" for t in FINANCE_TABS)
 ALL_TABS = SALES | FINANCE
 EVERYTHING = ALL_TABS | {USERS}
-# Temsilci yönetici özetini ve elde tutma sekmelerini (yönetici uçları) görmez.
+# Temsilci yönetici özetini, satış genel bakışını ve elde tutma sekmelerini (yönetici uçları) görmez.
 RETENTION_CALLS = "satis/elde-gorusmeler"
-REP_TABS = SALES - {"satis/ceo", "satis/elde-tutma", RETENTION_CALLS, "satis/elde-mail"}
+SALES_OVERVIEW = "satis/genel"
+REP_TABS = SALES - {SALES_OVERVIEW, "satis/ceo", "satis/elde-tutma", RETENTION_CALLS, "satis/elde-mail"}
 
 # /api/finance/<ilk parça> → sekme. Listede olmayan uç (meta, şirketler,
 # senkron, kart paylaşımı) finansta herhangi bir sekmesi olana açıktır.
