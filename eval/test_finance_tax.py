@@ -51,6 +51,7 @@ def wallet(kind, name, balance, company="llc", active=True, as_of=TODAY):
         ("BRIDGE ARX; REX 198445; Rexven LLC", "REX-198445"),
         ("Received money from Nalan Gezen with reference REX64976", "REX-64976"),
         ("REX-0923", "REX-923"),
+        ("REX-Müşteri No136984", "REX-136984"),
         ("ALVEAY GLOBAL LL; MERCURYACH; Rexven LLC", None),
         ("CAREX-12 payment", None),
         ("", None),
@@ -69,6 +70,7 @@ def test_wallet_deposit_candidates() -> None:
     assert tax.is_wallet_deposit(tx(6, "100", "REX-1", company="tr"))  # TL cüzdanı
     assert not tax.is_wallet_deposit(tx(9, "100", "REX-1", company="gmbh"))
     assert not tax.is_wallet_deposit(tx(7, "100", "Rexven LLC"))
+    assert tax.is_wallet_deposit(tx(10, "100", "Rex - cüzdan yükleme"))  # 'Rex-' ile başlar, numarasız
     assert not tax.is_wallet_deposit(tx(8, "100", "REX-1", category_id="cuzdan", rule=None))
 
 

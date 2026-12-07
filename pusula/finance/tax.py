@@ -39,6 +39,9 @@ WALLET_COMPANIES = ("llc", "tr")
 WALLET_CATEGORY = "cuzdan"
 # 'REX-158115', 'Rex 49980', 'REX64976'; 'Rexven' eşleşmez (harften sonra rakam gerekir).
 _REF = re.compile(r"(?<![a-z0-9])rex[^a-z0-9]{0,3}(\d+)", re.I)
+# 'Rex-' ile başlayan açıklama her zaman cüzdan yüklemesi ('REX-Müşteri No136984')
+_PREFIX = re.compile(r"^\s*rex\s*-", re.I)
+_DIGITS = re.compile(r"\d+")
 
 
 def wallet_ref(text: str | None) -> str | None:
@@ -46,11 +49,14 @@ def wallet_ref(text: str | None) -> str | None:
     if not text:
         return None
     match = _REF.search(text)
-    return f"REX-{int(match.group(1))}" if match else None
+    if match:
+        return f"REX-{int(match.group(1))}"
+    digits = _DIGITS.search(text) if _PREFIX.match(text) else None
+    return f"REX-{int(digits.group())}" if digits else None
 
 
 def is_wallet_deposit(tx: FinTransaction) -> bool:
-    """Otomatik 'cüzdan yüklemesi' adayı: REX referanslı giriş.
+    """Otomatik 'cüzdan yüklemesi' adayı: REX referanslı veya 'Rex-' ile başlayan giriş.
 
     Kullanıcının düzelttiği, şirketler arası işaretli veya elle verilmiş
     kategorisi olan hareket değişmez (kuralla verilmiş kategori değişebilir).
@@ -61,7 +67,9 @@ def is_wallet_deposit(tx: FinTransaction) -> bool:
         return False
     if tx.category_id is not None and tx.category_rule_id is None:
         return False
-    return tx.category_id != WALLET_CATEGORY and wallet_ref(tx.description) is not None
+    if tx.category_id == WALLET_CATEGORY:
+        return False
+    return wallet_ref(tx.description) is not None or bool(_PREFIX.match(tx.description or ""))
 
 
 # --- yüklemeler -------------------------------------------------------------------
