@@ -455,6 +455,9 @@ def test_top_uncategorized_groups_by_counterparty_and_direction() -> None:
         ("murat", "in", 1, D("300")),
         ("murat", "out", 1, D("200")),
     ]
+    aspol = rows[0]
+    assert (aspol["first"], aspol["last"]) == (date(2026, 9, 1), date(2026, 9, 2))
+    assert [t["booked_at"] for t in aspol["txs"]] == [date(2026, 9, 2), date(2026, 9, 1)]  # type: ignore[attr-defined]
 
 
 def test_stripe_payout_pairs_with_bank_deposit_even_if_rule_categorized() -> None:

@@ -325,9 +325,12 @@ def rule_direction_ok(direction: str, category_kind: str) -> bool:
 
 
 def top_uncategorized(
-    txs: Iterable[FinTransaction], fx: FxTable, limit: int = 20
+    txs: Iterable[FinTransaction], fx: FxTable, limit: int = 20, tx_limit: int = 50
 ) -> list[dict[str, object]]:
-    """Kategorisiz karşı taraflar, USD hacmine göre (tek seçimle kural için)."""
+    """Kategorisiz karşı taraflar, USD hacmine göre (tek seçimle kural için).
+
+    Her satır ilk/son tarihi ve en yeni tx_limit hareketi taşır (tıklayınca açılır).
+    """
     groups: dict[tuple[str, str, str], dict[str, object]] = {}
     for tx in txs:
         if tx.category_id or tx.counterparty_company_id or tx.user_edited_at:
@@ -345,12 +348,30 @@ def top_uncategorized(
                 "label": (tx.counterparty or tx.description).strip(),
                 "count": 0,
                 "usd": Decimal("0"),
+                "txs": [],
             },
         )
+        usd = fx.to_usd(tx.amount, tx.currency, tx.booked_at)
         row["count"] = int(row["count"]) + 1  # type: ignore[call-overload]
-        row["usd"] = row["usd"] + abs(fx.to_usd(tx.amount, tx.currency, tx.booked_at))  # type: ignore[operator]
-    rows = sorted(groups.values(), key=lambda r: r["usd"], reverse=True)  # type: ignore[arg-type,return-value]
-    return rows[:limit]
+        row["usd"] = row["usd"] + abs(usd)  # type: ignore[operator]
+        row["txs"].append(  # type: ignore[attr-defined]
+            {
+                "id": tx.id,
+                "account_id": tx.account_id,
+                "booked_at": tx.booked_at,
+                "amount": tx.amount,
+                "currency": tx.currency,
+                "amount_usd": usd,
+                "description": tx.description,
+            }
+        )
+    rows = sorted(groups.values(), key=lambda r: r["usd"], reverse=True)[:limit]  # type: ignore[arg-type,return-value]
+    for row in rows:
+        items = sorted(row["txs"], key=lambda t: (t["booked_at"], t["id"] or 0), reverse=True)  # type: ignore[arg-type,index]
+        row["first"] = items[-1]["booked_at"]
+        row["last"] = items[0]["booked_at"]
+        row["txs"] = items[:tx_limit]
+    return rows
 
 
 # --- nakit ve bakiye seyri -------------------------------------------------------

@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
 import { api, ApiError } from "../api";
-import { COMPANY_SHORT, usd } from "./format";
+import { COMPANY_SHORT, day, money, usd } from "./format";
 import type { Category, CategoryRule, Meta, Scope, Uncategorized, UncategorizedRow } from "./types";
 import { CompanyTag, Field, Modal, useFin } from "./ui";
 
@@ -14,9 +14,25 @@ function categoriesFor(meta: Meta, direction: "in" | "out" | "any"): Category[] 
   );
 }
 
-/** En yüksek hacimli kategorisiz karşı taraflar: tek seçimle kural + toplu kategori. */
-export function UncategorizedCard({ scope, meta, tick, onChanged }: { scope: Scope; meta: Meta; tick: number; onChanged: (note: string) => void }) {
-  const { data, error } = useFin<Uncategorized>(`/api/finance/uncategorized?company=${scope}&limit=15`, tick);
+/** En yüksek hacimli kategorisiz karşı taraflar (seçili dönem): tek seçimle kural + toplu kategori. Satıra tıklayınca hareketler açılır. */
+export function UncategorizedCard({
+  scope,
+  start,
+  end,
+  meta,
+  tick,
+  onChanged,
+}: {
+  scope: Scope;
+  start: string;
+  end: string;
+  meta: Meta;
+  tick: number;
+  onChanged: (note: string) => void;
+}) {
+  const params = new URLSearchParams({ company: scope, start, end, limit: "15" });
+  const { data, error } = useFin<Uncategorized>(`/api/finance/uncategorized?${params}`, tick);
+  const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -49,7 +65,7 @@ export function UncategorizedCard({ scope, meta, tick, onChanged }: { scope: Sco
       <div className="card-head">
         <h2>Kategorisiz karşı taraflar</h2>
         <span className="hint">
-          {data ? `${data.total} kategorisiz hareket · ` : ""}hacme göre · seçim kural olur, sonrakiler otomatik
+          {data ? `seçili dönemde ${data.total} kategorisiz hareket · ` : ""}hacme göre · tıklayınca hareketler · seçim kural olur, sonrakiler otomatik
         </span>
       </div>
       <div className="card-body">
@@ -65,6 +81,7 @@ export function UncategorizedCard({ scope, meta, tick, onChanged }: { scope: Sco
                   <th>Karşı taraf</th>
                   <th>Şirket</th>
                   <th>Yön</th>
+                  <th>Tarih</th>
                   <th className="num">Hareket</th>
                   <th className="num">USD</th>
                   <th>Kategori</th>
@@ -73,16 +90,21 @@ export function UncategorizedCard({ scope, meta, tick, onChanged }: { scope: Sco
               <tbody>
                 {data.items.map((row) => {
                   const key = `${row.company_id}|${row.direction}|${row.pattern}`;
+                  const shown = open === key;
                   return (
-                    <tr key={key} style={{ opacity: busy === key ? 0.5 : 1 }}>
-                      <td className="fin-desc">{row.label}</td>
+                    <Fragment key={key}>
+                    <tr className={shown ? "picked" : undefined} style={{ opacity: busy === key ? 0.5 : 1, cursor: "pointer" }} onClick={() => setOpen(shown ? null : key)}>
+                      <td className="fin-desc">
+                        <span className="muted">{shown ? "▾" : "▸"}</span> {row.label}
+                      </td>
                       <td>
                         <CompanyTag id={row.company_id} />
                       </td>
                       <td>{DIRECTION[row.direction]}</td>
+                      <td className="muted">{row.first === row.last ? day(row.first) : `${day(row.first)} – ${day(row.last)}`}</td>
                       <td className="num">{row.count}</td>
                       <td className="num">{usd(row.usd)}</td>
-                      <td>
+                      <td onClick={(e) => e.stopPropagation()}>
                         <select
                           className="f-input sm"
                           value=""
@@ -99,6 +121,36 @@ export function UncategorizedCard({ scope, meta, tick, onChanged }: { scope: Sco
                         </select>
                       </td>
                     </tr>
+                    {shown ? (
+                      <tr>
+                        <td colSpan={7}>
+                          <table className="board fin-table">
+                            <thead>
+                              <tr>
+                                <th>Tarih</th>
+                                <th>Hesap</th>
+                                <th>Açıklama</th>
+                                <th className="num">Tutar</th>
+                                <th className="num">USD</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {row.txs.map((t) => (
+                                <tr key={t.id}>
+                                  <td>{day(t.booked_at)}</td>
+                                  <td className="muted">{t.account}</td>
+                                  <td className="fin-desc">{t.description || <span className="muted">—</span>}</td>
+                                  <td className={`num${t.amount > 0 ? " fin-pos" : ""}`}>{money(t.amount, t.currency, 2)}</td>
+                                  <td className="num muted">{usd(t.amount_usd)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                          {row.count > row.txs.length ? <div className="muted fin-note">En yeni {row.txs.length} hareket gösteriliyor ({row.count} hareketten).</div> : null}
+                        </td>
+                      </tr>
+                    ) : null}
+                    </Fragment>
                   );
                 })}
               </tbody>

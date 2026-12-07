@@ -666,16 +666,32 @@ def remove_rule(rule_id: int) -> Any:
 
 
 @router.get("/uncategorized")
-def uncategorized(company: str = views.ALL, limit: int = 20) -> Any:
-    """Kategorisiz karşı taraflar, USD hacmine göre."""
+def uncategorized(
+    company: str = views.ALL, start: str | None = None, end: str | None = None, limit: int = 20
+) -> Any:
+    """Kategorisiz karşı taraflar, USD hacmine göre; seçili dönemle (kategori kırılımıyla aynı).
+
+    total: dönemdeki tüm kategorisiz hareketler (elle kategorisiz bırakılanlar
+    dahil), kırılımdaki "Kategorisiz" sayısıyla aynı. Liste yalnız kural adayları.
+    """
+    first, last = date_range(start, end, _now().date())
     with connect() as conn:
         companies = store.load_companies(conn)
-        txs = store.load_uncategorized(conn)
-        table = load_fx(conn, min((t.booked_at for t in txs), default=_now().date()))
-    scope = set(_scope(company, companies))
-    rows = analytics.top_uncategorized((t for t in txs if t.company_id in scope), table, max(1, min(limit, 100)))
-    total = sum(1 for t in txs if t.company_id in scope)
-    return jsonable_encoder({"items": rows, "total": total, "missing_fx": sorted(table.missing)})
+        scope = _scope(company, companies)
+        txs = [t for t in store.load_uncategorized(conn, first) if t.booked_at <= last and t.company_id in scope]
+        names = {a.id: a.name for a in store.load_accounts(conn)}
+        table = load_fx(conn, first)
+        total = conn.execute(
+            "SELECT count(*) FROM fin_transactions WHERE category_id IS NULL"
+            " AND counterparty_company_id IS NULL AND booked_at BETWEEN %s AND %s"
+            " AND company_id = ANY(%s)",
+            (first, last, list(scope)),
+        ).fetchone()[0]
+    rows = analytics.top_uncategorized(txs, table, max(1, min(limit, 100)))
+    for row in rows:
+        for t in row["txs"]:  # type: ignore[attr-defined]
+            t["account"] = names.get(t.pop("account_id"), "")
+    return jsonable_encoder({"items": rows, "total": int(total), "missing_fx": sorted(table.missing)})
 
 
 # --- yazma: hesap --------------------------------------------------------------------

@@ -604,18 +604,26 @@ export function mockFinance(method: string, url: string): unknown {
   }
 
   if (path === "/api/finance/uncategorized") {
-    const groups = new Map<string, { company_id: CompanyId; direction: "in" | "out"; pattern: string; label: string; count: number; usd: number }>();
-    const pool = TXS.filter((t) => ids.includes(t.company_id) && !t.category_id && !t.counterparty_company_id);
+    type Row = { company_id: CompanyId; direction: "in" | "out"; pattern: string; label: string; count: number; usd: number; first: string; last: string; txs: Tx[] };
+    const groups = new Map<string, Row>();
+    const ustart = q.get("start") ?? "0000-00-00";
+    const uend = q.get("end") ?? "9999-99-99";
+    const pool = TXS.filter((t) => ids.includes(t.company_id) && !t.category_id && !t.counterparty_company_id && t.booked_at >= ustart && t.booked_at <= uend);
     for (const t of pool) {
       const label = t.counterparty || t.description;
       const direction = t.amount > 0 ? "in" : "out";
       const key = `${t.company_id}|${direction}|${label.toLowerCase()}`;
-      const row = groups.get(key) ?? { company_id: t.company_id, direction, pattern: label.toLowerCase(), label, count: 0, usd: 0 };
+      const row = groups.get(key) ?? { company_id: t.company_id, direction, pattern: label.toLowerCase(), label, count: 0, usd: 0, first: t.booked_at, last: t.booked_at, txs: [] };
       row.count++;
       row.usd = r2(row.usd + Math.abs(t.amount_usd));
+      row.txs.push(t);
+      if (t.booked_at < row.first) row.first = t.booked_at;
+      if (t.booked_at > row.last) row.last = t.booked_at;
       groups.set(key, row);
     }
-    return { items: [...groups.values()].sort((a, b) => b.usd - a.usd).slice(0, 15), total: pool.length, missing_fx: [] };
+    const items = [...groups.values()].sort((a, b) => b.usd - a.usd).slice(0, 15);
+    for (const row of items) row.txs = row.txs.sort((a, b) => b.booked_at.localeCompare(a.booked_at)).slice(0, 50);
+    return { items, total: pool.length, missing_fx: [] };
   }
 
   if (path === "/api/finance/rules") {
