@@ -12,6 +12,9 @@ dün yüklenen satır bugünkü dosyada da varsa ikinci kez yazılmaz. İşlenen
 
 Erişim: Google servis hesabı (GOOGLE_SERVICE_ACCOUNT_JSON), klasör o hesapla
 "Görüntüleyen" olarak paylaşılır. Klasör FIN_DRIVE_FOLDER_ID ile değişir.
+
+Görsel ve PDF okunmaz (ekran görüntüsü eksik ve güvenilmez); böyle bir dosya
+gelince yükleyene hemen Cliq'ten "Excel/CSV indirin" denir.
 """
 
 from __future__ import annotations
@@ -68,8 +71,16 @@ CREATE TABLE IF NOT EXISTS fin_drive_files (
     error         text,
     processed_at  timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (file_id, modified_time)
+);
+CREATE TABLE IF NOT EXISTS fin_drive_folders (
+    account_id   integer PRIMARY KEY REFERENCES fin_accounts (id),
+    folder_name  text NOT NULL,
+    seen_at      timestamptz NOT NULL DEFAULT now()
 )
 """
+
+# Ekran görüntüsü / PDF: tablo değil, okunmaz
+UNREADABLE = "Görsel / PDF okunmaz; bankadan Excel veya CSV indirip yükleyin"
 
 _LAST4 = re.compile(r"(?<!\d)(\d{4})(?!\d)")
 
@@ -168,13 +179,27 @@ def download(http: httpx.Client, token: str, file: dict[str, Any]) -> tuple[str,
 
 
 def match_account(folder_name: str, accounts: Sequence[FinAccount]) -> FinAccount | None:
-    """Klasör adındaki 4 haneli sayı, aktif ekstre hesabının adındaki "…NNNN" ile eşleşir."""
+    """Klasör adındaki 4 haneli sayı, ekstre hesabının adındaki "…NNNN" ile eşleşir.
+
+    Pasif hesap, aynı kurumdaki tek aktif kardeşine yönlenir: KuveytTürk "Toplu
+    Ekstre" iki kartı (…7269, …2292) tek dosyada verir, hepsi aktif karta yazılır;
+    klasöre hangi kartın numarası yazılırsa yazılsın aynı yere gider."""
     wanted = set(_LAST4.findall(folder_name))
-    hits = [
-        a for a in accounts
-        if a.active and a.provider in STATEMENT_PROVIDERS and wanted & set(_LAST4.findall(a.name))
-    ]
-    return hits[0] if len(hits) == 1 else None
+    statement = [a for a in accounts if a.provider in STATEMENT_PROVIDERS]
+    hits: dict[int | None, FinAccount] = {}
+    for a in statement:
+        if not wanted & set(_LAST4.findall(a.name)):
+            continue
+        if not a.active:
+            siblings = [
+                b for b in statement
+                if b.active and (b.company_id, b.institution, b.type) == (a.company_id, a.institution, a.type)
+            ]
+            if len(siblings) != 1:
+                continue
+            a = siblings[0]
+        hits[a.id] = a
+    return next(iter(hits.values())) if len(hits) == 1 else None
 
 
 def import_file(
@@ -197,6 +222,34 @@ def import_file(
     if not parsed.txs:
         raise StatementError("Dosyada okunabilen hareket yok")
     return store.import_statement(conn, account, parsed, companies, account.type != "card", now)
+
+
+def unreadable(file: dict[str, Any]) -> bool:
+    mime = str(file.get("mimeType") or "")
+    return mime.startswith("image/") or mime == "application/pdf"
+
+
+def save_folders(conn: psycopg.Connection, mapped: dict[int, str], now: datetime) -> None:
+    """Panel "Drive'dan otomatik" yazar; klasörü kaldırılan hesap listeden düşer."""
+    conn.execute("DELETE FROM fin_drive_folders WHERE NOT (account_id = ANY(%s))", (list(mapped),))
+    for account_id, name in mapped.items():
+        conn.execute(
+            "INSERT INTO fin_drive_folders (account_id, folder_name, seen_at) VALUES (%s, %s, %s)"
+            " ON CONFLICT (account_id) DO UPDATE SET folder_name = EXCLUDED.folder_name, seen_at = EXCLUDED.seen_at",
+            (account_id, name, now),
+        )
+
+
+def folder_status(conn: psycopg.Connection) -> dict[int, dict[str, Any]]:
+    """Hesap → Drive klasörü ve son okunan dosya (panel). Tablo yoksa boş."""
+    if conn.execute("SELECT to_regclass('fin_drive_folders')").fetchone()[0] is None:
+        return {}
+    rows = conn.execute(
+        "SELECT f.account_id, f.folder_name, max(d.processed_at) FILTER (WHERE d.error IS NULL)"
+        " FROM fin_drive_folders f LEFT JOIN fin_drive_files d ON d.account_id = f.account_id"
+        " GROUP BY f.account_id, f.folder_name"
+    ).fetchall()
+    return {r[0]: {"folder": r[1], "last_file_at": r[2]} for r in rows}
 
 
 def _done(conn: psycopg.Connection, files: Sequence[dict[str, Any]]) -> set[tuple[str, str]]:
@@ -258,9 +311,18 @@ def store_notice(conn: psycopg.Connection, now: datetime) -> None:
     )
 
 
-def stale_message(accounts: Sequence[FinAccount], folder_url: str) -> str:
-    names = "\n".join(f"• {a.name}" for a in accounts)
-    return f"Drive'a 2 gündür ekstre yüklenmedi:\n{names}\nKlasör: {folder_url}"
+def notice_message(
+    stale: Sequence[FinAccount], errors: Sequence[tuple[str, str]], folder_url: str
+) -> str:
+    parts: list[str] = []
+    if errors:
+        lines = "\n".join(f"• {name}: {error}" for name, error in errors)
+        parts.append(f"Drive'daki ekstre okunamadı:\n{lines}")
+    if stale:
+        names = "\n".join(f"• {a.name}" for a in stale)
+        parts.append(f"Drive'a 2 gündür ekstre yüklenmedi:\n{names}")
+    parts.append(f"Klasör: {folder_url}")
+    return "\n\n".join(parts)
 
 
 def sync_drive(
@@ -268,8 +330,8 @@ def sync_drive(
     now: datetime,
     send: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
-    """Yeni dosyaları içe aktarır. Sabah çalışmasında (12'den önce) eksik ekstre
-    varsa FIN_DRIVE_CLIQ_USERS'a (yoksa finans uyarı alıcılarına) Cliq mesajı gider."""
+    """Yeni dosyaları içe aktarır. Cliq (FIN_DRIVE_CLIQ_USERS, yoksa finans uyarı
+    alıcıları): okunamayan dosya hemen; eksik ekstre sabah (12'den önce) günde bir."""
     token = access_token(http)
     root = folder_id()
     with connect() as conn:
@@ -279,13 +341,16 @@ def sync_drive(
     folders = list_children(http, token, root, f"mimeType = '{FOLDER_MIME}'")
     since = (now - LOOKBACK).isoformat()
     report: dict[str, Any] = {"ok": True, "files": [], "unmatched": []}
-    mapped: list[FinAccount] = []
+    mapped: dict[int, FinAccount] = {}
+    folder_names: dict[int, str] = {}
+    errors: list[tuple[str, str]] = []
     for folder in folders:
         account = match_account(folder["name"], accounts)
-        if account is None:
+        if account is None or account.id is None:
             report["unmatched"].append(folder["name"])
             continue
-        mapped.append(account)
+        mapped[account.id] = account
+        folder_names[account.id] = folder["name"]
         files = list_children(http, token, folder["id"], f"mimeType != '{FOLDER_MIME}' and modifiedTime > '{since}'")
         # Eskiden yeniye: son satırın bakiyesi en yeni dosyadan kalsın
         files.sort(key=lambda f: f["modifiedTime"])
@@ -296,6 +361,8 @@ def sync_drive(
                 continue
             entry: dict[str, Any] = {"account": account.id, "name": file["name"]}
             try:
+                if unreadable(file):
+                    raise StatementError(UNREADABLE)
                 name, data = download(http, token, file)
                 with connect() as conn:
                     result = import_file(conn, account, name, data, companies, now)
@@ -306,22 +373,27 @@ def sync_drive(
                 with connect() as conn:
                     _record(conn, file, account.id, None, str(exc), now)
                 entry["error"] = str(exc)
+                errors.append((file["name"], str(exc)))
                 report["ok"] = False
             report["files"].append(entry)
     with connect() as conn:
-        stale = stale_accounts(mapped, last_files(conn), now)
+        save_folders(conn, folder_names, now)
+        stale = stale_accounts(list(mapped.values()), last_files(conn), now)
     report["stale"] = [a.id for a in stale]
+    remind = bool(stale) and now.hour < 12 and not _notified_today(now)
     users = os.environ.get("FIN_DRIVE_CLIQ_USERS", "").strip() or os.environ.get("FIN_ALERT_CLIQ_USERS", "").strip()
-    if stale and users and now.hour < 12 and not _notified_today(now):
+    if users and (errors or remind):
         if send is None:
             from pusula.block_share import post_cliq
 
             send = post_cliq
         try:
-            send(stale_message(stale, f"https://drive.google.com/drive/folders/{root}"), users)
-            report["notified"] = len(stale)
-            with connect() as conn:
-                store_notice(conn, now)
+            folder_url = f"https://drive.google.com/drive/folders/{root}"
+            send(notice_message(stale if remind else [], errors, folder_url), users)
+            report["notified"] = True
+            if remind:
+                with connect() as conn:
+                    store_notice(conn, now)
         except Exception as exc:
             logger.warning("drive ekstre hatirlatmasi gonderilemedi (%s)", type(exc).__name__)
     return report
