@@ -10,8 +10,11 @@ dün yüklenen satır bugünkü dosyada da varsa ikinci kez yazılmaz. İşlenen
 (id + değişiklik zamanı) fin_drive_files'a yazılır; aynı dosya tekrar indirilmez,
 üzerine yeni sürüm yüklenirse yeniden okunur.
 
-Erişim: Google servis hesabı (GOOGLE_SERVICE_ACCOUNT_JSON), klasör o hesapla
-"Görüntüleyen" olarak paylaşılır. Klasör FIN_DRIVE_FOLDER_ID ile değişir.
+Erişim: klasör "bağlantıya sahip herkes" paylaşımlı; anahtarsız okunur
+(embeddedfolderview listesi + doğrudan indirme). Bu yolda değişiklik zamanı
+yoktur; dosya kimliğiyle bir kez okunur. GOOGLE_SERVICE_ACCOUNT_JSON verilirse
+Drive API kullanılır (klasör kısıtlanırsa). Klasör FIN_DRIVE_FOLDER_ID ile
+değişir, "off" kapatır.
 
 Görsel ve PDF okunmaz (ekran görüntüsü eksik ve güvenilmez); böyle bir dosya
 gelince yükleyene hemen Cliq'ten "Excel/CSV indirin" denir.
@@ -22,6 +25,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import html
 import os
 import re
 import time
@@ -86,6 +90,10 @@ _LAST4 = re.compile(r"(?<!\d)(\d{4})(?!\d)")
 
 
 def configured() -> bool:
+    return os.environ.get("FIN_DRIVE_FOLDER_ID", "").strip().lower() != "off"
+
+
+def service_account() -> bool:
     return bool(os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip())
 
 
@@ -172,6 +180,56 @@ def download(http: httpx.Client, token: str, file: dict[str, Any]) -> tuple[str,
         )
         name = str(file["name"])
     resp.raise_for_status()
+    return name, resp.content
+
+
+# --- herkese açık klasör (anahtarsız) ---------------------------------------------
+
+PUBLIC_LIST = "https://drive.google.com/embeddedfolderview"
+PUBLIC_DOWNLOAD = "https://drive.usercontent.google.com/download"
+PUBLIC_MODIFIED = "public"  # bu yolda değişiklik zamanı yok; kimlik yeterli
+_ENTRY = re.compile(
+    r'<div class="flip-entry" id="entry-(?P<id>[\w-]+)".*?<a href="(?P<href>[^"]+)".*?'
+    r'<div class="flip-entry-title">(?P<title>[^<]*)</div>',
+    re.S,
+)
+_IMAGE_EXT = re.compile(r"\.(png|jpe?g|gif|heic|webp|bmp|pdf)$", re.I)
+
+
+def public_children(http: httpx.Client, parent: str) -> list[dict[str, Any]]:
+    """Klasör listesi Drive'ın gömülü görünümünden; mimeType bağlantıdan ve uzantıdan çıkar."""
+    resp = http.get(PUBLIC_LIST, params={"id": parent}, follow_redirects=True)
+    resp.raise_for_status()
+    out: list[dict[str, Any]] = []
+    for m in _ENTRY.finditer(resp.text):
+        name = html.unescape(m["title"]).strip()
+        href = m["href"]
+        if "/drive/folders/" in href:
+            mime = FOLDER_MIME
+        elif "/spreadsheets/" in href:
+            mime = SHEET_MIME
+        elif _IMAGE_EXT.search(name):
+            mime = "application/pdf" if name.lower().endswith(".pdf") else "image/*"
+        else:
+            mime = "application/octet-stream"
+        out.append({"id": m["id"], "name": name, "mimeType": mime, "modifiedTime": PUBLIC_MODIFIED})
+    return out
+
+
+def public_download(http: httpx.Client, file: dict[str, Any]) -> tuple[str, bytes]:
+    if file.get("mimeType") == SHEET_MIME:
+        resp = http.get(
+            f"https://docs.google.com/spreadsheets/d/{file['id']}/export",
+            params={"format": "xlsx"}, follow_redirects=True,
+        )
+        name = f"{file['name']}.xlsx"
+    else:
+        resp = http.get(PUBLIC_DOWNLOAD, params={"id": file["id"], "export": "download"}, follow_redirects=True)
+        name = str(file["name"])
+    resp.raise_for_status()
+    if resp.headers.get("content-type", "").startswith("text/html") and b"accounts.google.com" in resp.content[:20000]:
+        # Paylaşım kapatıldıysa Google giriş sayfası döner
+        raise httpx.HTTPError("Drive dosyası herkese açık değil")
     return name, resp.content
 
 
@@ -332,14 +390,31 @@ def sync_drive(
 ) -> dict[str, Any]:
     """Yeni dosyaları içe aktarır. Cliq (FIN_DRIVE_CLIQ_USERS, yoksa finans uyarı
     alıcıları): okunamayan dosya hemen; eksik ekstre sabah (12'den önce) günde bir."""
-    token = access_token(http)
     root = folder_id()
+    if service_account():
+        token = access_token(http)
+
+        def children(parent: str, files: bool) -> list[dict[str, Any]]:
+            if not files:
+                return list_children(http, token, parent, f"mimeType = '{FOLDER_MIME}'")
+            since = (now - LOOKBACK).isoformat()
+            return list_children(http, token, parent, f"mimeType != '{FOLDER_MIME}' and modifiedTime > '{since}'")
+
+        def fetch(file: dict[str, Any]) -> tuple[str, bytes]:
+            return download(http, token, file)
+    else:
+
+        def children(parent: str, files: bool) -> list[dict[str, Any]]:
+            return [f for f in public_children(http, parent) if (f["mimeType"] == FOLDER_MIME) != files]
+
+        def fetch(file: dict[str, Any]) -> tuple[str, bytes]:
+            return public_download(http, file)
+
     with connect() as conn:
         conn.execute(SCHEMA_SQL)
         accounts = store.load_accounts(conn)
         companies = store.load_companies(conn)
-    folders = list_children(http, token, root, f"mimeType = '{FOLDER_MIME}'")
-    since = (now - LOOKBACK).isoformat()
+    folders = children(root, False)
     report: dict[str, Any] = {"ok": True, "files": [], "unmatched": []}
     mapped: dict[int, FinAccount] = {}
     folder_names: dict[int, str] = {}
@@ -351,7 +426,7 @@ def sync_drive(
             continue
         mapped[account.id] = account
         folder_names[account.id] = folder["name"]
-        files = list_children(http, token, folder["id"], f"mimeType != '{FOLDER_MIME}' and modifiedTime > '{since}'")
+        files = children(folder["id"], True)
         # Eskiden yeniye: son satırın bakiyesi en yeni dosyadan kalsın
         files.sort(key=lambda f: f["modifiedTime"])
         with connect() as conn:
@@ -363,7 +438,7 @@ def sync_drive(
             try:
                 if unreadable(file):
                     raise StatementError(UNREADABLE)
-                name, data = download(http, token, file)
+                name, data = fetch(file)
                 with connect() as conn:
                     result = import_file(conn, account, name, data, companies, now)
                     _record(conn, file, account.id, result, None, now)

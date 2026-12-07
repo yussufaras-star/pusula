@@ -126,6 +126,7 @@ def test_sync_drive_imports_new_files_once_and_reminds(monkeypatch) -> None:
     monkeypatch.setattr(store, "load_accounts", lambda conn: ACCOUNTS)
     monkeypatch.setattr(store, "load_companies", lambda conn: [])
     monkeypatch.setattr(drive, "get_org_id", lambda: "org")
+    monkeypatch.setenv("GOOGLE_SERVICE_ACCOUNT_JSON", "{}")
     monkeypatch.setenv("FIN_DRIVE_CLIQ_USERS", "burcu")
     monkeypatch.setenv("FIN_DRIVE_FOLDER_ID", "root")
     listing = {
@@ -191,3 +192,60 @@ def test_service_account_assertion_is_signed_jwt() -> None:
     key.public_key().verify(
         base64.urlsafe_b64decode(sig + "=="), f"{head}.{body}".encode(), padding.PKCS1v15(), hashes.SHA256()
     )
+
+
+XLS_MAGIC = bytes.fromhex("d0cf11e0")
+
+
+def _entry(id: str, href: str, title: str) -> str:
+    return (
+        f'<div class="flip-entry" id="entry-{id}" tabindex="0" role="link"><div class="flip-entry-info">'
+        f'<a href="{href}" target="_blank"><div class="flip-entry-visual"></div>'
+        f'<div class="flip-entry-title">{title}</div></a></div>'
+        '<div class="flip-entry-last-modified"><div>11:17 pm</div></div></div>'
+    )
+
+
+def test_public_folder_is_read_without_key() -> None:
+    """Klasör bağlantıyla paylaşılmışsa anahtarsız: gömülü liste + doğrudan indirme."""
+    pages = {
+        "root": _entry("f1", "https://drive.google.com/drive/folders/f1", "Garanti Kart 5012"),
+        "f1": _entry("x1", "https://drive.google.com/file/d/x1/view", "Garanti KK 7 Aral&#305;k.xls")
+        + _entry("p1", "https://drive.google.com/file/d/p1/view", "Kuveyttürk KK.png")
+        + _entry("s1", "https://docs.google.com/spreadsheets/d/s1/edit", "Tablo"),
+    }
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if request.url.path == "/embeddedfolderview":
+            return httpx.Response(200, text=f"<html><div class=\"flip-entries\">{pages[request.url.params['id']]}</div></html>")
+        return httpx.Response(200, content=XLS_MAGIC, headers={"content-type": "application/octet-stream"})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        folders = drive.public_children(http, "root")
+        assert [(f["id"], f["name"], f["mimeType"]) for f in folders] == [("f1", "Garanti Kart 5012", drive.FOLDER_MIME)]
+        files = drive.public_children(http, "f1")
+        assert [(f["name"], f["mimeType"]) for f in files] == [
+            ("Garanti KK 7 Aralık.xls", "application/octet-stream"),
+            ("Kuveyttürk KK.png", "image/*"),
+            ("Tablo", drive.SHEET_MIME),
+        ]
+        assert drive.unreadable(files[1]) and not drive.unreadable(files[0])
+        name, data = drive.public_download(http, files[0])
+        assert name == "Garanti KK 7 Aralık.xls" and data.startswith(b"\xd0\xcf")
+        drive.public_download(http, files[2])
+    assert "id=x1" in seen[-2] and "/spreadsheets/d/s1/export" in seen[-1]
+
+
+def test_public_download_rejects_login_page() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="<html>https://accounts.google.com/ServiceLogin</html>", headers={"content-type": "text/html"})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        try:
+            drive.public_download(http, {"id": "x", "name": "a.xls", "mimeType": "x"})
+        except httpx.HTTPError as exc:
+            assert "herkese açık değil" in str(exc)
+        else:
+            raise AssertionError("giriş sayfası dosya sanıldı")
