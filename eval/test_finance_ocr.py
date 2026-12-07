@@ -190,9 +190,10 @@ def test_real_ocr_on_dark_screenshot() -> None:
     sheet, mapping = drive.read_any("ekran.png", buffer.getvalue(), bank=False)
     parsed = card_signs(apply_mapping(sheet, mapping))
     got = {(t.booked_at, t.amount) for t in parsed.txs}
+    raw = "\n=====\n".join(ocr.image_texts(buffer.getvalue()))
     assert {
         (date(2026, 12, 6), D("-869.00")),
         (date(2026, 12, 5), D("-21329.80")),
         (date(2026, 12, 3), D("-41498.00")),
-    } <= got
+    } <= got, raw
     assert all(t.booked_at.year == 2026 for t in parsed.txs)

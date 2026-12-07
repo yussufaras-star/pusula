@@ -32,8 +32,9 @@ MAPPING = StatementMapping(date=0, description=1, amount=2, balance=3)
 HEADER = ["Tarih", "Açıklama", "Tutar", "Bakiye"]
 
 _DATE = re.compile(r"(?<![\d.,])(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?![\d,])")
-# TR biçimi: binlik nokta (OCR bazen boşluk okur), ondalık virgül, 2 hane
-_AMOUNT = re.compile(r"(?<![\d.,])([+-]?)\s?(\d{1,3}(?:[.\s]\d{3})*|\d+),(\d{2})(?![\d])(\s?-)?")
+# TR biçimi: binlik nokta (OCR bazen boşluk okur), ondalık virgül, 2 hane. OCR
+# virgülü nokta okuyabilir: son ayırıcı hangisiyse ardındaki 2 hane kuruştur.
+_AMOUNT = re.compile(r"(?<![\d.,])([+-]?)\s?(\d{1,3}(?:[.\s]\d{3})*|\d+)[,.](\d{2})(?![\d])(\s?-)?")
 _TIME = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b")
 _CURRENCY = re.compile(r"\b(?:TL|TRY|TI|T1)\b|₺")
 _NOISE = re.compile(r"[|•©®@~_=<>{}\[\]]+")
@@ -166,10 +167,11 @@ def text_rows(text: str, bank: bool) -> list[list[object]]:
                 booked = date(year, month, day)
             except ValueError:
                 booked = None
-        amounts = [_amount(m) for m in _AMOUNT.finditer(line)]
-        rest = _AMOUNT.sub(" ", line)
+        # Tarihler önce çıkar: "06.12.2026" tutar (6,12) sanılmasın
+        rest = _DATE.sub(" ", line)
+        amounts = [_amount(m) for m in _AMOUNT.finditer(rest)]
+        rest = _AMOUNT.sub(" ", rest)
         if booked is not None:
-            rest = rest[: found.start()] + " " + rest[found.end():]
             current = {"date": booked, "text": [], "amounts": amounts, "closed": False}
             items.append(current)
             if _clean(rest):
