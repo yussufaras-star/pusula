@@ -6,7 +6,7 @@ import { RulesCard, UncategorizedCard } from "./CategoryRules";
 import { MonthlyFlowChart } from "./charts";
 import { COMPANY_SHORT, day, money, short, usd } from "./format";
 import type { CompanyId, Flows, Meta, Tx } from "./types";
-import { CompanyTag, FxNote, Loading, useFin, type TabProps } from "./ui";
+import { CategoryOptions, CompanyTag, FxNote, Loading, useFin, type TabProps } from "./ui";
 
 type Kind = "all" | "in" | "out" | "transfer";
 const KINDS: { key: Kind; label: string }[] = [
@@ -214,11 +214,7 @@ function TxRow({ t, meta, editable, onChanged }: { t: Tx; meta: Meta; editable?:
         {editable ? (
           <select className="f-input sm" value={t.category_id ?? ""} disabled={busy} onChange={(e) => save({ category_id: e.target.value || null })} aria-label="Kategori">
             <option value="">Kategorisiz</option>
-            {meta.categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
+            <CategoryOptions meta={meta} direction={t.amount > 0 ? "in" : "out"} intercompany />
           </select>
         ) : (
           (meta.categories.find((c) => c.id === t.category_id)?.name ?? "Kategorisiz")

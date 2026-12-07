@@ -1190,9 +1190,37 @@ DELETE FROM fin_category_rules t WHERE t.category_id = 'tedarikci' AND EXISTS (
 UPDATE fin_category_rules SET category_id = 'uretici' WHERE category_id = 'tedarikci';
 DELETE FROM fin_categories WHERE id = 'tedarikci';
 
--- Hiç kullanılmamış kategoriler kaldırıldı (2026-12-07): Proje geliri ve elle
--- eklenmiş Personel yan hak. Bağlı hareket / kural / planlı kalem yoktu.
-DELETE FROM fin_categories c WHERE c.id IN ('proje', 'personel_yan')
+-- Hiç kullanılmamış Proje geliri kaldırıldı (2026-12-07). Bağlı hareket / kural /
+-- planlı kalem yoktu.
+DELETE FROM fin_categories c WHERE c.id = 'proje'
   AND NOT EXISTS (SELECT 1 FROM fin_transactions t WHERE t.category_id = c.id)
   AND NOT EXISTS (SELECT 1 FROM fin_category_rules r WHERE r.category_id = c.id)
   AND NOT EXISTS (SELECT 1 FROM fin_planned_items p WHERE p.category_id = c.id);
+
+-- Personel yemek / yan hak (Multinet; banka havalesi ve Garanti kartı) maaştan
+-- ayrıldı. Affiliate gelirleri: Clemta (Startup Law Consultancy), Mercury
+-- referans bonusları ("Cash bonus for …"), Kittl. Aylık sonuçta ayrı gelir satırı.
+INSERT INTO fin_categories (id, name, kind, sort) VALUES
+    ('affiliate', 'Affiliate gelirleri', 'in', 2),
+    ('personel_yan', 'Personel yemek / Yan hak', 'out', 12)
+ON CONFLICT (id) DO NOTHING;
+UPDATE fin_category_rules SET category_id = 'personel_yan'
+WHERE category_id = 'maas' AND match_type = 'contains' AND pattern = 'multinet';
+UPDATE fin_transactions SET category_id = 'personel_yan'
+WHERE category_id = 'maas' AND amount < 0
+  AND lower(translate(description || ' ' || coalesce(counterparty, ''), 'İI', 'ii')) LIKE '%multinet%';
+
+INSERT INTO fin_category_rules (company_id, direction, match_type, pattern, category_id, source)
+SELECT 'llc', 'in', v.match_type, v.pattern, 'affiliate', 'system'
+FROM (VALUES
+    ('contains', 'cash bonus for'),
+    ('exact', 'startup law consultancy, inc.'),
+    ('contains', 'clemta'),
+    ('contains', 'kittl')
+) AS v(match_type, pattern)
+ON CONFLICT DO NOTHING;
+UPDATE fin_transactions SET category_id = 'affiliate', category_rule_id = NULL
+WHERE company_id = 'llc' AND amount > 0 AND user_edited_at IS NULL AND counterparty_company_id IS NULL
+  AND (category_id IS NULL OR category_rule_id IS NOT NULL)
+  AND (description ILIKE 'cash bonus for%' OR counterparty = 'Startup Law Consultancy, Inc.'
+       OR description ILIKE '%kittl%' OR description ILIKE '%clemta%');

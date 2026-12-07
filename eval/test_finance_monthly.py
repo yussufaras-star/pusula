@@ -28,9 +28,9 @@ def test_monthly_card_renders_rows_and_title() -> None:
         "hizmet": {"satirlar": [{"ad": "Premium", "adet": 4, "tl": 80000, "usd": 2000}], "yurtdisi": 500, "toplam": 2500, "tr_tahsilat": 0},
         "platform": {"urun": 1000, "magaza": -50, "kargo": 200, "toplam": 1150, "kargo_gelir": 900, "kargo_maliyet": 700,
                      "kargo_tahmin": 100, "dokum_son": date(2026, 12, 2), "taranan": None},
-        "affiliate": None, "diger_gelir": 0, "gelir": 3650, "gider": 1200,
-        "giderler": [{"ad": "Maaş", "usd": 1200}], "kategorisiz": [], "kar": 2450, "ortak": 0, "kar_sonrasi": 2450,
+        "affiliate": 300, "diger_gelir": 0, "gelir": 3950, "gider": 1200,
+        "giderler": [{"ad": "Maaş", "usd": 1200}], "kategorisiz": [], "kar": 2750, "ortak": 0, "kar_sonrasi": 2750,
     }
     html = monthly_card.render_html(r)
     assert monthly_card.title(r) == "Aylık sonuç · Aralık 2026 (devam ediyor)"
-    assert "Premium" in html and "Maaş" in html and "kaynak bekleniyor" in html and "%67" in html
+    assert "Premium" in html and "Maaş" in html and "Affiliate gelirleri" in html and "$300" in html and "%70" in html

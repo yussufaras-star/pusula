@@ -5,7 +5,7 @@ import { StatTile } from "../components/StatTile";
 import { ProjectionChart } from "./charts";
 import { day, istanbulToday, money, short, usd } from "./format";
 import type { CompanyId, Meta, PlannedItem, Projection } from "./types";
-import { CompanyTag, Field, FxNote, Loading, Modal, scopeIds, useFin, type TabProps } from "./ui";
+import { CategoryOptions, CompanyTag, Field, FxNote, Loading, Modal, scopeIds, useFin, type TabProps } from "./ui";
 
 const RECUR: Record<PlannedItem["recurrence"], string> = { none: "tek sefer", weekly: "haftalık", monthly: "aylık" };
 const STATUS: Record<PlannedItem["status"], string> = { open: "açık", done: "tamamlandı", cancelled: "iptal" };
@@ -273,7 +273,6 @@ function PlannedForm({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const set = (k: keyof typeof f, v: string) => setF({ ...f, [k]: v });
-  const cats = meta.categories.filter((c) => c.kind === (f.direction === "in" ? "in" : "out"));
 
   async function save() {
     if (!f.title.trim() || !f.amount || !f.due_date) {
@@ -376,11 +375,7 @@ function PlannedForm({
         <Field label="Kategori">
           <select className="f-input" value={f.category_id} onChange={(e) => set("category_id", e.target.value)}>
             <option value="">—</option>
-            {cats.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
+            <CategoryOptions meta={meta} direction={f.direction === "in" ? "in" : "out"} />
           </select>
         </Field>
         <Field label="Not">

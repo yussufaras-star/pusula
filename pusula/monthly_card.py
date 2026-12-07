@@ -55,10 +55,10 @@ def render_html(r: dict[str, Any]) -> str:
         _row("Ürün marjı", p["urun"]),
         _row("Kendi mağazalar", p["magaza"], neg=p["magaza"] < 0),
         _row("Kargo marjı", p["kargo"], kargo_note, neg=p["kargo"] < 0),
-        _row("Affiliate (Clemta)", r["affiliate"], strong=True),
+        _row("Affiliate gelirleri", r["affiliate"], "Clemta, Mercury referans, Kittl", strong=True),
     ]
     if r["diger_gelir"]:
-        income.append(_row("Diğer gelir", r["diger_gelir"], "proje, diğer giriş", strong=True))
+        income.append(_row("Diğer gelir", r["diger_gelir"], "diğer giriş", strong=True))
     expense = [_row(g["ad"], g["usd"]) for g in r["giderler"]] + [_row("Toplam", r["gider"], strong=True)]
     loose = ""
     if r["kategorisiz"]:

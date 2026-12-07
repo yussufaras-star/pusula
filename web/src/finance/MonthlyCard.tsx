@@ -152,14 +152,14 @@ export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
                   </tr>
                   <tr className="fin-sub">
                     <td>
-                      <strong>Affiliate (Clemta)</strong>
+                      <strong>Affiliate gelirleri</strong> <span className="muted">· Clemta, Mercury referans, Kittl</span>
                     </td>
-                    <td className="num">{data.affiliate === null ? <span className="muted">kaynak bekleniyor</span> : money(data.affiliate)}</td>
+                    <td className="num">{money(data.affiliate)}</td>
                   </tr>
                   {data.diger_gelir ? (
                     <tr className="fin-sub">
                       <td>
-                        <strong>Diğer gelir</strong> <span className="muted">· proje, diğer giriş</span>
+                        <strong>Diğer gelir</strong> <span className="muted">· diğer giriş</span>
                       </td>
                       <td className="num">{money(data.diger_gelir)}</td>
                     </tr>
