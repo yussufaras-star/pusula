@@ -33,6 +33,8 @@ NOT_EXPENSE = frozenset({"cuzdan", "cuzdan_iade", "uretici", "kargo"})
 SERVICE_REFUND = "hizmet_iade"
 PARTNER = "ortak"
 OTHER_INCOME = frozenset({"diger_gir"})
+# Clemta (Startup Law Consultancy), Mercury referans bonusları, Kittl
+AFFILIATE = "affiliate"
 SERVICE_BANK = "satis"
 WON_STAGE = "Kapandı Kazanıldı"
 # CRM paketleri → gelir satırı (eşleşmeyen: Danışmanlık ve diğer)
@@ -125,6 +127,7 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
     tr_cash = sum((_usd(fx, t.amount, t.currency, t.booked_at) for t in live if t.amount > 0 and t.category_id == SERVICE_BANK and t.currency == "TRY"), ZERO)
     service_refund = -sum((_usd(fx, t.amount, t.currency, t.booked_at) for t in live if t.category_id == SERVICE_REFUND), ZERO)
     other_income = sum((_usd(fx, t.amount, t.currency, t.booked_at) for t in live if t.amount > 0 and t.category_id in OTHER_INCOME), ZERO)
+    affiliate = sum((_usd(fx, t.amount, t.currency, t.booked_at) for t in live if t.amount > 0 and t.category_id == AFFILIATE), ZERO)
 
     # --- platform gelirleri (Rexven cüzdanları) ---
     scr = platforms.screen(conn, fx, a, b, platforms.PLATFORMS, today, light=True)
@@ -169,7 +172,7 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
 
     service_total = sum((r["usd"] for r in services), ZERO) + abroad - service_refund
     platform_total = product + own_store + kargo
-    income = service_total + platform_total + other_income
+    income = service_total + platform_total + affiliate + other_income
     expense = sum(expenses.values(), ZERO)
     profit = income - expense
 
@@ -187,7 +190,7 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
             "kargo_gelir": q(u["kargo_gelir"]), "kargo_maliyet": q(cost + tahmin), "kargo_tahmin": q(tahmin),
             "dokum_son": dump_end, "taranan": scr.get("scanned_until"),
         },
-        "affiliate": None,
+        "affiliate": q(affiliate),
         "diger_gelir": q(other_income),
         "gelir": q(income),
         "giderler": sorted(({"ad": k, "usd": q(v)} for k, v in expenses.items() if v), key=lambda r: -r["usd"]),

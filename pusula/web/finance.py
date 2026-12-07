@@ -583,20 +583,19 @@ def patch_transaction(tx_id: int, body: TxPatch) -> Any:
         key = analytics.tx_rule_key(tx)
         if body.learn and "category_id" in body.model_fields_set and category and category not in NO_LEARN and len(key) >= 2:
             direction = "in" if tx.amount > 0 else "out"
-            if analytics.rule_direction_ok(direction, _category_kinds(conn).get(category, "")):
-                store.upsert_rule(
-                    conn,
-                    FinCategoryRule(
-                        company_id=tx.company_id,
-                        direction=direction,
-                        match_type="exact",
-                        pattern=key,
-                        category_id=category,
-                        source="user",
-                        label=(tx.counterparty or tx.description).strip()[:120],
-                    ),
-                )
-                similar = store.apply_category_rules(conn)
+            store.upsert_rule(
+                conn,
+                FinCategoryRule(
+                    company_id=tx.company_id,
+                    direction=direction,
+                    match_type="exact",
+                    pattern=key,
+                    category_id=category,
+                    source="user",
+                    label=(tx.counterparty or tx.description).strip()[:120],
+                ),
+            )
+            similar = store.apply_category_rules(conn)
         updated = store.load_transaction(conn, tx_id)
     return jsonable_encoder({**(updated.model_dump() if updated else {}), "similar": similar})
 
@@ -635,13 +634,10 @@ def create_rule(body: RuleBody) -> Any:
     if len(pattern) < 2:
         raise HTTPException(status_code=400, detail="Kalıp en az 2 karakter olmalı")
     with connect() as conn, db_errors():
-        kind = _category_kinds(conn).get(body.category_id)
-        if kind is None:
+        if body.category_id not in _category_kinds(conn):
             raise HTTPException(status_code=400, detail="Bilinmeyen kategori")
         if body.category_id in NO_LEARN:
             raise HTTPException(status_code=400, detail="Şirketler arası, karşı şirket seçilerek işaretlenir")
-        if not analytics.rule_direction_ok(body.direction, kind):
-            raise HTTPException(status_code=400, detail="Kategori, giriş / çıkış yönüyle uyuşmuyor")
         rule_id = store.upsert_rule(
             conn,
             FinCategoryRule(

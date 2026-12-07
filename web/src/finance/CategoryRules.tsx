@@ -2,17 +2,10 @@ import { Fragment, useState } from "react";
 
 import { api, ApiError } from "../api";
 import { COMPANY_SHORT, day, money, usd } from "./format";
-import type { Category, CategoryRule, Meta, Scope, Uncategorized, UncategorizedRow } from "./types";
-import { CompanyTag, Field, Modal, useFin } from "./ui";
+import type { CategoryRule, Meta, Scope, Uncategorized, UncategorizedRow } from "./types";
+import { CategoryOptions, CompanyTag, Field, Modal, useFin } from "./ui";
 
 const DIRECTION: Record<"in" | "out" | "any", string> = { in: "giriş", out: "çıkış", any: "her iki yön" };
-
-/** Yönle uyumlu kategoriler: giriş → gelir + transfer, çıkış → gider + transfer. */
-function categoriesFor(meta: Meta, direction: "in" | "out" | "any"): Category[] {
-  return meta.categories.filter(
-    (c) => c.id !== "ic_transfer" && (direction === "any" || c.kind === direction || c.kind === "transfer"),
-  );
-}
 
 /** En yüksek hacimli kategorisiz karşı taraflar (seçili dönem): tek seçimle kural + toplu kategori. Satıra tıklayınca hareketler açılır. */
 export function UncategorizedCard({
@@ -113,11 +106,7 @@ export function UncategorizedCard({
                           aria-label={`${row.label} kategorisi`}
                         >
                           <option value="">Seç…</option>
-                          {categoriesFor(meta, row.direction).map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.name}
-                            </option>
-                          ))}
+                          <CategoryOptions meta={meta} direction={row.direction} />
                         </select>
                       </td>
                     </tr>
@@ -272,7 +261,6 @@ function RuleForm({ meta, onClose, onSaved }: { meta: Meta; onClose: () => void;
   const [category, setCategory] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const cats = categoriesFor(meta, direction);
 
   async function save() {
     setBusy(true);
@@ -307,7 +295,6 @@ function RuleForm({ meta, onClose, onSaved }: { meta: Meta; onClose: () => void;
             value={direction}
             onChange={(e) => {
               setDirection(e.target.value as "in" | "out" | "any");
-              setCategory("");
             }}
           >
             <option value="out">Çıkış</option>
@@ -328,11 +315,7 @@ function RuleForm({ meta, onClose, onSaved }: { meta: Meta; onClose: () => void;
         <Field label="Kategori">
           <select className="f-input" value={category} onChange={(e) => setCategory(e.target.value)}>
             <option value="">Seç…</option>
-            {cats.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
+            <CategoryOptions meta={meta} direction={direction} />
           </select>
         </Field>
       </div>

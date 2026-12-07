@@ -2,7 +2,7 @@ import { useEffect, type ReactNode } from "react";
 
 import { usePolling } from "../api";
 import { addDays, COMPANY_SHORT, companyColor } from "./format";
-import type { CompanyId, Meta, Scope } from "./types";
+import type { Category, CompanyId, Meta, Scope } from "./types";
 import { Loader } from "../components/Loader";
 
 export interface TabProps {
@@ -78,6 +78,30 @@ export function Field({ label, children, hint }: { label: string; children: Reac
 
 export const scopeIds = (scope: Scope, meta: Meta): CompanyId[] =>
   scope === "all" ? [...meta.companies].sort((a, b) => a.sort - b.sort).map((c) => c.id) : [scope];
+
+const KIND_GROUP: Record<Category["kind"], string> = { in: "Giriş", out: "Çıkış", transfer: "Transfer" };
+
+/** Kategori seçenekleri: tümü, yöne uyan grup önce (iade gibi ters yönlü kayıtlar da seçilebilsin).
+ *  Şirketler arası transfer karşı şirket seçilerek işaretlenir; intercompany ile dahil edilir. */
+export function CategoryOptions({ meta, direction, intercompany }: { meta: Meta; direction: "in" | "out" | "any"; intercompany?: boolean }) {
+  const order: Category["kind"][] = direction === "in" ? ["in", "transfer", "out"] : direction === "out" ? ["out", "transfer", "in"] : ["in", "out", "transfer"];
+  return (
+    <>
+      {order.map((kind) => {
+        const cats = meta.categories.filter((c) => c.kind === kind && (intercompany || c.id !== "ic_transfer"));
+        return cats.length ? (
+          <optgroup key={kind} label={KIND_GROUP[kind]}>
+            {cats.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </optgroup>
+        ) : null;
+      })}
+    </>
+  );
+}
 
 export const categoryName = (meta: Meta, id: string | null): string =>
   id ? (meta.categories.find((c) => c.id === id)?.name ?? id) : "Kategorisiz";

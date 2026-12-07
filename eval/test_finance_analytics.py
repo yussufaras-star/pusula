@@ -430,12 +430,16 @@ def test_categorize_priority_direction_scope_and_boundaries() -> None:
     assert {k: v.id for k, v in out.items()} == {stripe.id: 5, ups.id: 2, consult.id: 3, aspol.id: 4}
 
 
-def test_rule_direction_ok() -> None:
-    from pusula.finance.analytics import rule_direction_ok
+def test_categorize_longer_pattern_wins() -> None:
+    from pusula.finance.analytics import categorize
 
-    assert rule_direction_ok("in", "in") and rule_direction_ok("out", "out")
-    assert not rule_direction_ok("in", "out")
-    assert rule_direction_ok("out", "transfer") and rule_direction_ok("any", "out")
+    rules = [
+        _rule("trendyol", "satis", direction="in", source="system", id=1),
+        _rule("cash bonus for", "affiliate", direction="in", source="system", id=2),
+    ]
+    bonus = _tx("llc", date(2026, 9, 1), "100", description="Cash bonus for referring TRENDYOL LLC.", counterparty="Mercury")
+    sale = _tx("llc", date(2026, 9, 1), "100", description="TRENDYOL payout")
+    assert {k: v.id for k, v in categorize([bonus, sale], rules).items()} == {bonus.id: 2, sale.id: 1}
 
 
 def test_top_uncategorized_groups_by_counterparty_and_direction() -> None:

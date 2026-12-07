@@ -111,3 +111,47 @@ def test_import_without_mapping_is_refused(client) -> None:
     body = {"filename": "e.csv", "content_b64": _b64("Açıklama;Tutar\nx;1\n")}
     response = client.post("/api/finance/accounts/1/statement/import", json=body)
     assert response.status_code == 400
+
+
+class _Conn:
+    """import_statement için sahte bağlantı: INSERT eklenen tutarları döner, UPDATE'ler kaydedilir."""
+
+    def __init__(self, inserted: list[Decimal]) -> None:
+        self.inserted = inserted
+        self.updates: list[tuple[str, tuple]] = []
+
+    def execute(self, sql: str, params: tuple = ()):
+        if sql.lstrip().startswith("INSERT"):
+            rows = [(a,) for a in self.inserted]
+        else:
+            self.updates.append((sql, params))
+            rows = []
+        return type("R", (), {"fetchall": lambda self: rows, "fetchone": lambda self: None})()
+
+
+def test_card_import_moves_card_balance_by_inserted_rows() -> None:
+    from datetime import date, datetime
+
+    from pusula.finance import store
+    from pusula.finance.statement import Parsed, ParsedTx
+
+    card = FinAccount(id=7, company_id="tr", name="Kart", institution="Garanti", currency="TRY", provider="csv", type="card")
+    parsed = Parsed(
+        txs=[
+            ParsedTx(date(2026, 12, 1), Decimal("-500"), "MARKET", None, 0, "a"),
+            ParsedTx(date(2026, 12, 2), Decimal("300"), "Kart Ödemesi", None, 1, "b"),
+            ParsedTx(date(2026, 12, 3), Decimal("-50"), "KAHVE", None, 2, "c"),
+        ],
+        skipped=0,
+    )
+    # "c" zaten vardı: yalnız eklenen iki satır borca işlenir (−500 + 300)
+    conn = _Conn([Decimal("-500"), Decimal("300")])
+    result = store.import_statement(conn, card, parsed, [], False, datetime(2026, 12, 7, 12, 0))
+    assert result.inserted == 2 and result.duplicates == 1 and result.balance is None
+    moved = [p for sql, p in conn.updates if "current_balance = current_balance +" in sql]
+    assert moved and moved[0][0] == Decimal("-200") and moved[0][2] == 7
+
+    bank = card.model_copy(update={"type": "bank"})
+    conn = _Conn([Decimal("-500")])
+    store.import_statement(conn, bank, parsed, [], False, datetime(2026, 12, 7, 12, 0))
+    assert not [sql for sql, _ in conn.updates if "current_balance = current_balance +" in sql]

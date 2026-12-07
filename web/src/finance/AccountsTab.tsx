@@ -107,7 +107,10 @@ export function AccountsTab({ scope, meta, tick, reload }: TabProps) {
                         )}
                         {a.credential_key ? <div className="sub">anahtar eki {a.credential_key}</div> : null}
                       </td>
-                      <td className="num">{money(a.balance, a.currency, 2)}</td>
+                      <td className={`num${a.balance < 0 ? " neg" : ""}`}>
+                        {money(a.balance, a.currency, 2)}
+                        {a.type === "card" && a.balance < 0 ? <div className="sub">kart borcu</div> : null}
+                      </td>
                       <td className="num muted">{usd(a.balance_usd)}</td>
                       <td>{when(a.last_synced_at ?? a.balance_at)}</td>
                       <td className="fin-desc">
@@ -301,7 +304,16 @@ function AccountForm({
             </Field>
           </>
         ) : (
-          <Field label="Güncel bakiye" hint={f.provider === "csv" ? "ekstre yüklenince bakiye sütunundan güncellenir" : undefined}>
+          <Field
+            label={f.type === "card" ? "Güncel kart borcu (eksi)" : "Güncel bakiye"}
+            hint={
+              f.type === "card"
+                ? "bugünkü borç eksi girilir; sonra ekstredeki her harcama ve ödeme bakiyeye işlenir"
+                : f.provider === "csv"
+                  ? "ekstre yüklenince bakiye sütunundan güncellenir"
+                  : undefined
+            }
+          >
             <input className="f-input num" type="number" step="0.01" value={f.current_balance} onChange={(e) => set("current_balance", e.target.value)} />
           </Field>
         )}

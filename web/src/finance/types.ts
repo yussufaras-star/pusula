@@ -814,7 +814,7 @@ export interface MonthlyResult {
     dokum_son: string | null;
     taranan: string | null;
   };
-  affiliate: number | null;
+  affiliate: number;
   diger_gelir: number;
   gelir: number;
   giderler: { ad: string; usd: number }[];

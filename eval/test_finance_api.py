@@ -201,10 +201,11 @@ def test_category_choice_learns_rule_for_counterparty(env) -> None:
         "gusto payroll", "exact", "out", "llc", "user")
     assert fake.updates[0][2]["category_rule_id"] is None and fake.updates[0][2]["user_edited_at"]
     fake.rules.clear()
-    # yönle uyuşmayan kategori ve learn=false kural üretmez
-    client.patch("/api/finance/transactions/7", json={"category_id": "satis"})
+    # learn=false kural üretmez; ters yönlü kategori (iade) de öğrenilir
     client.patch("/api/finance/transactions/7", json={"category_id": "maas", "learn": False})
     assert fake.rules == []
+    client.patch("/api/finance/transactions/7", json={"category_id": "satis"})
+    assert [(r.direction, r.category_id) for r in fake.rules] == [("out", "satis")]
 
 
 def test_rule_endpoints_validate(env) -> None:
@@ -212,7 +213,7 @@ def test_rule_endpoints_validate(env) -> None:
     ok = client.post("/api/finance/rules", json={"pattern": " Aspol Print ", "direction": "out", "category_id": "maas"})
     assert ok.json() == {"id": 77, "applied": 5} and fake.rules[0].pattern == "aspol print "
     assert client.post("/api/finance/rules", json={"pattern": "x", "category_id": "maas"}).status_code == 400
-    assert client.post("/api/finance/rules", json={"pattern": "abc", "direction": "in", "category_id": "maas"}).status_code == 400
+    assert client.post("/api/finance/rules", json={"pattern": "abc", "direction": "in", "category_id": "maas"}).status_code == 200
     assert client.post("/api/finance/rules", json={"pattern": "abc", "category_id": "ic_transfer"}).status_code == 400
     assert client.post("/api/finance/rules", json={"pattern": "abc", "category_id": "yok"}).status_code == 400
     assert client.delete("/api/finance/rules/77").json() == {"id": 77, "reverted": 3, "reapplied": 5}

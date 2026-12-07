@@ -147,8 +147,13 @@ def insert_transactions(
     conn: psycopg.Connection, account: FinAccount, rows: Sequence[NewTx], source: str
 ) -> int:
     """Tek sorguda ekler; var olan external_id atlanır. Eklenen satır sayısı."""
+    return len(_insert(conn, account, rows, source))
+
+
+def _insert(conn: psycopg.Connection, account: FinAccount, rows: Sequence[NewTx], source: str) -> list[Decimal]:
+    """Eklenen satırların tutarları."""
     if not rows:
-        return 0
+        return []
     inserted = conn.execute(
         """
         INSERT INTO fin_transactions (
@@ -161,7 +166,7 @@ def insert_transactions(
             %s::date[], %s::numeric[], %s::text[], %s::text[], %s::text[], %s::text[], %s::text[]
         ) AS u(booked_at, amount, description, counterparty, cp, cat, ext)
         ON CONFLICT (account_id, external_id) DO NOTHING
-        RETURNING id
+        RETURNING amount
         """,
         (
             account.id,
@@ -177,7 +182,7 @@ def insert_transactions(
             [r.external_id for r in rows],
         ),
     ).fetchall()
-    return len(inserted)
+    return [Decimal(r[0]) for r in inserted]
 
 
 # --- ekstre ------------------------------------------------------------------------
@@ -200,7 +205,11 @@ def import_statement(
     skip_ids: Set[str] = frozenset(),
 ) -> ImportResult:
     """Ekstre hareketlerini ekler; bakiye istenirse en geç satırdan güncellenir.
-    skip_ids: başka kaynaktan zaten yazılmış satırlar (eklenmez, bakiyeye girer)."""
+    skip_ids: başka kaynaktan zaten yazılmış satırlar (eklenmez, bakiyeye girer).
+
+    Kart ekstresinde bakiye sütunu yok: eklenen her hareket kart bakiyesine
+    işlenir (harcama borcu artırır, ödeme düşürür). Başlangıç borcu Hesaplar'da
+    bakiye olarak elle girilir (eksi = borç)."""
     rows = [
         classify(
             account,
@@ -216,7 +225,13 @@ def import_statement(
         for t in parsed.txs
         if t.external_id not in skip_ids
     ]
-    inserted = insert_transactions(conn, account, rows, "csv")
+    amounts = _insert(conn, account, rows, "csv")
+    inserted = len(amounts)
+    if account.type == "card" and amounts:
+        conn.execute(
+            "UPDATE fin_accounts SET current_balance = current_balance + %s, balance_at = %s WHERE id = %s",
+            (sum(amounts, Decimal("0")), now, account.id),
+        )
     balance = parsed.last_balance if update_balance else None
     span = parsed.date_range
     if balance is not None and span is not None:

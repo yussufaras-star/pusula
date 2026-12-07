@@ -279,12 +279,14 @@ def _contains_regex(pattern: str) -> re.Pattern[str]:
     return re.compile(r"(?<![a-z0-9])" + core + tail)
 
 
-def _rule_rank(rule: FinCategoryRule) -> tuple[int, int, int]:
-    """Küçük olan önce: kullanıcı > sistem, exact > contains, şirkete özel > genel."""
+def _rule_rank(rule: FinCategoryRule) -> tuple[int, int, int, int]:
+    """Küçük olan önce: kullanıcı > sistem, exact > contains, şirkete özel > genel,
+    uzun kalıp > kısa ('cash bonus for referring trendyol' → affiliate, satış değil)."""
     return (
         0 if rule.source == "user" else 1,
         0 if rule.match_type == "exact" else 1,
         0 if rule.company_id else 1,
+        -len(rule.pattern),
     )
 
 
@@ -315,13 +317,6 @@ def categorize(
                 out[tx.id] = rule
                 break
     return out
-
-
-def rule_direction_ok(direction: str, category_kind: str) -> bool:
-    """Giriş kuralı gider kategorisi veremez (transfer her yöne uyar)."""
-    if category_kind == "transfer" or direction == "any":
-        return True
-    return category_kind == direction
 
 
 def top_uncategorized(
