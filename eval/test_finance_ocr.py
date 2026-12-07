@@ -45,9 +45,31 @@ def test_card_screenshot_text() -> None:
         (date(2026, 12, 7), D("254139.65"), "Kredi Kartı Borç Ödeme"),  # borç ödemesi karta giriş
         (date(2026, 12, 6), D("-869.00"), "APPLE.COM/BILL CORK IRL"),
         (date(2026, 12, 5), D("-21329.80"), "FACEBK *39TJWHNNH4 DUBLIN IRL"),
-        (date(2026, 12, 5), D("-1740.00"), "6 IYZICO/PARASUT.COM ISTANBUL TR"),
+        (date(2026, 12, 5), D("-1740.00"), "IYZICO/PARASUT.COM ISTANBUL TR"),
         (date(2026, 12, 3), D("-41498.00"), "MEDIA SATURN TR DIJITAL ISTANBUL TR"),
         (date(2026, 12, 1), D("-3720.77"), "GOOGLE *ADS2969223796 DUBLIN 4 IRL"),
+    ]
+
+
+def test_icon_noise_is_not_description() -> None:
+    """Gerçek Kuveyt ekran görüntüsünde tutar, tarih ile açıklama arasında ayrı satır
+    okunuyor; simge artıkları ("¢)", "E") açıklama sayılıp asıl satırı itmesin."""
+    text = """
+06.12.2026 ¢)
+869,00 TL E
+APPLE.COM/BILL CORK IRL
+05.12.2026 ae
+1.740,00 TL E
+IYZICO/PARASUT.COM ISTANBUL TR
+03.12.2026 (5
+1.600,00 TL E
+PATE GIDA ANKARA TR
+"""
+    parsed = _parsed(text, bank=False)
+    assert [(t.amount, t.description) for t in parsed.txs] == [
+        (D("-869.00"), "APPLE.COM/BILL CORK IRL"),
+        (D("-1740.00"), "IYZICO/PARASUT.COM ISTANBUL TR"),
+        (D("-1600.00"), "PATE GIDA ANKARA TR"),
     ]
 
 
@@ -89,6 +111,9 @@ def test_merge_reads_keeps_rows_seen_in_either_read() -> None:
     b = [[date(2026, 12, 6), "APPLE.COM/BILL", D("869.00"), None], [date(2026, 12, 7), "Borç Ödeme", D("254139.65"), None]]
     merged = ocr.merge_reads([a, b])
     assert [(r[1], r[2]) for r in merged] == [("APPLE.COM/BILL", D("869.00")), ("Borç Ödeme", D("254139.65"))]
+    # Bir okumanın yanlış tutarı (869,60) sahte ek hareket olmaz
+    c = [[date(2026, 12, 6), "APPLE", D("869.60"), None]]
+    assert [r[2] for r in ocr.merge_reads([a, c])] == [D("869.00")]
 
 
 def _pdf(lines: list[str]) -> bytes:
@@ -177,9 +202,10 @@ def test_real_ocr_on_dark_screenshot() -> None:
     draw = ImageDraw.Draw(image)
     # Vurgulu (açık zeminli) ilk satır: kart borç ödemesi
     draw.rectangle((5, 10, 975, 100), fill=(227, 242, 253))
-    draw.text((30, 20), "07.12.2026", fill=(120, 140, 160), font=font)
-    draw.text((700, 35), "+254.139,65 TL", fill=(76, 175, 80), font=font)
-    draw.text((30, 60), "Kredi Kartı Borç Ödeme", fill=(120, 140, 160), font=font)
+    # Gerçek görüntüdeki gibi soluk: zemin ~242, yazı ~205-215 gri
+    draw.text((30, 20), "07.12.2026 - 10:14", fill=(200, 212, 225), font=font)
+    draw.text((700, 35), "+254.139,65 TL", fill=(190, 225, 195), font=font)
+    draw.text((30, 60), "Kredi Kartı Borç Ödeme", fill=(200, 212, 225), font=font)
     for i, (day, amount, desc) in enumerate(rows):
         y = 120 + 100 * i
         draw.text((30, y), day, fill=(255, 255, 255), font=font)
@@ -195,5 +221,7 @@ def test_real_ocr_on_dark_screenshot() -> None:
         (date(2026, 12, 6), D("-869.00")),
         (date(2026, 12, 5), D("-21329.80")),
         (date(2026, 12, 3), D("-41498.00")),
+        (date(2026, 12, 7), D("254139.65")),  # vurgulu soluk satır
     } <= got, raw
+    assert "APPLE.COM/BILL CORK IRL" in {t.description for t in parsed.txs}, raw
     assert all(t.booked_at.year == 2026 for t in parsed.txs)

@@ -28,6 +28,8 @@ from pathlib import Path
 from pusula.finance.statement import Sheet, StatementError, StatementMapping
 
 OCR_TIMEOUT = 120
+READS = 3
+LIGHT_THRESHOLD = 236
 MAPPING = StatementMapping(date=0, description=1, amount=2, balance=3)
 HEADER = ["Tarih", "Açıklama", "Tutar", "Bakiye"]
 
@@ -37,6 +39,8 @@ _DATE = re.compile(r"(?<![\d.,])(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?![\d,])")
 _AMOUNT = re.compile(r"(?<![\d.,])([+-]?)\s?(\d{1,3}(?:[.\s]\d{3})*|\d+)[,.](\d{2})(?![\d])(\s?-)?")
 _TIME = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b")
 _CURRENCY = re.compile(r"\b(?:TL|TRY|TI|T1)\b|₺")
+# Gerçek açıklamada en az bir 3+ harf/rakamlık sözcük vardır
+_WORD = re.compile(r"[0-9A-Za-zÇĞİÖŞÜçğıöşü]{3,}")
 _NOISE = re.compile(r"[|•©®@~_=<>{}\[\]]+")
 
 
@@ -63,7 +67,9 @@ def _tesseract(path: Path) -> str:
 
 
 def image_texts(data: bytes) -> list[str]:
-    """Görüntünün düz ve ters renkli iki okuması (2 kat büyütülmüş, gri)."""
+    """Üç okuma (2 kat büyütülmüş, gri): düz, ters renk ve açık zemin eşiği.
+    Mobil uygulamanın vurgulu satırı açık zeminde soluk yazıdır (zemin ~242,
+    yazı ~200-230); autocontrast bunu açmaz, eşik siyah-beyaza çevirir."""
     from PIL import Image, ImageOps
 
     try:
@@ -76,9 +82,10 @@ def image_texts(data: bytes) -> list[str]:
         gray = gray.resize((gray.width * 2, gray.height * 2), Image.LANCZOS)
     texts = []
     with tempfile.TemporaryDirectory() as tmp:
-        for i, variant in enumerate((gray, ImageOps.invert(gray))):
+        light = gray.point(lambda v: 255 if v >= LIGHT_THRESHOLD else 0)
+        for i, variant in enumerate((ImageOps.autocontrast(gray), ImageOps.autocontrast(ImageOps.invert(gray)), light)):
             path = Path(tmp) / f"v{i}.png"
-            ImageOps.autocontrast(variant).save(path)
+            variant.save(path)
             texts.append(_tesseract(path))
     return texts
 
@@ -104,7 +111,7 @@ def pdf_texts(data: bytes) -> list[str]:
         pages = sorted(Path(tmp).glob("p*.png"))
         reads = [image_texts(p.read_bytes()) for p in pages]
     # Sayfa sırası korunur; her okuma türü kendi içinde birleşir
-    return ["\n".join(r[i] for r in reads) for i in range(2)] if reads else [""]
+    return ["\n".join(r[i] for r in reads) for i in range(READS)] if reads else [""]
 
 
 def docx_text(data: bytes) -> str:
@@ -138,11 +145,24 @@ def _amount(match: re.Match[str]) -> Decimal:
     return -value if match.group(1) == "-" or match.group(4) else value
 
 
+def _icon(token: str) -> bool:
+    """Tek karakter ya da harf/rakam dışı işaret taşıyan kısa parça ("E", "¢)", "(5"); "TR" değil."""
+    return len(token) == 1 or (len(token) <= 3 and not token.isalnum())
+
+
 def _clean(text: str) -> str:
+    """Açıklama parçası; uygulama simgelerinin OCR artığı ("¢)", "E", "(5") boş döner."""
     text = _TIME.sub(" ", text)
     text = _CURRENCY.sub(" ", text)
     text = _NOISE.sub(" ", text)
-    return " ".join(text.split()).strip(" -+.,:;")
+    tokens = text.split()
+    # Baştaki/sondaki kısa simge artıkları
+    while tokens and _icon(tokens[0]):
+        tokens.pop(0)
+    while tokens and _icon(tokens[-1]):
+        tokens.pop()
+    cleaned = " ".join(tokens).strip(" -+.,:;")
+    return cleaned if _WORD.search(cleaned) else ""
 
 
 def text_rows(text: str, bank: bool) -> list[list[object]]:
@@ -216,23 +236,29 @@ def _bank_signs(rows: list[list[object]]) -> None:
 
 
 def merge_reads(reads: list[list[list[object]]]) -> list[list[object]]:
-    """Aynı görüntünün okumaları: (tarih, tutar) başına en çok görülen adet kadar satır;
-    açıklama en uzun okumadan."""
-    best: dict[tuple[object, object], list[list[object]]] = {}
-    order: list[tuple[object, object]] = []
+    """Aynı görüntünün okumaları gün gün birleşir: her gün için en çok hareket bulan
+    okuma esas alınır (eşitlikte önceki okuma). Okumaların birleşimi alınmaz: bir
+    okumada yanlış okunan tutar (869,60) sahte ek hareket olmasın. Açıklama, aynı
+    gün ve tutardaki satırların en uzun okumasından."""
+    by_day: dict[object, list[list[object]]] = {}
+    order: list[object] = []
     for rows in reads:
-        groups: dict[tuple[object, object], list[list[object]]] = {}
+        days: dict[object, list[list[object]]] = {}
         for row in rows:
-            groups.setdefault((row[0], row[2]), []).append(row)
-        for key, group in groups.items():
-            if key not in best:
-                order.append(key)
-                best[key] = group
-            elif len(group) > len(best[key]) or (
-                len(group) == len(best[key]) and sum(len(str(r[1])) for r in group) > sum(len(str(r[1])) for r in best[key])
-            ):
-                best[key] = group
-    return [row for key in order for row in best[key]]
+            days.setdefault(row[0], []).append(row)
+        for day, group in days.items():
+            if day not in by_day:
+                order.append(day)
+                by_day[day] = group
+            elif len(group) > len(by_day[day]):
+                by_day[day] = group
+    longest: dict[tuple[object, object], str] = {}
+    for rows in reads:
+        for row in rows:
+            key = (row[0], row[2])
+            if len(str(row[1])) > len(longest.get(key, "")):
+                longest[key] = str(row[1])
+    return [[row[0], longest[(row[0], row[2])], row[2], row[3]] for day in order for row in by_day[day]]
 
 
 def to_sheet(texts: list[str], bank: bool) -> Sheet:
