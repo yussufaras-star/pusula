@@ -423,24 +423,35 @@ export function LifecycleMail() {
           </div>
         )}
 
-        {!draft ? (
-          <details className="lc-drafts">
-            <summary>Mail taslakları · ödeme döneminden önce üç durum maili + yenileme</summary>
-            <p className="muted fn-note">
-              Takvim: hoş geldiniz (ilk gün) → 1. ay mağazanızı açtınız mı → 4. ay satışlar nasıl → 9. ay memnuniyet (yenileme
-              kararından önce sorunu çözmeye zaman kalsın) → bitişe 1 ay kala yenileme. Her mailde sorunlar için elde tutma
-              operasyonu sorumlusu Yusuf Aras'ın adresi var. Yanıtlar gönderenin (adımı kuran kişinin) gelen kutusuna düşer.
-            </p>
-            {PRESETS.map((p) => (
-              <DraftText key={p.key} preset={p} />
-            ))}
-          </details>
-        ) : null}
       </div>
     </section>
   );
 }
 
+
+/** Mail taslakları: Zoho bağlantısından bağımsız görünür (şablonu Zoho'da hazırlamak
+ * için bağlantı gerekmez). */
+export function LifecycleDrafts() {
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Takip maili taslakları</h2>
+        <span className="hint">ödeme döneminden önce üç durum maili + hoş geldiniz ve yenileme · Zoho şablonuna yapıştırın</span>
+      </div>
+      <div className="card-body lc-drafts">
+        <p className="muted fn-note">
+          Takvim: hoş geldiniz (ilk gün) → 1. ay mağazanızı açtınız mı → 4. ay satışlar nasıl → 9. ay memnuniyet (yenileme
+          kararından önce sorunu çözmeye zaman kalsın) → bitişe 1 ay kala yenileme. Her mailde sorunlar için elde tutma
+          operasyonu sorumlusu Yusuf Aras'ın adresi var; yanıtlar maili gönderen kişiye düşer. Zoho'da: Ayarlar → Şablonlar →
+          E-posta Şablonları → Kişiler → yeni şablon.
+        </p>
+        {PRESETS.map((p) => (
+          <DraftText key={p.key} preset={p} />
+        ))}
+      </div>
+    </section>
+  );
+}
 
 /** Taslak: Zoho şablonuna yapıştırılacak konu ve metin, kopyala düğmeli. */
 function DraftText({ preset }: { preset: Preset }) {

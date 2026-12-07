@@ -5727,12 +5727,7 @@ details.cp-details[open] > summary h2::before {
   max-width: 480px;
 }
 
-.lc-drafts summary {
-  cursor: pointer;
-  font-weight: 600;
-}
-
-.lc-drafts[open] {
+.lc-drafts {
   display: flex;
   flex-direction: column;
   gap: 12px;
