@@ -7,7 +7,6 @@ import { BillSourcesCard } from "./BillSources";
 import { DecisionsTab } from "./DecisionsTab";
 import { FlowsTab } from "./FlowsTab";
 import { day, istanbulToday, SCOPES } from "./format";
-import { IntercompanyTab } from "./IntercompanyTab";
 import { MonthlyCard } from "./MonthlyCard";
 import { OverviewTab } from "./OverviewTab";
 import { PlatformTab } from "./PlatformTab";
@@ -21,7 +20,7 @@ import { Loading, PRESETS, presetRange, remember, store, type Preset, type TabPr
 
 // Sekmeler finans işinin ritmine göre: her gün Genel ve Uyarılar, her hafta Ödeme planı,
 // her ay Nakit akışı, Kârlılık, Bilanço ve Vergi. Kararlar Genel'de, düzenli ödemeler
-// Ödeme planı'nda (projeksiyonun altında), şirketler arası transferler Nakit akışı'nda.
+// Ödeme planı'nda (projeksiyonun altında). Şirketler arası transferler Nakit akışı'nda kategori süzgeciyle.
 export type FinanceTab = "genel" | "akis" | "karlilik" | "projeksiyon" | "personel" | "bilanco" | "vergi" | "uyarilar" | "hesaplar";
 
 // Sekmenin ritmi başlığın üstünde: ne sıklıkla bakılır
@@ -39,7 +38,7 @@ const RHYTHM: Record<FinanceTab, string> = {
 
 const TITLES: Record<FinanceTab, [string, string]> = {
   genel: ["Genel bakış", "Konsolide nakit, şirketler, uyarılar ve kararlar"],
-  akis: ["Nakit akışı", "Aylık giriş ve çıkış, kategoriler, hareketler ve şirketler arası transferler"],
+  akis: ["Nakit akışı", "Aylık giriş ve çıkış, kategoriler ve hareketler"],
   karlilik: ["Platform kârlılığı", "Etsy, Amazon ve Trendyol: ürün ve kargo marjı, üreticiye göre kırılım"],
   personel: ["Maaş ve prim pusulası", "2027 zam önerisi ve gerekçesi, kıdem, prim ve donation geçmişi"],
   projeksiyon: ["Ödeme planı", "Planlı alacak ve borçlarla kasa seyri; geçmişte bulunan düzenli ödemeler ve abonelikler"],
@@ -146,12 +145,7 @@ export function FinancePage({ tab, alerts = false }: { tab: FinanceTab; alerts?:
           </Part>
         </>
       ) : tab === "akis" ? (
-        <>
-          <FlowsTab {...props} meta={meta.data} />
-          <Part title="Şirketler arası">
-            <IntercompanyTab {...props} meta={meta.data} />
-          </Part>
-        </>
+        <FlowsTab {...props} meta={meta.data} />
       ) : tab === "karlilik" ? (
         <PlatformTab {...props} meta={meta.data} />
       ) : tab === "personel" ? (

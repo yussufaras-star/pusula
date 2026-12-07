@@ -267,24 +267,6 @@ function history(ids: CompanyId[], start: string) {
   });
 }
 
-function unmatched(ic: Tx[]) {
-  const outs = ic.filter((t) => t.amount < 0);
-  const ins = ic.filter((t) => t.amount > 0);
-  const used = new Set<number>();
-  const lonelyOut = outs.filter((o) => {
-    const usd = -o.amount_usd;
-    const hit = ins.find(
-      (i) =>
-        !used.has(i.id) && i.company_id === o.counterparty_company_id && i.counterparty_company_id === o.company_id &&
-        Math.abs(i.amount_usd - usd) <= usd * 0.02 &&
-        Math.abs(new Date(i.booked_at).getTime() - new Date(o.booked_at).getTime()) <= 5 * 864e5,
-    );
-    if (hit) used.add(hit.id);
-    return !hit;
-  });
-  return { outgoing: lonelyOut, incoming: ins.filter((i) => !used.has(i.id)) };
-}
-
 // --- bilanço ---------------------------------------------------------------------------
 
 const CATALOG: Snapshots["catalog"] = [
@@ -540,42 +522,6 @@ export function mockFinance(method: string, url: string): unknown {
       floor,
       weighted,
       items: PLANNED.filter((p) => ids.includes(p.company_id)).sort((a, b) => Number(a.status !== "open") - Number(b.status !== "open") || a.due_date.localeCompare(b.due_date)),
-      ...FX,
-    };
-  }
-
-  if (path === "/api/finance/intercompany") {
-    const [start, end] = range(q);
-    const ic = TXS.filter((t) => t.counterparty_company_id && t.booked_at >= start && t.booked_at <= end);
-    const touches = (t: Tx) => ids.includes(t.company_id) || ids.includes(t.counterparty_company_id!);
-    const visible = ic.filter(touches);
-    const matrix = new Map<string, number>();
-    for (const t of visible) {
-      if (t.amount >= 0) continue;
-      const k = `${t.company_id}>${t.counterparty_company_id}`;
-      matrix.set(k, (matrix.get(k) ?? 0) - t.amount_usd);
-    }
-    const all: CompanyId[] = ["llc", "gmbh", "tr"];
-    const pairs = [];
-    for (let i = 0; i < 3; i++)
-      for (let j = i + 1; j < 3; j++) {
-        const a = all[i];
-        const b = all[j];
-        if (!ids.includes(a) && !ids.includes(b)) continue;
-        const ab = matrix.get(`${a}>${b}`) ?? 0;
-        const ba = matrix.get(`${b}>${a}`) ?? 0;
-        pairs.push({ a, b, a_to_b: r2(ab), b_to_a: r2(ba), net: r2(ab - ba) });
-      }
-    const um = unmatched(ic);
-    return {
-      matrix: [...matrix.entries()].map(([k, v]) => {
-        const [from, to] = k.split(">");
-        return { from, to, usd: r2(v) };
-      }),
-      pairs,
-      unmatched_outgoing: um.outgoing.filter(touches),
-      unmatched_incoming: um.incoming.filter(touches),
-      transactions: [...visible].sort((a, b) => b.booked_at.localeCompare(a.booked_at)),
       ...FX,
     };
   }
