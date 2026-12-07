@@ -1910,7 +1910,7 @@ def real_alerts(conn: psycopg.Connection) -> list[dict[str, Any]]:
 # giden ödemedir. Denge: Rexven'in yazdığı = bankadan ödenen + üretici cüzdan bakiyesindeki artış.
 # Dönem uçları bakiye kayıt günlerine hizalanır (bakiye haftalık/günlük kaydedilir).
 
-PRODUCER_BANK_CATEGORIES = ("uretici", "tedarikci")
+PRODUCER_BANK_CATEGORIES = ("uretici",)
 PRODUCER_GAP_SHARE = Decimal("0.02")  # açıklanmayan fark yazılanın %2'sini aşarsa uyarı
 # Bankadan çıkış ile Rexven'deki çekim arasında birkaç gün olur: dönem ucundaki tek büyük ödeme kısa
 # dönemi ±%10 oynatır, uzun dönemde birbirini götürür. Uyarı yalnız bu kadar uzun dönemde.

@@ -568,7 +568,6 @@ INSERT INTO fin_categories (id, name, kind, sort) VALUES
     ('satis',       'Satış / Platform geliri',  'in',        1),
     ('proje',       'Proje geliri',             'in',        2),
     ('diger_gir',   'Diğer giriş',              'in',        3),
-    ('tedarikci',   'Tedarikçi',                'out',      10),
     ('kargo',       'Kargo / Lojistik',         'out',      11),
     ('maas',        'Maaş + SGK + Vergi',       'out',      12),
     ('vergi',       'Vergi / KDV',              'out',      13),
@@ -1180,3 +1179,14 @@ CREATE TABLE IF NOT EXISTS fin_rexven_deposits (
 );
 CREATE INDEX IF NOT EXISTS fin_rexven_deposits_day ON fin_rexven_deposits (day);
 ALTER TABLE fin_rexven_deposits ENABLE ROW LEVEL SECURITY;
+
+-- Tedarikçi kategorisi üretici ödemesiyle birleşti (2026-12-07): hareketler, planlı
+-- kalemler ve kurallar 'uretici'ye taşınır, kategori silinir.
+UPDATE fin_transactions SET category_id = 'uretici' WHERE category_id = 'tedarikci';
+UPDATE fin_planned_items SET category_id = 'uretici' WHERE category_id = 'tedarikci';
+DELETE FROM fin_category_rules t WHERE t.category_id = 'tedarikci' AND EXISTS (
+    SELECT 1 FROM fin_category_rules u WHERE u.category_id = 'uretici' AND u.id <> t.id
+      AND coalesce(u.company_id, '') = coalesce(t.company_id, '') AND u.direction = t.direction
+      AND u.match_type = t.match_type AND u.pattern = t.pattern);
+UPDATE fin_category_rules SET category_id = 'uretici' WHERE category_id = 'tedarikci';
+DELETE FROM fin_categories WHERE id = 'tedarikci';
