@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from pusula.db.models import FinAccount
-from pusula.finance import drive, store
+from pusula.finance import drive, ocr, store
 from pusula.finance.statement import StatementError
 
 TZ = ZoneInfo("Europe/Istanbul")
@@ -49,9 +49,9 @@ def test_stale_accounts_after_two_days_without_file() -> None:
     mapped = [ACCOUNTS[1], ACCOUNTS[3], ACCOUNTS[4]]
     last = {21: NOW - timedelta(days=1), 27: NOW - timedelta(days=3)}
     assert [a.id for a in drive.stale_accounts(mapped, last, NOW)] == [27, 28]
-    text = drive.notice_message([ACCOUNTS[3]], [("ekran.png", drive.UNREADABLE)], "https://drive/x")
+    text = drive.notice_message([ACCOUNTS[3]], [("ekran.png", "Metinde tarih ve tutar bulunamadı")], "https://drive/x")
     assert "Garanti Kredi Kartı (…5012)" in text and "https://drive/x" in text
-    assert "ekran.png: Görsel / PDF okunmaz" in text
+    assert "ekran.png: Metinde tarih" in text
 
 
 class _Result:
@@ -116,6 +116,8 @@ def test_sync_drive_imports_new_files_once_and_reminds(monkeypatch) -> None:
     def fake_import(conn, account, filename, data, companies, now):
         if filename == "bozuk.csv":
             raise StatementError("Başlık satırı bulunamadı")
+        if filename == "ekran.png":
+            raise ocr.OcrUnavailable("tesseract yok")  # Vercel'deki düğme
         imported.append((account.id, filename, data))
         return store.ImportResult(inserted=3, duplicates=2, balance=Decimal("1"))
 
@@ -149,14 +151,16 @@ def test_sync_drive_imports_new_files_once_and_reminds(monkeypatch) -> None:
         assert imported[0][2] == b"icerik-a"
         assert report["unmatched"] == ["Diğer"]
         assert report["ok"] is False and report["files"][2]["error"].startswith("Başlık")
-        assert report["files"][3]["error"] == drive.UNREADABLE
+        assert report["files"][3] == {"account": 27, "name": "ekran.png", "waiting": "ocr"}
         assert db["folders"] == {27: "Garanti Kart 5012", 28: "VakıfBank 1034"}
         # VakıfBank'a dosya gelmedi → sabah hatırlatması, günde bir kez
         assert report["stale"] == [28]
-        assert sent and sent[0][1] == "burcu" and "VakıfBank" in sent[0][0] and "ekran.png" in sent[0][0]
+        assert sent and sent[0][1] == "burcu" and "VakıfBank" in sent[0][0] and "bozuk.csv" in sent[0][0]
+        assert "ekran.png" not in sent[0][0]
 
         again = drive.sync_drive(http, NOW + timedelta(hours=1), send=lambda text, users: sent.append((text, users)))
-    assert again["files"] == [] and len(imported) == 2  # bozuk dosya da tekrar denenmez
+    # bozuk dosya tekrar denenmez; OCR bekleyen görsel kaydedilmedi, yine denenir
+    assert [f["name"] for f in again["files"]] == ["ekran.png"] and len(imported) == 2
     assert len(sent) == 1  # hatırlatma günde bir, okunamayan dosya bir kez
 
 
@@ -228,10 +232,9 @@ def test_public_folder_is_read_without_key() -> None:
         files = drive.public_children(http, "f1")
         assert [(f["name"], f["mimeType"]) for f in files] == [
             ("Garanti KK 7 Aralık.xls", "application/octet-stream"),
-            ("Kuveyttürk KK.png", "image/*"),
+            ("Kuveyttürk KK.png", "application/octet-stream"),
             ("Tablo", drive.SHEET_MIME),
         ]
-        assert drive.unreadable(files[1]) and not drive.unreadable(files[0])
         name, data = drive.public_download(http, files[0])
         assert name == "Garanti KK 7 Aralık.xls" and data.startswith(b"\xd0\xcf")
         drive.public_download(http, files[2])

@@ -10,5 +10,8 @@ anthropic==1.13.0
 openpyxl==3.1.5
 # Finans: Garanti'nin eski .xls ekstresi
 xlrd==2.0.1
+# Finans: PDF ekstre metni ve ekran görüntüsü OCR ön işleme (Tesseract GitHub'da)
+pypdf==7.3.0
+Pillow==11.3.0
 # Finans: Revolut RS256 istemci doğrulaması
 cryptography==46.0.7

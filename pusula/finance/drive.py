@@ -5,8 +5,10 @@ yükler; finans senkronu yeni dosyaları indirip panelden yüklenmiş gibi işle
 Klasör düzeni: ana klasörün altında hesap başına bir alt klasör, adında
 hesabın son 4 hanesi ("Garanti Kart 5012"). Hesap adı "(…5012)" ile biter.
 
-Çakışan günler sorun değil: hareket kimliği içerikten türer (statement.external_id),
-dün yüklenen satır bugünkü dosyada da varsa ikinci kez yazılmaz. İşlenen dosya
+Her biçim okunur: Excel (xls/xlsx), CSV, HTML, Google E-Tablolar / Dokümanlar,
+Word, PDF ve ekran görüntüsü (ocr.py). Çakışan günler sorun değil: hesapta aynı
+gün ve tutarda zaten kaç hareket varsa dosyadaki o kadarı atlanır (known_ids);
+böylece görselden okunmuş gün sonra Excel'le gelse de iki kez sayılmaz. İşlenen dosya
 (id + değişiklik zamanı) fin_drive_files'a yazılır; aynı dosya tekrar indirilmez,
 üzerine yeni sürüm yüklenirse yeniden okunur.
 
@@ -16,8 +18,8 @@ yoktur; dosya kimliğiyle bir kez okunur. GOOGLE_SERVICE_ACCOUNT_JSON verilirse
 Drive API kullanılır (klasör kısıtlanırsa). Klasör FIN_DRIVE_FOLDER_ID ile
 değişir, "off" kapatır.
 
-Görsel ve PDF okunmaz (ekran görüntüsü eksik ve güvenilmez); böyle bir dosya
-gelince yükleyene hemen Cliq'ten "Excel/CSV indirin" denir.
+Görsel Tesseract ister (GitHub senkronu kurar); Vercel'deki düğmede görsel
+atlanır, kaydedilmez, sonraki GitHub çalışması okur.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ import os
 import re
 import time
 from collections.abc import Callable, Sequence
+from decimal import Decimal
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -38,9 +41,12 @@ import psycopg
 
 from pusula.config import get_org_id
 from pusula.db.models import FinAccount, FinCompany
-from pusula.finance import store
+from pusula.finance import ocr, store
 from pusula.finance.statement import (
+    Parsed,
+    Sheet,
     StatementError,
+    StatementMapping,
     apply_mapping,
     card_signs,
     find_header,
@@ -56,6 +62,7 @@ SCOPE = "https://www.googleapis.com/auth/drive.readonly"
 API = "https://www.googleapis.com/drive/v3"
 FOLDER_MIME = "application/vnd.google-apps.folder"
 SHEET_MIME = "application/vnd.google-apps.spreadsheet"
+DOC_MIME = "application/vnd.google-apps.document"
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 # Yalnız son günlerde yüklenen dosyalara bakılır; eski dosyalar zaten işlendi
 LOOKBACK = timedelta(days=14)
@@ -83,8 +90,6 @@ CREATE TABLE IF NOT EXISTS fin_drive_folders (
 )
 """
 
-# Ekran görüntüsü / PDF: tablo değil, okunmaz
-UNREADABLE = "Görsel / PDF okunmaz; bankadan Excel veya CSV indirip yükleyin"
 
 _LAST4 = re.compile(r"(?<!\d)(\d{4})(?!\d)")
 
@@ -174,6 +179,9 @@ def download(http: httpx.Client, token: str, file: dict[str, Any]) -> tuple[str,
     if file.get("mimeType") == SHEET_MIME:
         resp = http.get(f"{API}/files/{file['id']}/export", params={"mimeType": XLSX_MIME}, headers=headers)
         name = f"{file['name']}.xlsx"
+    elif file.get("mimeType") == DOC_MIME:
+        resp = http.get(f"{API}/files/{file['id']}/export", params={"mimeType": "text/plain"}, headers=headers)
+        name = f"{file['name']}.txt"
     else:
         resp = http.get(
             f"{API}/files/{file['id']}", params={"alt": "media", "supportsAllDrives": "true"}, headers=headers
@@ -193,7 +201,6 @@ _ENTRY = re.compile(
     r'<div class="flip-entry-title">(?P<title>[^<]*)</div>',
     re.S,
 )
-_IMAGE_EXT = re.compile(r"\.(png|jpe?g|gif|heic|webp|bmp|pdf)$", re.I)
 
 
 def public_children(http: httpx.Client, parent: str) -> list[dict[str, Any]]:
@@ -208,8 +215,8 @@ def public_children(http: httpx.Client, parent: str) -> list[dict[str, Any]]:
             mime = FOLDER_MIME
         elif "/spreadsheets/" in href:
             mime = SHEET_MIME
-        elif _IMAGE_EXT.search(name):
-            mime = "application/pdf" if name.lower().endswith(".pdf") else "image/*"
+        elif "/document/" in href:
+            mime = DOC_MIME
         else:
             mime = "application/octet-stream"
         out.append({"id": m["id"], "name": name, "mimeType": mime, "modifiedTime": PUBLIC_MODIFIED})
@@ -223,6 +230,12 @@ def public_download(http: httpx.Client, file: dict[str, Any]) -> tuple[str, byte
             params={"format": "xlsx"}, follow_redirects=True,
         )
         name = f"{file['name']}.xlsx"
+    elif file.get("mimeType") == DOC_MIME:
+        resp = http.get(
+            f"https://docs.google.com/document/d/{file['id']}/export",
+            params={"format": "txt"}, follow_redirects=True,
+        )
+        name = f"{file['name']}.txt"
     else:
         resp = http.get(PUBLIC_DOWNLOAD, params={"id": file["id"], "export": "download"}, follow_redirects=True)
         name = str(file["name"])
@@ -268,23 +281,60 @@ def import_file(
     companies: Sequence[FinCompany],
     now: datetime,
 ) -> store.ImportResult:
-    """Panelden yüklemeyle aynı yol: başlık bul, eşlemeyi tahmin et, kart işaretini düzelt.
-    Kart ekstresinde bakiye yoktur; banka ekstresinde son satırın bakiyesi yazılır."""
-    sheet = find_header(read_rows(filename, data))
-    mapping = guess_mapping(sheet.header)
-    if mapping is None:
-        raise StatementError("Sütunlar tanınmadı; dosyayı panelden bir kez elle yükleyin")
+    """Dosya → hareketler → panel yüklemesiyle aynı içe aktarma. Kart ekstresinde
+    bakiye yoktur; banka ekstresinde son satırın bakiyesi yazılır."""
+    sheet, mapping = read_any(filename, data, bank=account.type != "card")
     parsed = apply_mapping(sheet, mapping)
     if account.type == "card":
         parsed = card_signs(parsed)
     if not parsed.txs:
         raise StatementError("Dosyada okunabilen hareket yok")
-    return store.import_statement(conn, account, parsed, companies, account.type != "card", now)
+    skip = known_ids(conn, account, parsed)
+    return store.import_statement(conn, account, parsed, companies, account.type != "card", now, skip)
 
 
-def unreadable(file: dict[str, Any]) -> bool:
-    mime = str(file.get("mimeType") or "")
-    return mime.startswith("image/") or mime == "application/pdf"
+def read_any(filename: str, data: bytes, bank: bool) -> tuple[Sheet, StatementMapping]:
+    """Biçim içerikten anlaşılır: görsel, PDF, Word, tablo; tablo olmayan metin satırlardan."""
+    head = data[:8]
+    if head.startswith((b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"BM")) or (head[:4] == b"RIFF" and data[8:12] == b"WEBP"):
+        return ocr.to_sheet(ocr.image_texts(data), bank), ocr.MAPPING
+    if head.startswith(b"%PDF"):
+        return ocr.to_sheet(ocr.pdf_texts(data), bank), ocr.MAPPING
+    if ocr.is_docx(data):
+        return ocr.to_sheet([ocr.docx_text(data)], bank), ocr.MAPPING
+    try:
+        sheet = find_header(read_rows(filename, data))
+        mapping = guess_mapping(sheet.header)
+        if mapping is not None:
+            return sheet, mapping
+    except StatementError:
+        if head.startswith((b"PK", b"\xd0\xcf\x11\xe0")):
+            raise
+    # Başlıksız metin (e-posta, kopyala-yapıştır): satırlardan
+    text = data.decode("utf-8", errors="replace")
+    return ocr.to_sheet([text], bank), ocr.MAPPING
+
+
+def known_ids(conn: psycopg.Connection, account: FinAccount, parsed: Parsed) -> set[str]:
+    """Hesapta aynı gün ve tutarda zaten n hareket varsa dosyadaki ilk n'i atlanır.
+    Açıklamadan bağımsız: görselden okunan satır Excel'deki yazımdan farklı olabilir."""
+    span = parsed.date_range
+    if span is None or account.id is None:
+        return set()
+    rows = conn.execute(
+        "SELECT booked_at, amount, count(*) FROM fin_transactions"
+        " WHERE account_id = %s AND booked_at BETWEEN %s AND %s GROUP BY booked_at, amount",
+        (account.id, span[0], span[1]),
+    ).fetchall()
+    have = {(r[0], Decimal(r[1]).quantize(Decimal("0.01"))): r[2] for r in rows}
+    seen: dict[tuple[Any, Decimal], int] = {}
+    skip: set[str] = set()
+    for t in parsed.txs:
+        key = (t.booked_at, t.amount)
+        seen[key] = seen.get(key, 0) + 1
+        if seen[key] <= have.get(key, 0):
+            skip.add(t.external_id)
+    return skip
 
 
 def save_folders(conn: psycopg.Connection, mapped: dict[int, str], now: datetime) -> None:
@@ -436,13 +486,14 @@ def sync_drive(
                 continue
             entry: dict[str, Any] = {"account": account.id, "name": file["name"]}
             try:
-                if unreadable(file):
-                    raise StatementError(UNREADABLE)
                 name, data = fetch(file)
                 with connect() as conn:
                     result = import_file(conn, account, name, data, companies, now)
                     _record(conn, file, account.id, result, None, now)
                 entry.update(inserted=result.inserted, duplicates=result.duplicates)
+            except ocr.OcrUnavailable:
+                # Vercel'de Tesseract yok: kaydetme, GitHub senkronu okusun
+                entry["waiting"] = "ocr"
             except StatementError as exc:
                 # Dosya bozuk/tanınmıyor: tekrar denenmez, yeni sürüm yüklenince okunur
                 with connect() as conn:

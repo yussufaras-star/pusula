@@ -147,7 +147,7 @@ export function AccountsTab({ scope, meta, tick, reload }: TabProps) {
             API anahtarları tarayıcıya ve veritabanına gelmez; Vercel ve GitHub ortam değişkenlerinde durur (MERCURY_API_TOKEN, WISE_API_TOKEN, STRIPE_RESTRICTED_KEY). Burada yalnız
             değişken adının son eki yazılır. Garanti, KuveytTürk, Vakıf gibi bankalar için bağlantı türü "Ekstre yükleme" seçilir; ekstresi Drive'daki "Pusula Okuma Klasörü"ne
             (adında hesabın son 4 hanesi olan alt klasöre) yüklenen hesaplar günde iki kez (08:00, 17:00) ve "Hesapları güncelle" ile otomatik okunur.
-            Ekran görüntüsü ve PDF okunmaz; Excel veya CSV gerekir.
+            Excel, CSV, PDF, Word, Google E-Tablolar ve ekran görüntüsü okunur; ekran görüntüsü yalnız 08:00/17:00 senkronunda okunur.
           </p>
         </div>
       </section>
