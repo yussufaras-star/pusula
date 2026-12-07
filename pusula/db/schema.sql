@@ -1163,3 +1163,20 @@ INSERT INTO fin_categories (id, name, kind, sort) VALUES
     ('cuzdan_iade', 'Platform cüzdan iadesi', 'out', 5),
     ('hizmet_iade', 'Hizmet satış iadesi',    'out', 5)
 ON CONFLICT (id) DO NOTHING;
+
+-- Rexven'in Mercury / Wise'tan algılayıp satıcı cüzdanına yazdığı yüklemeler
+-- (sellerCredit · mercury_deposit / wise_deposit). Banka hareketiyle tutar ve
+-- gün üzerinden birebir eşleşir, eşleşen hareket cüzdan yüklemesi olur.
+-- Bkz. pusula/finance/deposits.py
+CREATE TABLE IF NOT EXISTS fin_rexven_deposits (
+    log_id      bigint PRIMARY KEY,
+    provider    text NOT NULL CHECK (provider IN ('mercury', 'wise')),
+    seller_id   bigint,
+    amount      numeric(14, 2) NOT NULL,
+    currency    text NOT NULL,
+    day         date NOT NULL,
+    bank_tx_id  bigint UNIQUE REFERENCES fin_transactions (id) ON DELETE SET NULL,
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS fin_rexven_deposits_day ON fin_rexven_deposits (day);
+ALTER TABLE fin_rexven_deposits ENABLE ROW LEVEL SECURITY;

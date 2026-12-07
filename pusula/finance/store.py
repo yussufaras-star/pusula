@@ -32,7 +32,7 @@ from pusula.db.models import (
     FinTransaction,
     FinWallet,
 )
-from pusula.finance import payroll
+from pusula.finance import deposits, payroll
 from pusula.finance.analytics import OWN_CATEGORY, OWN_MATCH_DAYS, auto_intercompany, categorize, own_transfers
 from pusula.finance.providers.rexven import WalletTotal
 from pusula.finance.statement import Parsed, bank_counterparty
@@ -335,7 +335,8 @@ def apply_wallet_deposits(conn: psycopg.Connection, since: date | None = None) -
     """LLC ve TR'de 'REX-…' referanslı girişleri satıcı cüzdan yüklemesi yapar; güncellenen sayı.
 
     Hesap arası ayrımından sonra, kategori kurallarından önce çalışır; SQL
-    koşulu elle düzeltilmiş ve şirketler arası satırı yine korur.
+    koşulu elle düzeltilmiş ve şirketler arası satırı yine korur. Ardından
+    Rexven'in Mercury / Wise'tan gördüğü yüklemeler eşleştirilir (deposits).
     """
     query = f"SELECT {TX_COLUMNS} FROM fin_transactions WHERE company_id = ANY(%s) AND amount > 0"
     params: list[object] = [list(WALLET_COMPANIES)]
@@ -343,15 +344,13 @@ def apply_wallet_deposits(conn: psycopg.Connection, since: date | None = None) -
         query += " AND booked_at >= %s"
         params.append(since)
     ids = sorted(t.id for t in (FinTransaction(**r) for r in _rows(conn, query, params)) if is_wallet_deposit(t) and t.id)
-    if not ids:
-        return 0
     rows = conn.execute(
         "UPDATE fin_transactions SET category_id = %s, category_rule_id = NULL"
         " WHERE id = ANY(%s) AND user_edited_at IS NULL AND counterparty_company_id IS NULL"
         " AND (category_id IS NULL OR category_rule_id IS NOT NULL) RETURNING id",
         (WALLET_CATEGORY, ids),
-    ).fetchall()
-    return len(rows)
+    ).fetchall() if ids else []
+    return len(rows) + deposits.apply(conn, since)
 
 
 def fx_date_range(conn: psycopg.Connection) -> tuple[date | None, date | None]:
