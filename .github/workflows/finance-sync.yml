@@ -1,5 +1,5 @@
 # Finans senkronu: ECB kurları + API'li banka hesapları (Mercury, Wise,
-# Stripe, Revolut) + Rexven (AŞ Kuveyt Türk hesapları, platform cüzdanları).
+# Stripe, Revolut) + Drive'a yüklenen TR banka ekstreleri + Rexven (AŞ Kuveyt Türk hesapları, platform cüzdanları).
 # Günde 2 kez, 08:00 ve 17:00 İstanbul (UTC+3).
 # Panelde "Hesapları güncelle" butonu (POST /api/finance/sync) anlık yoldur;
 # Rexven'e yalnız NetBird içinden erişildiği için buton onu güncellemez.
@@ -11,7 +11,7 @@
 #
 # Sağlayıcı anahtarları yalnız repo secrets'tan, tek tek verilir:
 # MERCURY_API_TOKEN, WISE_API_TOKEN, STRIPE_RESTRICTED_KEY, KUVEYT_TURK_*,
-# GARANTI_*, REVOLUT_*_GMBH (scripts/revolut_setup.py yazar), KONTOFLUX_*_GMBH. Bir şirketin
+# GARANTI_*, GOOGLE_SERVICE_ACCOUNT_JSON (Drive ekstre klasörü), REVOLUT_*_GMBH (scripts/revolut_setup.py yazar), KONTOFLUX_*_GMBH. Bir şirketin
 # ayrı token'ı olursa (ör. WISE_TOKEN_GMBH) buraya bir satır eklenir.
 # Tanımsız secret boş gelir; o hesap "Eksik ortam değişkeni" hatası verir.
 name: finance-sync
@@ -88,6 +88,9 @@ jobs:
           KONTOFLUX_WORKSPACE_GMBH: ${{ secrets.KONTOFLUX_WORKSPACE_GMBH }}
           REXVEN_API_REFRESH_TOKEN: ${{ secrets.REXVEN_API_REFRESH_TOKEN }}
           LEXWARE_API_KEY: ${{ secrets.LEXWARE_API_KEY }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          FIN_DRIVE_CLIQ_USERS: ${{ secrets.FIN_DRIVE_CLIQ_USERS }}
+          CLIQ_WEBHOOK_URL: ${{ secrets.CLIQ_WEBHOOK_URL }}
           DAYS: ${{ inputs.days }}
         run: python scripts/finance_sync.py ${DAYS:+--days "$DAYS"}
       - name: NetBird'den ayrıl

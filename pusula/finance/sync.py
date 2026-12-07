@@ -29,7 +29,7 @@ import psycopg
 
 from pusula.db.models import FinAccount, FinCompany, FinReceivable
 from pusula.finance import alerts, discover, fx, loans, platforms, store
-from pusula.finance import tr_bills
+from pusula.finance import drive, tr_bills
 from pusula.finance.providers import ADAPTERS, lexware, parasut, qnb, rexven
 from pusula.finance.providers.base import HTTP_TIMEOUT, AdapterResult, MissingEnvError, ProviderError
 from pusula.metrics import TZ
@@ -277,6 +277,15 @@ def sync_tr_bills(http: httpx.Client, now: datetime) -> dict[str, Any]:
     return out
 
 
+def sync_drive(http: httpx.Client, now: datetime) -> dict[str, Any]:
+    """Drive klasörüne yüklenen Garanti / VakıfBank / KuveytTürk ekstreleri."""
+    try:
+        return drive.sync_drive(http, now)
+    except Exception as exc:
+        logger.warning("drive ekstreleri basarisiz (%s)", type(exc).__name__)
+        return {"ok": False, "error": short_error(exc)}
+
+
 def refresh_alerts(now: datetime, send: Callable[[str, str], Any] | None = None) -> dict[str, Any]:
     """Uyarıları yeniler ve bildirilmemişleri Cliq'e kişisel mesajla gönderir."""
     since: date = now.date() - timedelta(days=alerts.HISTORY_DAYS + alerts.LOOKBACK_DAYS)
@@ -446,6 +455,7 @@ def run_finance_sync(
             lexware_report = sync_lexware(http) if lexware.configured() and account_id is None and provider is None else None
             whole = account_id is None and provider is None
             tr_bills_report = sync_tr_bills(http, now) if whole and (parasut.configured() or qnb.configured()) else None
+            drive_report = sync_drive(http, now) if whole and drive.configured() else None
         own = categorized = 0
         try:
             # Yeni gelenler eski hareketlerle de eşleşebilir: ilk senkron penceresi + pay
@@ -484,6 +494,7 @@ def run_finance_sync(
         **({"platforms": platforms_report} if platforms_report is not None else {}),
         **({"lexware": lexware_report} if lexware_report is not None else {}),
         **({"tr_bills": tr_bills_report} if tr_bills_report else {}),
+        **({"drive": drive_report} if drive_report is not None else {}),
         **({"alerts": alerts_report} if alerts_report is not None else {}),
         **({"discovered": discovered} if discovered else {}),
     }

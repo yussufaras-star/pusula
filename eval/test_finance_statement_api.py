@@ -96,7 +96,7 @@ def test_api_account_rejects_statement(client) -> None:
     ("content", "mapping", "message"),
     [
         ("%%%", None, "okunamadı"),
-        (_b64(b"\xd0\xcf\x11\xe0" + b"\x00" * 64), None, "XLSX veya CSV"),
+        (_b64(b"\xd0\xcf\x11\xe0" + b"\x00" * 64), None, ".xls) dosyası okunamadı"),
         (_b64(CSV), {"date": 0, "amount": 9}, "uyuşmuyor"),
     ],
 )
