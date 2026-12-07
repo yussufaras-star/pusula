@@ -1154,3 +1154,12 @@ CREATE TABLE IF NOT EXISTS fin_seller_loan_reminders (
 
 ALTER TABLE fin_seller_loans ENABLE ROW LEVEL SECURITY;
 ALTER TABLE fin_seller_loan_reminders ENABLE ROW LEVEL SECURITY;
+
+-- İadeler. Platform cüzdan iadesi: satıcının cüzdandaki parasını geri
+-- göndermek; gider değil, satıcıya borç kapanır (cüzdan yüklemesinin tersi).
+-- Hizmet satış iadesi: Premium / Plus / kamp vb. ücret iadesi; aylık sonuçta
+-- hizmet gelirinden düşer.
+INSERT INTO fin_categories (id, name, kind, sort) VALUES
+    ('cuzdan_iade', 'Platform cüzdan iadesi', 'out', 5),
+    ('hizmet_iade', 'Hizmet satış iadesi',    'out', 5)
+ON CONFLICT (id) DO NOTHING;

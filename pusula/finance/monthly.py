@@ -28,7 +28,9 @@ from pusula.finance.fx import FxTable
 
 ZERO = Decimal("0")
 # Platform marjının içinde ya da gelir sayılmayan banka kalemleri
-NOT_EXPENSE = frozenset({"cuzdan", "uretici", "tedarikci", "kargo"})
+NOT_EXPENSE = frozenset({"cuzdan", "cuzdan_iade", "uretici", "tedarikci", "kargo"})
+# Hizmet ücreti iadesi gider değil, hizmet gelirinden düşer
+SERVICE_REFUND = "hizmet_iade"
 PARTNER = "ortak"
 OTHER_INCOME = frozenset({"proje", "diger_gir"})
 SERVICE_BANK = "satis"
@@ -121,6 +123,7 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
     live = [t for t in txs if not analytics.is_transfer(t, kinds)]
     abroad = sum((_usd(fx, t.amount, t.currency, t.booked_at) for t in live if t.amount > 0 and t.category_id == SERVICE_BANK and t.currency != "TRY"), ZERO)
     tr_cash = sum((_usd(fx, t.amount, t.currency, t.booked_at) for t in live if t.amount > 0 and t.category_id == SERVICE_BANK and t.currency == "TRY"), ZERO)
+    service_refund = -sum((_usd(fx, t.amount, t.currency, t.booked_at) for t in live if t.category_id == SERVICE_REFUND), ZERO)
     other_income = sum((_usd(fx, t.amount, t.currency, t.booked_at) for t in live if t.amount > 0 and t.category_id in OTHER_INCOME), ZERO)
 
     # --- platform gelirleri (Rexven cüzdanları) ---
@@ -147,7 +150,7 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
     partner = ZERO
     loose: dict[str, Decimal] = defaultdict(Decimal)
     for t in live:
-        if t.amount >= 0 or t.category_id in NOT_EXPENSE:
+        if t.amount >= 0 or t.category_id in NOT_EXPENSE or t.category_id == SERVICE_REFUND:
             continue
         who = (t.counterparty or t.description or "").strip()
         if t.category_id is None and OWN_NAME in who.lower():
@@ -164,7 +167,7 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
         else:
             expenses[names.get(t.category_id, t.category_id)] += v
 
-    service_total = sum((r["usd"] for r in services), ZERO) + abroad
+    service_total = sum((r["usd"] for r in services), ZERO) + abroad - service_refund
     platform_total = product + own_store + kargo
     income = service_total + platform_total + other_income
     expense = sum(expenses.values(), ZERO)
@@ -177,7 +180,7 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
         "month": a.isoformat()[:7], "from": a, "until": b, "devam": ongoing,
         "hizmet": {
             "satirlar": [{"ad": r["ad"], "adet": r["adet"], "tl": q(r["tl"]), "usd": q(r["usd"])} for r in services],
-            "yurtdisi": q(abroad), "toplam": q(service_total), "tr_tahsilat": q(tr_cash),
+            "yurtdisi": q(abroad), "iade": q(service_refund), "toplam": q(service_total), "tr_tahsilat": q(tr_cash),
         },
         "platform": {
             "urun": q(product), "magaza": q(own_store), "kargo": q(kargo), "toplam": q(platform_total),

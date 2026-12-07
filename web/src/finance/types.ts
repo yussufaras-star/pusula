@@ -804,6 +804,8 @@ export interface MonthlyResult {
   hizmet: {
     satirlar: { ad: string; adet: number; tl: number; usd: number }[];
     yurtdisi: number;
+    /** Hizmet satış iadesi (banka), gelirden düşülmüş */
+    iade: number;
     toplam: number;
     tr_tahsilat: number;
   };

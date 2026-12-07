@@ -120,7 +120,7 @@ def _money(value: Decimal) -> str:
 
 
 def _outflows(txs: Iterable[FinTransaction], kinds: Mapping[str, str]) -> list[FinTransaction]:
-    out = [t for t in txs if t.id is not None and t.amount < 0 and t.category_id != "cuzdan" and not is_transfer(t, kinds)]
+    out = [t for t in txs if t.id is not None and t.amount < 0 and t.category_id not in ("cuzdan", "cuzdan_iade") and not is_transfer(t, kinds)]
     return sorted(out, key=lambda t: (t.booked_at, t.id or 0))
 
 

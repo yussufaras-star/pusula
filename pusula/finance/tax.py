@@ -37,6 +37,8 @@ ZERO = Decimal("0")
 # cüzdan hesabına 'REX-<üye no>' açıklamalı havale); GmbH'de 'REX' sınıflanmaz.
 WALLET_COMPANIES = ("llc", "tr")
 WALLET_CATEGORY = "cuzdan"
+# Satıcıya cüzdan parasının geri gönderilmesi (yüklemenin tersi)
+WALLET_REFUND_CATEGORY = "cuzdan_iade"
 # 'REX-158115', 'Rex 49980', 'REX64976'; 'Rexven' eşleşmez (harften sonra rakam gerekir).
 _REF = re.compile(r"(?<![a-z0-9])rex[^a-z0-9]{0,3}(\d+)", re.I)
 # 'Rex-' ile başlayan açıklama her zaman cüzdan yüklemesi ('REX-Müşteri No136984')
@@ -96,7 +98,7 @@ class Customer:
 class Deposits:
     usd: Decimal = ZERO
     count: int = 0
-    refunds_usd: Decimal = ZERO  # cüzdan kategorisindeki çıkışlar (iade, chargeback)
+    refunds_usd: Decimal = ZERO  # cüzdan iadesi + cüzdan kategorisindeki çıkışlar (chargeback)
     without_ref: int = 0  # referanssız yükleme (Stripe vb.)
     channels: list[Channel] = field(default_factory=list)
     customers: list[Customer] = field(default_factory=list)
@@ -111,10 +113,10 @@ def deposits(
     channels: dict[int, Channel] = {}
     customers: dict[str, Customer] = {}
     for tx in txs:
-        if tx.category_id != WALLET_CATEGORY:
+        if tx.category_id not in (WALLET_CATEGORY, WALLET_REFUND_CATEGORY):
             continue
         usd = fx.to_usd(tx.amount, tx.currency, tx.booked_at)
-        if tx.amount < 0:
+        if tx.amount < 0 or tx.category_id == WALLET_REFUND_CATEGORY:
             out.refunds_usd -= usd
             continue
         out.usd += usd
