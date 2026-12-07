@@ -92,6 +92,8 @@ jobs:
           LEXWARE_API_KEY: ${{ secrets.LEXWARE_API_KEY }}
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
           FIN_DRIVE_CLIQ_USERS: ${{ secrets.FIN_DRIVE_CLIQ_USERS }}
+          FIN_ALERT_CLIQ_USERS: ${{ secrets.FIN_ALERT_CLIQ_USERS }}
+          PUSULA_PANEL_URL: ${{ secrets.PUSULA_PANEL_URL }}
           CLIQ_WEBHOOK_URL: ${{ secrets.CLIQ_WEBHOOK_URL }}
           DAYS: ${{ inputs.days }}
         run: python scripts/finance_sync.py ${DAYS:+--days "$DAYS"}
