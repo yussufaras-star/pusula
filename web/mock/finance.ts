@@ -31,7 +31,6 @@ const CATEGORIES: Category[] = [
   ["satis", "Satış / Platform geliri", "in", 1],
   ["proje", "Proje geliri", "in", 2],
   ["diger_gir", "Diğer giriş", "in", 3],
-  ["tedarikci", "Tedarikçi", "out", 10],
   ["kargo", "Kargo / Lojistik", "out", 11],
   ["maas", "Maaş + SGK + Vergi", "out", 12],
   ["vergi", "Vergi / KDV", "out", 13],
@@ -631,7 +630,7 @@ export function mockFinance(method: string, url: string): unknown {
       rules: [
         { id: 1, company_id: null, direction: "in", match_type: "contains", pattern: "stripe", category_id: "satis", source: "system", label: null, matched: 180 },
         { id: 2, company_id: null, direction: "out", match_type: "contains", pattern: "dhl", category_id: "kargo", source: "system", label: null, matched: 64 },
-        { id: 3, company_id: "llc", direction: "out", match_type: "exact", pattern: "aspol print inc", category_id: "tedarikci", source: "user", label: "ASPOL PRINT INC", matched: 6 },
+        { id: 3, company_id: "llc", direction: "out", match_type: "exact", pattern: "aspol print inc", category_id: "uretici", source: "user", label: "ASPOL PRINT INC", matched: 6 },
         { id: 4, company_id: "tr", direction: "out", match_type: "exact", pattern: "pos komisyon", category_id: "banka", source: "user", label: "POS komisyon", matched: 41 },
       ],
     };
@@ -644,8 +643,8 @@ export function mockFinance(method: string, url: string): unknown {
       monthly_usd: monthly, yearly_usd: r2(monthly * 12), first: addDays(TODAY, -88), last, next_due: cadence === "düzensiz" ? null : addDays(last, cadence === "aylık" ? 30 : 14), rising: !!extra.rising, stopped: !!extra.stopped,
     });
     const items = [
-      it("aspol print inc", "ASPOL PRINT INC", "tedarikci", "iki haftalık", 6, 155_567, 315_899, addDays(TODAY, -12)),
-      it("atolye llc", "Atolye LLC", "tedarikci", "iki haftalık", 5, 86_187, 126_343, addDays(TODAY, -9)),
+      it("aspol print inc", "ASPOL PRINT INC", "uretici", "iki haftalık", 6, 155_567, 315_899, addDays(TODAY, -12)),
+      it("atolye llc", "Atolye LLC", "uretici", "iki haftalık", 5, 86_187, 126_343, addDays(TODAY, -9)),
       it("stamps.com", "Stamps.com", "kargo", "sık", 53, 1_000, 23_333, addDays(TODAY, -1), { accounts: ["Mercury IO kart"] }),
       it("shipstation", "Shipstation", "kargo", "sık", 36, 600, 7_203, addDays(TODAY, -2), { accounts: ["Mercury IO kart"] }),
       it("muhammet ibrahim guzelsoy", "muhammet ibrahim güzelsoy", "ortak", "aylık", 3, 6_258, 6_238, addDays(TODAY, -20)),

@@ -10,7 +10,7 @@ from pusula.finance.providers.rexven import Payout
 
 D = Decimal
 FX = FxTable([])
-KINDS = {"yazilim": "out", "uretici": "out", "tedarikci": "out", "hesap_arasi": "transfer", "cuzdan": "in", "maas": "out"}
+KINDS = {"yazilim": "out", "uretici": "out", "hesap_arasi": "transfer", "cuzdan": "in", "maas": "out"}
 TODAY = date(2026, 11, 26)
 ACCOUNTS = [
     FinAccount(id=1, company_id="llc", name="Wise USD", institution="Wise", type="fintech", currency="USD"),
@@ -60,9 +60,9 @@ def test_unusual_transfers() -> None:
 
 
 def test_producer_payment_must_be_deducted_in_rexven() -> None:
-    paid = tx(date(2026, 11, 9), "-5000", "Üretici LLC", "tedarikci")
-    missing = tx(date(2026, 11, 12), "-3000", "Üretici LLC", "tedarikci")
-    recent = tx(date(2026, 11, 25), "-9000", "Üretici LLC", "tedarikci")  # bekleme yok: hemen uyarı
+    paid = tx(date(2026, 11, 9), "-5000", "Üretici LLC", "uretici")
+    missing = tx(date(2026, 11, 12), "-3000", "Üretici LLC", "uretici")
+    recent = tx(date(2026, 11, 25), "-9000", "Üretici LLC", "uretici")  # bekleme yok: hemen uyarı
     tl = tx(date(2026, 10, 30), "-100000", "ÜRETİCİ AŞ", "uretici", currency="TRY")
     payouts = [payout(date(2026, 11, 10), "5000"), payout(date(2026, 10, 30), "100000.00", "TRY"), payout(date(2026, 11, 12), "3000", "TRY")]
     found, matched = detect([paid, missing, recent, tl], payouts)
@@ -71,7 +71,7 @@ def test_producer_payment_must_be_deducted_in_rexven() -> None:
 
 
 def test_producer_check_waits_for_rexven_scan() -> None:
-    missing = tx(date(2026, 11, 12), "-3000", "Üretici LLC", "tedarikci")
+    missing = tx(date(2026, 11, 12), "-3000", "Üretici LLC", "uretici")
     assert detect([missing], [], scanned=None)[0] == {}
     # tarama banka gününe ulaşmadı; ulaşınca hemen uyarı
     assert detect([missing], [], scanned=date(2026, 11, 11))[0] == {}
@@ -79,8 +79,8 @@ def test_producer_check_waits_for_rexven_scan() -> None:
 
 
 def test_each_payout_matches_one_payment() -> None:
-    a = tx(date(2026, 11, 3), "-7000", "Üretici LLC", "tedarikci")
-    b = tx(date(2026, 11, 5), "-7000", "Üretici LLC", "tedarikci")
+    a = tx(date(2026, 11, 3), "-7000", "Üretici LLC", "uretici")
+    b = tx(date(2026, 11, 5), "-7000", "Üretici LLC", "uretici")
     found, matched = detect([a, b], [payout(date(2026, 11, 3), "7000")])
     assert matched == {a.id} and set(found) == {("uretici", b.id)}
 

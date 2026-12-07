@@ -28,7 +28,7 @@ from pusula.finance.fx import FxTable
 
 ZERO = Decimal("0")
 # Platform marjının içinde ya da gelir sayılmayan banka kalemleri
-NOT_EXPENSE = frozenset({"cuzdan", "cuzdan_iade", "uretici", "tedarikci", "kargo"})
+NOT_EXPENSE = frozenset({"cuzdan", "cuzdan_iade", "uretici", "kargo"})
 # Hizmet ücreti iadesi gider değil, hizmet gelirinden düşer
 SERVICE_REFUND = "hizmet_iade"
 PARTNER = "ortak"

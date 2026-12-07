@@ -10,7 +10,7 @@ Karar:
 - riskli  → seçilen aralık sonunda yeniden açılır ve yeniden bildirilir.
 Üretici uyarısı, ödeme sonradan Rexven'e işlenirse kendiliğinden kapanır.
 
-Üretici ödemesi: 'uretici' / 'tedarikci' kategorisindeki çıkış, aynı para
+Üretici ödemesi: 'uretici' kategorisindeki çıkış, aynı para
 biriminde aynı tutarlı bir supplierPayout kaydıyla (banka gününden PAYOUT_BEFORE
 gün önce ile PAYOUT_AFTER gün sonrası arası) eşleşmeli. Rexven yalnız NetBird'e
 bağlı bilgisayardan okunur; ödemeler fin_producer_payouts'a oradan yazılır.
@@ -48,7 +48,7 @@ NEW_PAYEE_USD = Decimal("1000")
 MULTIPLE = Decimal("3")
 BIG_USD = Decimal("25000")
 SUBSCRIPTION_CATEGORIES = frozenset({"yazilim"})
-PRODUCER_CATEGORIES = frozenset({"uretici", "tedarikci"})
+PRODUCER_CATEGORIES = frozenset({"uretici"})
 PRODUCER_LOOKBACK = 45
 PRODUCER_GRACE = 0
 PAYOUT_BEFORE = 7

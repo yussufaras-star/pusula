@@ -73,7 +73,7 @@ def test_week_lines_place_accounts_and_planned_in_sections() -> None:
         _planned("Trendyol hakediş", "in", "20000", date(2026, 10, 20)),
         _planned("Uzun vadeli alacak", "in", "5000", date(2028, 1, 1)),
         _planned("SGK", "out", "15000", date(2026, 10, 26), category_id="maas"),
-        _planned("Tedarikçi", "out", "9000", date(2026, 11, 2), category_id="tedarikci"),
+        _planned("Tedarikçi", "out", "9000", date(2026, 11, 2), category_id="uretici"),
         _planned("Makine taksiti", "out", "80000", date(2027, 12, 1)),
         _planned("Kira", "out", "30000", date(2026, 11, 1), recurrence="monthly"),  # gelecek gider, borç değil
         _planned("Ödendi", "out", "1", date(2026, 10, 1), status="done"),
