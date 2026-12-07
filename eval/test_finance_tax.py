@@ -92,9 +92,10 @@ def test_deposits_by_channel_and_customer() -> None:
         tx(3, "300", "charge", account_id=11, category_id="cuzdan", counterparty="Stripe"),
         tx(4, "-20", "REFUND FOR CHARGE", account_id=11, category_id="cuzdan"),
         tx(5, "999", "REX-9", account_id=2, category_id="satis"),
+        tx(6, "-30", "wallet refund", account_id=2, category_id="cuzdan_iade"),
     ]
     dep = tax.deposits(rows, accounts, FX)
-    assert (dep.usd, dep.count, dep.refunds_usd, dep.without_ref) == (D("650"), 3, D("20"), 1)
+    assert (dep.usd, dep.count, dep.refunds_usd, dep.without_ref) == (D("650"), 3, D("50"), 1)
     assert [(c.name, c.usd) for c in dep.channels] == [("Mercury ••4259", D("350")), ("Stripe", D("300"))]
     [ali] = dep.customers
     assert (ali.ref, ali.name, ali.usd, ali.count, ali.last) == ("REX-5", "Ali Veli", D("350"), 2, TODAY)

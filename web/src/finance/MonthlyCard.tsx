@@ -113,6 +113,12 @@ export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
                       <td className="num">{money(h.yurtdisi)}</td>
                     </tr>
                   ) : null}
+                  {h.iade ? (
+                    <tr>
+                      <td>Hizmet satış iadesi (banka)</td>
+                      <td className="num">−{money(h.iade)}</td>
+                    </tr>
+                  ) : null}
                   <tr className="fin-sub">
                     <td>
                       <strong>Platform gelirleri</strong>

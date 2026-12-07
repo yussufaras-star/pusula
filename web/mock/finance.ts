@@ -450,7 +450,7 @@ export function mockFinance(method: string, url: string): unknown {
     const devam = month === aylar[0];
     return {
       month, from: `${month}-01`, until: devam ? TODAY : `${month}-28`, devam, aylar,
-      hizmet: { satirlar: [{ ad: "Rexven-Premium", adet: 12, tl: 1_200_000, usd: 28_000 }, { ad: "Rexven-Plus", adet: 20, tl: 400_000, usd: 9_300 }], yurtdisi: 2_000, toplam: 39_300, tr_tahsilat: 0 },
+      hizmet: { satirlar: [{ ad: "Rexven-Premium", adet: 12, tl: 1_200_000, usd: 28_000 }, { ad: "Rexven-Plus", adet: 20, tl: 400_000, usd: 9_300 }], yurtdisi: 2_000, iade: 0, toplam: 39_300, tr_tahsilat: 0 },
       platform: { urun: 11_000, magaza: 3_000, kargo: 1_500, toplam: 15_500, kargo_gelir: 6_000, kargo_maliyet: 4_500, kargo_tahmin: 0, dokum_son: null, taranan: TODAY },
       affiliate: null, diger_gelir: 0, gelir: 54_800,
       giderler: [{ ad: "Maaşlar", usd: 21_000 }, { ad: "Yazılım", usd: 3_200 }], kategorisiz: [], gider: 24_200,
