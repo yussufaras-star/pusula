@@ -139,6 +139,18 @@ def is_docx(data: bytes) -> bool:
 # --- metinden hareketler --------------------------------------------------------
 
 
+def _ocr_date(day: int, month: int, year: int) -> date | None:
+    """OCR soluk yazıda 0'ı 9/8/6 okur ("97.12.2026"): geçersiz gün/ayda onlar basamağı 0 sayılır."""
+    if day > 31:
+        day %= 10
+    if month > 12:
+        month %= 10
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
+
+
 def _amount(match: re.Match[str]) -> Decimal:
     whole = re.sub(r"[.\s]", "", match.group(2))
     value = Decimal(f"{whole}.{match.group(3)}")
@@ -182,11 +194,7 @@ def text_rows(text: str, bank: bool) -> list[list[object]]:
         found = _DATE.search(line)
         booked: date | None = None
         if found:
-            day, month, year = (int(g) for g in found.groups())
-            try:
-                booked = date(year, month, day)
-            except ValueError:
-                booked = None
+            booked = _ocr_date(*(int(g) for g in found.groups()))
         # Tarihler önce çıkar: "06.12.2026" tutar (6,12) sanılmasın
         rest = _DATE.sub(" ", line)
         amounts = [_amount(m) for m in _AMOUNT.finditer(rest)]

@@ -51,6 +51,11 @@ def test_card_screenshot_text() -> None:
     ]
 
 
+def test_misread_leading_zero_in_day() -> None:
+    parsed = _parsed("97.12.2026 - 10:14 +254.139,65 TL\nKredi Kartı Borç Ödeme\n", bank=False)
+    assert [(t.booked_at, t.amount) for t in parsed.txs] == [(date(2026, 12, 7), D("254139.65"))]
+
+
 def test_icon_noise_is_not_description() -> None:
     """Gerçek Kuveyt ekran görüntüsünde tutar, tarih ile açıklama arasında ayrı satır
     okunuyor; simge artıkları ("¢)", "E") açıklama sayılıp asıl satırı itmesin."""
