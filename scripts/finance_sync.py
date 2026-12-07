@@ -76,6 +76,11 @@ def main() -> int:
         failed.append("cuzdanlar")
     if report.get("receivables", {}).get("ok") is False:
         failed.append("tahsilatlar")
+    # Masaüstü görevi başarısız çalışmayı bir saat sonra yeniden dener: yarım tarama da sayılır.
+    if report.get("payouts", {}).get("ok") is False:
+        failed.append("uretici odemeleri")
+    if report.get("platforms", {}).get("ok") is False and not report["platforms"].get("skipped"):
+        failed.append("platform taramasi")
     if failed:
         print(f"hata: basarisiz: {', '.join(failed)}")
         return 1
