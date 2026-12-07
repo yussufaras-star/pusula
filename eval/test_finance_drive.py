@@ -1,0 +1,185 @@
+"""Drive ekstre klasörü: klasör → hesap eşlemesi, yeni dosya seçimi, eksik ekstre hatırlatması."""
+
+from datetime import datetime, timedelta
+from decimal import Decimal
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import httpx
+
+from pusula.db.models import FinAccount
+from pusula.finance import drive, store
+from pusula.finance.statement import StatementError
+
+TZ = ZoneInfo("Europe/Istanbul")
+NOW = datetime(2026, 12, 8, 8, 0, tzinfo=TZ)
+
+
+def _account(id: int, name: str, **kw: Any) -> FinAccount:
+    base: dict[str, Any] = dict(
+        id=id, company_id="tr", name=name, institution="Banka", currency="TRY", provider="csv", type="card"
+    )
+    base.update(kw)
+    return FinAccount(**base)
+
+
+ACCOUNTS = [
+    _account(16, "Garanti Ana Hesap (…6744)", provider="manual", type="bank"),
+    _account(21, "KuveytTürk Kredi Kartı (…7269)"),
+    _account(22, "KuveytTürk Kredi Kartı (…2292)", active=False),
+    _account(27, "Garanti Kredi Kartı (…5012)"),
+    _account(28, "VakıfBank Vadesiz TL (…1034)", type="bank"),
+    _account(30, "Mercury (…6744)", provider="mercury", credential_key="LLC", company_id="llc", currency="USD"),
+]
+
+
+def test_folder_matches_account_by_last_four_digits() -> None:
+    assert drive.match_account("Garanti Kart 5012", ACCOUNTS).id == 27
+    assert drive.match_account("VakıfBank 1034", ACCOUNTS).id == 28
+    # API hesabı ekstre hesabı değil; aynı son 4 hane yalnız Garanti'yi bulur
+    assert drive.match_account("Garanti Hesap 6744", ACCOUNTS).id == 16
+    assert drive.match_account("Kuveyt Kart 2292", ACCOUNTS) is None  # pasif
+    assert drive.match_account("Garanti Kart", ACCOUNTS) is None
+    assert drive.match_account("Kart 50123", ACCOUNTS) is None
+
+
+def test_stale_accounts_after_two_days_without_file() -> None:
+    mapped = [ACCOUNTS[1], ACCOUNTS[3], ACCOUNTS[4]]
+    last = {21: NOW - timedelta(days=1), 27: NOW - timedelta(days=3)}
+    assert [a.id for a in drive.stale_accounts(mapped, last, NOW)] == [27, 28]
+    text = drive.stale_message([ACCOUNTS[3]], "https://drive/x")
+    assert "Garanti Kredi Kartı (…5012)" in text and "https://drive/x" in text
+
+
+class _Result:
+    def __init__(self, rows: list[tuple[Any, ...]]) -> None:
+        self.rows = rows
+
+    def fetchall(self) -> list[tuple[Any, ...]]:
+        return self.rows
+
+    def fetchone(self) -> tuple[Any, ...] | None:
+        return self.rows[0] if self.rows else None
+
+
+class _Conn:
+    """fin_drive_files ve sync_state'i bellekte tutan sahte bağlantı."""
+
+    def __init__(self, db: dict[str, Any]) -> None:
+        self.db = db
+
+    def __enter__(self) -> "_Conn":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def execute(self, sql: str, params: tuple[Any, ...] = ()) -> _Result:
+        if sql.startswith("INSERT INTO fin_drive_files"):
+            self.db["files"].append(params)
+        elif sql.startswith("SELECT file_id"):
+            ids = params[0]
+            return _Result([(f[0], f[1]) for f in self.db["files"] if f[0] in ids])
+        elif sql.startswith("SELECT account_id"):
+            last: dict[int, datetime] = {}
+            for f in self.db["files"]:
+                if f[6] is None and f[3] is not None:
+                    last[f[3]] = max(last.get(f[3], f[7]), f[7])
+            return _Result(list(last.items()))
+        elif sql.startswith("SELECT last_synced_at FROM sync_state"):
+            return _Result([(self.db["notice"],)] if self.db.get("notice") else [])
+        elif sql.startswith("INSERT INTO sync_state"):
+            self.db["notice"] = params[2]
+        return _Result([])
+
+
+def _drive_transport(listing: dict[str, list[dict[str, Any]]]) -> httpx.MockTransport:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/drive/v3/files":
+            parent = request.url.params["q"].split("'")[1]
+            return httpx.Response(200, json={"files": listing.get(parent, [])})
+        file_id = request.url.path.rsplit("/", 1)[-1]
+        return httpx.Response(200, content=f"icerik-{file_id}".encode())
+
+    return httpx.MockTransport(handler)
+
+
+def test_sync_drive_imports_new_files_once_and_reminds(monkeypatch) -> None:
+    db: dict[str, Any] = {"files": []}
+    imported: list[tuple[int, str, bytes]] = []
+
+    def fake_import(conn, account, filename, data, companies, now):
+        if filename == "bozuk.csv":
+            raise StatementError("Başlık satırı bulunamadı")
+        imported.append((account.id, filename, data))
+        return store.ImportResult(inserted=3, duplicates=2, balance=Decimal("1"))
+
+    sent: list[tuple[str, str]] = []
+    monkeypatch.setattr(drive, "access_token", lambda http: "t")
+    monkeypatch.setattr(drive, "connect", lambda: _Conn(db))
+    monkeypatch.setattr(drive, "import_file", fake_import)
+    monkeypatch.setattr(store, "load_accounts", lambda conn: ACCOUNTS)
+    monkeypatch.setattr(store, "load_companies", lambda conn: [])
+    monkeypatch.setattr(drive, "get_org_id", lambda: "org")
+    monkeypatch.setenv("FIN_DRIVE_CLIQ_USERS", "burcu")
+    monkeypatch.setenv("FIN_DRIVE_FOLDER_ID", "root")
+    listing = {
+        "root": [
+            {"id": "fk", "name": "Garanti Kart 5012", "mimeType": drive.FOLDER_MIME},
+            {"id": "fv", "name": "VakıfBank 1034", "mimeType": drive.FOLDER_MIME},
+            {"id": "fx", "name": "Diğer", "mimeType": drive.FOLDER_MIME},
+        ],
+        "fk": [
+            {"id": "b", "name": "kart-7-ara.xlsx", "mimeType": "x", "modifiedTime": "2026-12-08T05:00:00Z"},
+            {"id": "a", "name": "kart-6-ara.xlsx", "mimeType": "x", "modifiedTime": "2026-12-07T05:00:00Z"},
+            {"id": "c", "name": "bozuk.csv", "mimeType": "text/csv", "modifiedTime": "2026-12-08T06:00:00Z"},
+        ],
+    }
+    with httpx.Client(transport=_drive_transport(listing)) as http:
+        report = drive.sync_drive(http, NOW, send=lambda text, users: sent.append((text, users)))
+        # eskiden yeniye işlenir: son bakiye en yeni dosyadan
+        assert [(i[0], i[1]) for i in imported] == [(27, "kart-6-ara.xlsx"), (27, "kart-7-ara.xlsx")]
+        assert imported[0][2] == b"icerik-a"
+        assert report["unmatched"] == ["Diğer"]
+        assert report["ok"] is False and report["files"][-1]["error"].startswith("Başlık")
+        # VakıfBank'a dosya gelmedi → sabah hatırlatması, günde bir kez
+        assert report["stale"] == [28]
+        assert sent and sent[0][1] == "burcu" and "VakıfBank" in sent[0][0]
+
+        again = drive.sync_drive(http, NOW + timedelta(hours=1), send=lambda text, users: sent.append((text, users)))
+    assert again["files"] == [] and len(imported) == 2  # bozuk dosya da tekrar denenmez
+    assert len(sent) == 1
+
+
+def test_google_sheet_is_exported_as_xlsx() -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(200, content=b"PK")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        name, data = drive.download(http, "t", {"id": "s", "name": "Ekstre", "mimeType": drive.SHEET_MIME})
+    assert name == "Ekstre.xlsx" and data == b"PK"
+    assert "/files/s/export" in seen[0]
+
+
+def test_service_account_assertion_is_signed_jwt() -> None:
+    import base64
+    import json
+
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    ).decode()
+    token = drive._assertion({"private_key": pem, "client_email": "pusula@x.iam.gserviceaccount.com"}, 1000)
+    head, body, sig = token.split(".")
+    claims = json.loads(base64.urlsafe_b64decode(body + "=="))
+    assert claims["iss"] == "pusula@x.iam.gserviceaccount.com"
+    assert claims["scope"] == drive.SCOPE and claims["exp"] == 4600
+    key.public_key().verify(
+        base64.urlsafe_b64decode(sig + "=="), f"{head}.{body}".encode(), padding.PKCS1v15(), hashes.SHA256()
+    )
