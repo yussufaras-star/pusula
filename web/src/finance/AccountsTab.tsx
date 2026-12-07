@@ -95,7 +95,16 @@ export function AccountsTab({ scope, meta, tick, reload }: TabProps) {
                         </div>
                       </td>
                       <td>
-                        {PROVIDER_LABEL[a.provider]}
+                        {a.drive ? (
+                          <>
+                            Drive'dan otomatik
+                            <div className="sub">
+                              klasör: {a.drive.folder} · son dosya: {a.drive.last_file_at ? when(a.drive.last_file_at) : "henüz yok"}
+                            </div>
+                          </>
+                        ) : (
+                          PROVIDER_LABEL[a.provider]
+                        )}
                         {a.credential_key ? <div className="sub">anahtar eki {a.credential_key}</div> : null}
                       </td>
                       <td className="num">{money(a.balance, a.currency, 2)}</td>
@@ -114,8 +123,12 @@ export function AccountsTab({ scope, meta, tick, reload }: TabProps) {
                       </td>
                       <td className="fin-actions">
                         {a.provider === "csv" || a.provider === "manual" ? (
-                          <button className="btn sm" onClick={() => setUpload(a)}>
-                            Ekstre yükle
+                          <button
+                            className="btn sm"
+                            onClick={() => setUpload(a)}
+                            title={a.drive ? "Ekstre Drive klasöründen otomatik alınır; burası yalnız eksik günü elle tamamlamak için" : undefined}
+                          >
+                            {a.drive ? "Elle yükle" : "Ekstre yükle"}
                           </button>
                         ) : null}
                         <button className="btn sm" onClick={() => setEditing(a)}>
@@ -132,7 +145,9 @@ export function AccountsTab({ scope, meta, tick, reload }: TabProps) {
           )}
           <p className="muted fin-note">
             API anahtarları tarayıcıya ve veritabanına gelmez; Vercel ve GitHub ortam değişkenlerinde durur (MERCURY_API_TOKEN, WISE_API_TOKEN, STRIPE_RESTRICTED_KEY). Burada yalnız
-            değişken adının son eki yazılır. Garanti, KuveytTürk, Vakıf gibi bankalar için bağlantı türü "Ekstre yükleme" seçilir.
+            değişken adının son eki yazılır. Garanti, KuveytTürk, Vakıf gibi bankalar için bağlantı türü "Ekstre yükleme" seçilir; ekstresi Drive'daki "Pusula Okuma Klasörü"ne
+            (adında hesabın son 4 hanesi olan alt klasöre) yüklenen hesaplar günde iki kez (08:00, 17:00) ve "Hesapları güncelle" ile otomatik okunur.
+            Ekran görüntüsü ve PDF okunmaz; Excel veya CSV gerekir.
           </p>
         </div>
       </section>

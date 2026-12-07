@@ -39,7 +39,7 @@ from pusula.db.models import (
     Money,
     SnapshotSection,
 )
-from pusula.finance import alerts, analytics, compass, loans, payroll, platforms, store, tr_bills, views, weekly
+from pusula.finance import alerts, analytics, compass, drive, loans, payroll, platforms, store, tr_bills, views, weekly
 from pusula.finance.fx import load_fx
 from pusula.finance.snapshot import (
     SECTION_BY_KEY,
@@ -345,7 +345,11 @@ def accounts(company: str = views.ALL) -> Any:
             accounts=store.load_accounts(conn),
             fx=load_fx(conn, _now().date()),
         )
-    return jsonable_encoder(views.accounts_view(bundle, _scope(company, bundle.companies)))
+        folders = drive.folder_status(conn)
+    out = views.accounts_view(bundle, _scope(company, bundle.companies))
+    for row in out["accounts"]:
+        row["drive"] = folders.get(row["id"])
+    return jsonable_encoder(out)
 
 
 @router.get("/overview")

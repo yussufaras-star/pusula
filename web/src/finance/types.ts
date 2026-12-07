@@ -51,6 +51,8 @@ export interface Account {
   sync_warning: string | null;
   active: boolean;
   sort: number;
+  // Ekstresi Drive klasöründen otomatik okunan hesap (Garanti, VakıfBank, KuveytTürk kart)
+  drive?: { folder: string; last_file_at: string | null } | null;
 }
 
 export interface AccountsPayload extends FxMeta {

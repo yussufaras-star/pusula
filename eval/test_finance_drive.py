@@ -24,10 +24,10 @@ def _account(id: int, name: str, **kw: Any) -> FinAccount:
 
 
 ACCOUNTS = [
-    _account(16, "Garanti Ana Hesap (…6744)", provider="manual", type="bank"),
-    _account(21, "KuveytTürk Kredi Kartı (…7269)"),
-    _account(22, "KuveytTürk Kredi Kartı (…2292)", active=False),
-    _account(27, "Garanti Kredi Kartı (…5012)"),
+    _account(16, "Garanti Ana Hesap (…6744)", institution="Garanti BBVA", provider="manual", type="bank"),
+    _account(21, "KuveytTürk Kredi Kartı (…7269)", institution="KuveytTürk"),
+    _account(22, "KuveytTürk Kredi Kartı (…2292)", institution="KuveytTürk", active=False),
+    _account(27, "Garanti Kredi Kartı (…5012)", institution="Garanti BBVA"),
     _account(28, "VakıfBank Vadesiz TL (…1034)", type="bank"),
     _account(30, "Mercury (…6744)", provider="mercury", credential_key="LLC", company_id="llc", currency="USD"),
 ]
@@ -38,7 +38,9 @@ def test_folder_matches_account_by_last_four_digits() -> None:
     assert drive.match_account("VakıfBank 1034", ACCOUNTS).id == 28
     # API hesabı ekstre hesabı değil; aynı son 4 hane yalnız Garanti'yi bulur
     assert drive.match_account("Garanti Hesap 6744", ACCOUNTS).id == 16
-    assert drive.match_account("Kuveyt Kart 2292", ACCOUNTS) is None  # pasif
+    # …2292 pasif: toplu ekstre iki kartı birlikte verir, aktif KuveytTürk kartına gider
+    assert drive.match_account("Kuveyt Kart 2292", ACCOUNTS).id == 21
+    assert drive.match_account("Kuveyt 2292 7269", ACCOUNTS).id == 21
     assert drive.match_account("Garanti Kart", ACCOUNTS) is None
     assert drive.match_account("Kart 50123", ACCOUNTS) is None
 
@@ -47,8 +49,9 @@ def test_stale_accounts_after_two_days_without_file() -> None:
     mapped = [ACCOUNTS[1], ACCOUNTS[3], ACCOUNTS[4]]
     last = {21: NOW - timedelta(days=1), 27: NOW - timedelta(days=3)}
     assert [a.id for a in drive.stale_accounts(mapped, last, NOW)] == [27, 28]
-    text = drive.stale_message([ACCOUNTS[3]], "https://drive/x")
+    text = drive.notice_message([ACCOUNTS[3]], [("ekran.png", drive.UNREADABLE)], "https://drive/x")
     assert "Garanti Kredi Kartı (…5012)" in text and "https://drive/x" in text
+    assert "ekran.png: Görsel / PDF okunmaz" in text
 
 
 class _Result:
@@ -90,6 +93,8 @@ class _Conn:
             return _Result([(self.db["notice"],)] if self.db.get("notice") else [])
         elif sql.startswith("INSERT INTO sync_state"):
             self.db["notice"] = params[2]
+        elif sql.startswith("INSERT INTO fin_drive_folders"):
+            self.db.setdefault("folders", {})[params[0]] = params[1]
         return _Result([])
 
 
@@ -133,6 +138,7 @@ def test_sync_drive_imports_new_files_once_and_reminds(monkeypatch) -> None:
             {"id": "b", "name": "kart-7-ara.xlsx", "mimeType": "x", "modifiedTime": "2026-12-08T05:00:00Z"},
             {"id": "a", "name": "kart-6-ara.xlsx", "mimeType": "x", "modifiedTime": "2026-12-07T05:00:00Z"},
             {"id": "c", "name": "bozuk.csv", "mimeType": "text/csv", "modifiedTime": "2026-12-08T06:00:00Z"},
+            {"id": "d", "name": "ekran.png", "mimeType": "image/png", "modifiedTime": "2026-12-08T06:30:00Z"},
         ],
     }
     with httpx.Client(transport=_drive_transport(listing)) as http:
@@ -141,14 +147,16 @@ def test_sync_drive_imports_new_files_once_and_reminds(monkeypatch) -> None:
         assert [(i[0], i[1]) for i in imported] == [(27, "kart-6-ara.xlsx"), (27, "kart-7-ara.xlsx")]
         assert imported[0][2] == b"icerik-a"
         assert report["unmatched"] == ["Diğer"]
-        assert report["ok"] is False and report["files"][-1]["error"].startswith("Başlık")
+        assert report["ok"] is False and report["files"][2]["error"].startswith("Başlık")
+        assert report["files"][3]["error"] == drive.UNREADABLE
+        assert db["folders"] == {27: "Garanti Kart 5012", 28: "VakıfBank 1034"}
         # VakıfBank'a dosya gelmedi → sabah hatırlatması, günde bir kez
         assert report["stale"] == [28]
-        assert sent and sent[0][1] == "burcu" and "VakıfBank" in sent[0][0]
+        assert sent and sent[0][1] == "burcu" and "VakıfBank" in sent[0][0] and "ekran.png" in sent[0][0]
 
         again = drive.sync_drive(http, NOW + timedelta(hours=1), send=lambda text, users: sent.append((text, users)))
     assert again["files"] == [] and len(imported) == 2  # bozuk dosya da tekrar denenmez
-    assert len(sent) == 1
+    assert len(sent) == 1  # hatırlatma günde bir, okunamayan dosya bir kez
 
 
 def test_google_sheet_is_exported_as_xlsx() -> None:
