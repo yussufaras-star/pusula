@@ -36,13 +36,16 @@ export interface Polled<T> {
   refresh: () => void;
 }
 
-/** Periyodik yenileme. Sekme gizliyken durur, görünür olunca hemen yeniler. */
-export function usePolling<T>(path: string | null, intervalMs: number): Polled<T> {
+/** Periyodik yenileme. Sekme gizliyken durur, görünür olunca hemen yeniler.
+ *  resetKey değişmedikçe yol değişse de eski veri yenisi gelene kadar kalır
+ *  (yenileme sayacı yolda olduğunda sayfa boşalıp başa atlamasın). */
+export function usePolling<T>(path: string | null, intervalMs: number, resetKey: string | null = path): Polled<T> {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState(false);
   const [fetchedAt, setFetchedAt] = useState<Date | null>(null);
   const seq = useRef(0);
+  const shownKey = useRef<string | null>(resetKey);
 
   const load = useCallback(() => {
     if (!path) return;
@@ -65,7 +68,10 @@ export function usePolling<T>(path: string | null, intervalMs: number): Polled<T
   }, [path]);
 
   useEffect(() => {
-    setData(null);
+    if (shownKey.current !== resetKey) {
+      shownKey.current = resetKey;
+      setData(null);
+    }
     load();
     if (intervalMs <= 0) return;
     const timer = window.setInterval(() => {
@@ -77,7 +83,7 @@ export function usePolling<T>(path: string | null, intervalMs: number): Polled<T
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [load, intervalMs]);
+  }, [load, intervalMs, resetKey]);
 
   return { data, error, loading, fetchedAt, refresh: load };
 }

@@ -17,7 +17,8 @@ export interface TabProps {
 /** Sekme verisi: tick değişince yeniden çekilir. */
 export function useFin<T>(path: string | null, tick: number) {
   const sep = path?.includes("?") ? "&" : "?";
-  return usePolling<T>(path ? `${path}${sep}_=${tick}` : null, 0);
+  // Kayıttan sonraki yenilemede (yalnız tick değişir) eski veri ekranda kalır
+  return usePolling<T>(path ? `${path}${sep}_=${tick}` : null, 0, path);
 }
 
 export function CompanyTag({ id }: { id: CompanyId | null }) {

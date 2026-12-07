@@ -411,7 +411,7 @@ def test_categorize_priority_direction_scope_and_boundaries() -> None:
         _rule("ups ", "kargo", direction="out", source="system", id=2),
         _rule("consult", "danismanlik", direction="out", source="system", id=3),
         _rule("aspol print inc", "uretici", match="exact", direction="out", source="user", id=4),
-        _rule("stripe payout", "proje", direction="in", source="user", id=5),
+        _rule("stripe payout", "diger_gir", direction="in", source="user", id=5),
         _rule("vendoways llc", "satis", match="exact", direction="in", company_id="gmbh", source="user", id=6),
     ]
     stripe = _tx("llc", date(2026, 9, 1), "100", description="STRIPE PAYOUT")

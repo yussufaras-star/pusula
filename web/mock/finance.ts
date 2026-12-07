@@ -29,7 +29,6 @@ const COMPANIES: Company[] = [
 
 const CATEGORIES: Category[] = [
   ["satis", "Satış / Platform geliri", "in", 1],
-  ["proje", "Proje geliri", "in", 2],
   ["diger_gir", "Diğer giriş", "in", 3],
   ["kargo", "Kargo / Lojistik", "out", 11],
   ["maas", "Maaş + SGK + Vergi", "out", 12],
