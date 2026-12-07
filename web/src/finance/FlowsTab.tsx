@@ -113,7 +113,7 @@ export function FlowsTab({ scope, start, end, meta, tick }: TabProps) {
         </div>
       ) : null}
 
-      <UncategorizedCard scope={scope} meta={meta} tick={tick + local} onChanged={changed} />
+      <UncategorizedCard scope={scope} start={start} end={end} meta={meta} tick={tick + local} onChanged={changed} />
       <RulesCard meta={meta} tick={tick + local} onChanged={changed} />
 
       <section className="card">

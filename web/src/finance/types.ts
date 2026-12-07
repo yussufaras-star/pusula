@@ -307,6 +307,10 @@ export interface UncategorizedRow {
   label: string;
   count: number;
   usd: number;
+  first: string;
+  last: string;
+  /** En yeni 50 hareket */
+  txs: { id: number; account: string; booked_at: string; amount: number; currency: string; amount_usd: number; description: string }[];
 }
 
 export interface Uncategorized {
