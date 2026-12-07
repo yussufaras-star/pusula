@@ -153,14 +153,6 @@ export interface Projection extends FxMeta {
   items: PlannedItem[];
 }
 
-export interface Intercompany extends FxMeta {
-  matrix: { from: CompanyId; to: CompanyId; usd: number }[];
-  pairs: { a: CompanyId; b: CompanyId; a_to_b: number; b_to_a: number; net: number }[];
-  unmatched_outgoing: Tx[];
-  unmatched_incoming: Tx[];
-  transactions: Tx[];
-}
-
 export type SectionKey = "current_assets" | "noncurrent_assets" | "current_liabilities" | "longterm_liabilities" | "equity";
 
 export interface SnapshotLine {
