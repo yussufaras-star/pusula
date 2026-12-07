@@ -6,7 +6,7 @@ kategori / şirketler arası düzeltmesi dahil, hiç değişmez.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Sequence, Set
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -197,8 +197,10 @@ def import_statement(
     companies: Sequence[FinCompany],
     update_balance: bool,
     now: datetime,
+    skip_ids: Set[str] = frozenset(),
 ) -> ImportResult:
-    """Ekstre hareketlerini ekler; bakiye istenirse en geç satırdan güncellenir."""
+    """Ekstre hareketlerini ekler; bakiye istenirse en geç satırdan güncellenir.
+    skip_ids: başka kaynaktan zaten yazılmış satırlar (eklenmez, bakiyeye girer)."""
     rows = [
         classify(
             account,
@@ -212,6 +214,7 @@ def import_statement(
             companies,
         )
         for t in parsed.txs
+        if t.external_id not in skip_ids
     ]
     inserted = insert_transactions(conn, account, rows, "csv")
     balance = parsed.last_balance if update_balance else None
@@ -236,7 +239,7 @@ def import_statement(
             "UPDATE fin_accounts SET last_synced_at = %s, sync_error = NULL WHERE id = %s",
             (now, account.id),
         )
-    return ImportResult(inserted=inserted, duplicates=len(rows) - inserted, balance=balance)
+    return ImportResult(inserted=inserted, duplicates=len(parsed.txs) - inserted, balance=balance)
 
 
 # --- senkron durumu ------------------------------------------------------------------

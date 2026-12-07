@@ -1,0 +1,199 @@
+"""Tablo olmayan ekstre: ekran görüntüsü / PDF / Word / düz metin → hareketler."""
+
+import io
+import shutil
+import zipfile
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from pusula.db.models import FinAccount
+from pusula.finance import drive, ocr
+from pusula.finance.statement import apply_mapping, card_signs
+
+D = Decimal
+
+# Koyu tema mobil ekran görüntüsünün OCR çıktısı (Tesseract --psm 6 benzeri):
+# tarih ve tutar aynı satırda, açıklama altta; en üstteki vurgulu satırın tarihi soluk.
+CARD_OCR = """
+07.12.2026 - 10:14 ©
+Kredi Kartı Borç Ödeme +254.139,65 TL
+06.12.2026 © 869,00 TL ©
+APPLE.COM/BILL CORK IRL
+05.12.2026 © 21.329,80 TL
+FACEBK *39TJWHNNH4 DUBLIN IRL
+05.12.2026 [6] 1.740,00 TL
+IYZICO/PARASUT.COM ISTANBUL TR
+03.12.2026 41.498,00 TL
+MEDIA SATURN TR DIJITAL ISTANBUL TR
+01.12.2026 © 3.720,77 TL
+GOOGLE *ADS2969223796 DUBLIN 4 IRL
+"""
+
+
+def _parsed(text: str, bank: bool):
+    sheet = ocr.to_sheet([text], bank)
+    parsed = apply_mapping(sheet, ocr.MAPPING)
+    return parsed if bank else card_signs(parsed)
+
+
+def test_card_screenshot_text() -> None:
+    parsed = _parsed(CARD_OCR, bank=False)
+    got = [(t.booked_at, t.amount, t.description) for t in parsed.txs]
+    assert got == [
+        (date(2026, 12, 7), D("254139.65"), "Kredi Kartı Borç Ödeme"),  # borç ödemesi karta giriş
+        (date(2026, 12, 6), D("-869.00"), "APPLE.COM/BILL CORK IRL"),
+        (date(2026, 12, 5), D("-21329.80"), "FACEBK *39TJWHNNH4 DUBLIN IRL"),
+        (date(2026, 12, 5), D("-1740.00"), "6 IYZICO/PARASUT.COM ISTANBUL TR"),
+        (date(2026, 12, 3), D("-41498.00"), "MEDIA SATURN TR DIJITAL ISTANBUL TR"),
+        (date(2026, 12, 1), D("-3720.77"), "GOOGLE *ADS2969223796 DUBLIN 4 IRL"),
+    ]
+
+
+def test_amount_without_readable_date_is_not_glued_to_previous_row() -> None:
+    text = """
+06.12.2026 869,00 TL
+APPLE.COM/BILL CORK IRL
++254.139,65 TL
+Kredi Kartı Borç Ödeme
+05.12.2026 1.740,00 TL
+IYZICO
+"""
+    parsed = _parsed(text, bank=False)
+    assert [(t.booked_at, t.amount) for t in parsed.txs] == [
+        (date(2026, 12, 6), D("-869.00")),
+        (date(2026, 12, 5), D("-1740.00")),
+    ]
+
+
+def test_bank_pdf_text_takes_balance_and_infers_sign() -> None:
+    text = """
+VakıfBank Hesap Hareketleri                       Sayfa 1
+Tarih        Açıklama                         Tutar        Bakiye
+01.12.2026   EFT GELEN REXVEN                 10.000,00    12.843,22
+02.12.2026   VERGİ ÖDEMESİ                     5.000,00     7.843,22
+03.12.2026   HAVALE                            1.000,00     8.843,22
+"""
+    parsed = _parsed(text, bank=True)
+    assert [(t.amount, t.balance) for t in parsed.txs] == [
+        (D("10000.00"), D("12843.22")),
+        (D("-5000.00"), D("7843.22")),
+        (D("1000.00"), D("8843.22")),
+    ]
+    assert parsed.last_balance == D("8843.22")
+
+
+def test_merge_reads_keeps_rows_seen_in_either_read() -> None:
+    a = [[date(2026, 12, 6), "APPLE", D("869.00"), None]]
+    b = [[date(2026, 12, 6), "APPLE.COM/BILL", D("869.00"), None], [date(2026, 12, 7), "Borç Ödeme", D("254139.65"), None]]
+    merged = ocr.merge_reads([a, b])
+    assert [(r[1], r[2]) for r in merged] == [("APPLE.COM/BILL", D("869.00")), ("Borç Ödeme", D("254139.65"))]
+
+
+def _pdf(lines: list[str]) -> bytes:
+    """Gömülü metinli en küçük PDF (Helvetica)."""
+    content = "BT /F1 10 Tf 40 800 Td 14 TL " + " ".join(f"({line}) Tj T*" for line in lines) + " ET"
+    objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        f"<< /Length {len(content)} >>\nstream\n{content}\nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out = io.BytesIO()
+    out.write(b"%PDF-1.4\n")
+    offsets = []
+    for i, obj in enumerate(objects, 1):
+        offsets.append(out.tell())
+        out.write(f"{i} 0 obj\n{obj}\nendobj\n".encode("latin-1"))
+    xref = out.tell()
+    out.write(f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode())
+    for off in offsets:
+        out.write(f"{off:010d} 00000 n \n".encode())
+    out.write(f"trailer << /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF".encode())
+    return out.getvalue()
+
+
+def test_pdf_with_text_is_read_without_ocr() -> None:
+    data = _pdf(["Tarih Aciklama Tutar", "06.12.2026 APPLE.COM/BILL 869,00 TL", "05.12.2026 FACEBK 21.329,80 TL"])
+    sheet, mapping = drive.read_any("ekstre.pdf", data, bank=False)
+    parsed = card_signs(apply_mapping(sheet, mapping))
+    assert [(t.booked_at, t.amount) for t in parsed.txs] == [
+        (date(2026, 12, 6), D("-869.00")),
+        (date(2026, 12, 5), D("-21329.80")),
+    ]
+
+
+def test_word_and_plain_text() -> None:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as z:
+        z.writestr(
+            "word/document.xml",
+            "<w:document><w:body><w:tbl><w:tr><w:tc><w:p><w:r><w:t>06.12.2026</w:t></w:r></w:p></w:tc>"
+            "<w:tc><w:p><w:r><w:t>APPLE</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>869,00</w:t></w:r></w:p></w:tc>"
+            "</w:tr></w:tbl></w:body></w:document>",
+        )
+    sheet, mapping = drive.read_any("ekstre.docx", buffer.getvalue(), bank=False)
+    assert [(t.description, t.amount) for t in apply_mapping(sheet, mapping).txs] == [("APPLE", D("869.00"))]
+    sheet, mapping = drive.read_any("not.txt", "Merhaba\n06.12.2026 APPLE 869,00 TL\n".encode(), bank=False)
+    assert len(apply_mapping(sheet, mapping).txs) == 1
+
+
+class _Conn:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def execute(self, sql, params):
+        class R:
+            def fetchall(_):
+                return self.rows
+
+        return R()
+
+
+def test_known_ids_skip_rows_already_in_account_by_day_and_amount() -> None:
+    """Görselden okunmuş gün sonra Excel'le gelince yalnız eksik adet eklenir."""
+    account = FinAccount(id=21, company_id="tr", name="K", institution="KuveytTürk", currency="TRY", provider="csv", type="card")
+    text = "01.12.2026 144,00 TL\nSHIPINK\n01.12.2026 144,00 TL\nSHIPINK\n01.12.2026 102,00 TL\nSHIPINK\n"
+    parsed = _parsed(text, bank=False)
+    skip = drive.known_ids(_Conn([(date(2026, 12, 1), D("-144.00"), 1)]), account, parsed)
+    kept = [t.amount for t in parsed.txs if t.external_id not in skip]
+    assert kept == [D("-144.00"), D("-102.00")]
+
+
+@pytest.mark.skipif(shutil.which("tesseract") is None, reason="Tesseract yok (CI'da kurulur)")
+def test_real_ocr_on_dark_screenshot() -> None:
+    from PIL import Image, ImageDraw, ImageFont
+
+    font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    font = ImageFont.truetype(font_path, 26) if shutil.os.path.exists(font_path) else ImageFont.load_default()
+    rows = [
+        ("06.12.2026", "869,00 TL", "APPLE.COM/BILL CORK IRL"),
+        ("05.12.2026", "21.329,80 TL", "FACEBK DUBLIN IRL"),
+        ("03.12.2026", "41.498,00 TL", "MEDIA SATURN TR DIJITAL ISTANBUL TR"),
+    ]
+    image = Image.new("RGB", (980, 120 + 100 * len(rows)), (30, 30, 30))
+    draw = ImageDraw.Draw(image)
+    # Vurgulu (açık zeminli) ilk satır: kart borç ödemesi
+    draw.rectangle((5, 10, 975, 100), fill=(227, 242, 253))
+    draw.text((30, 20), "07.12.2026", fill=(120, 140, 160), font=font)
+    draw.text((700, 35), "+254.139,65 TL", fill=(76, 175, 80), font=font)
+    draw.text((30, 60), "Kredi Kartı Borç Ödeme", fill=(120, 140, 160), font=font)
+    for i, (day, amount, desc) in enumerate(rows):
+        y = 120 + 100 * i
+        draw.text((30, y), day, fill=(255, 255, 255), font=font)
+        draw.text((720, y + 15), amount, fill=(255, 255, 255), font=font)
+        draw.text((30, y + 40), desc, fill=(200, 200, 200), font=font)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    sheet, mapping = drive.read_any("ekran.png", buffer.getvalue(), bank=False)
+    parsed = card_signs(apply_mapping(sheet, mapping))
+    got = {(t.booked_at, t.amount) for t in parsed.txs}
+    raw = "\n=====\n".join(ocr.image_texts(buffer.getvalue()))
+    assert {
+        (date(2026, 12, 6), D("-869.00")),
+        (date(2026, 12, 5), D("-21329.80")),
+        (date(2026, 12, 3), D("-41498.00")),
+    } <= got, raw
+    assert all(t.booked_at.year == 2026 for t in parsed.txs)
