@@ -76,6 +76,18 @@ def test_keys_come_from_env_global_or_company_scoped(monkeypatch, provider, glob
     assert provider_secret(account, scoped_name.rsplit("_", 1)[0], global_name) == "sirkete-ozel"
 
 
+def test_other_company_never_falls_back_to_llc_key(monkeypatch) -> None:
+    from pusula.finance.providers.base import MissingEnvError, provider_secret
+
+    gmbh = _account("stripe").model_copy(update={"company_id": "gmbh", "credential_key": "GMBH"})
+    monkeypatch.setenv("STRIPE_RESTRICTED_KEY", "llc-anahtari")
+    monkeypatch.delenv("STRIPE_KEY_GMBH", raising=False)
+    with pytest.raises(MissingEnvError, match="STRIPE_KEY_GMBH"):
+        provider_secret(gmbh, "STRIPE_KEY", "STRIPE_RESTRICTED_KEY")
+    monkeypatch.setenv("STRIPE_KEY_GMBH", "gmbh-anahtari")
+    assert provider_secret(gmbh, "STRIPE_KEY", "STRIPE_RESTRICTED_KEY") == "gmbh-anahtari"
+
+
 def test_no_key_literals_in_provider_code() -> None:
     from pathlib import Path
     import re
