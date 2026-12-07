@@ -32,7 +32,7 @@ NOT_EXPENSE = frozenset({"cuzdan", "cuzdan_iade", "uretici", "kargo"})
 # Hizmet ücreti iadesi gider değil, hizmet gelirinden düşer
 SERVICE_REFUND = "hizmet_iade"
 PARTNER = "ortak"
-OTHER_INCOME = frozenset({"proje", "diger_gir"})
+OTHER_INCOME = frozenset({"diger_gir"})
 SERVICE_BANK = "satis"
 WON_STAGE = "Kapandı Kazanıldı"
 # CRM paketleri → gelir satırı (eşleşmeyen: Danışmanlık ve diğer)

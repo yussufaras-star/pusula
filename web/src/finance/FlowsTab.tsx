@@ -8,13 +8,12 @@ import { COMPANY_SHORT, day, money, short, usd } from "./format";
 import type { CompanyId, Flows, Meta, Tx } from "./types";
 import { CompanyTag, FxNote, Loading, useFin, type TabProps } from "./ui";
 
-type Kind = "all" | "in" | "out" | "transfer" | "uncategorized";
+type Kind = "all" | "in" | "out" | "transfer";
 const KINDS: { key: Kind; label: string }[] = [
   { key: "all", label: "Tümü" },
   { key: "in", label: "Giriş" },
   { key: "out", label: "Çıkış" },
   { key: "transfer", label: "Transfer" },
-  { key: "uncategorized", label: "Kategorisiz" },
 ];
 const PAGE = 100;
 
