@@ -108,16 +108,23 @@ def require_env(name: str) -> str:
     return value
 
 
+# Ortak adlı anahtarlar (MERCURY_API_TOKEN, STRIPE_RESTRICTED_KEY…) LLC'nindir.
+GLOBAL_KEY_OWNER = "LLC"
+
+
 def provider_secret(account: FinAccount, scoped_prefix: str, global_name: str) -> str:
     """Sağlayıcı anahtarı yalnız ortam değişkeninden: önce şirkete özel
-    <scoped_prefix>_<KEY> (ör. ikinci bir şirketin ayrı token'ı), yoksa
-    ortak ad (ör. MERCURY_API_TOKEN). Değer koda veya DB'ye yazılmaz."""
-    scoped = f"{scoped_prefix}_{cred_key(account)}"
-    for name in (scoped, global_name):
+    <scoped_prefix>_<KEY> (ör. GmbH'nin ayrı Stripe anahtarı). Ortak ada
+    (ör. MERCURY_API_TOKEN) yalnız LLC hesabı düşer: başka şirketin anahtarı
+    eksikse LLC'nin hareketleri o şirkete yazılmasın. Değer koda veya DB'ye yazılmaz."""
+    key = cred_key(account)
+    scoped = f"{scoped_prefix}_{key}"
+    names = (scoped, global_name) if key == GLOBAL_KEY_OWNER else (scoped,)
+    for name in names:
         value = os.environ.get(name, "").strip()
         if value:
             return value
-    raise MissingEnvError(f"Eksik ortam değişkeni: {global_name}")
+    raise MissingEnvError(f"Eksik ortam değişkeni: {names[-1]}")
 
 
 def cred_key(account: FinAccount) -> str:
