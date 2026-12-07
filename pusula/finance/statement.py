@@ -139,6 +139,30 @@ def _read_xlsx(data: bytes) -> list[list[Cell]]:
         book.close()
 
 
+def _read_xls(data: bytes) -> list[list[Cell]]:
+    """Eski Excel (OLE2 .xls): Garanti internet şubesi bu biçimde verir."""
+    import xlrd
+
+    try:
+        book = xlrd.open_workbook(file_contents=data)
+    except Exception as exc:  # xlrd bozuk dosyada çeşitli hatalar fırlatır
+        raise StatementError("Excel (.xls) dosyası okunamadı") from exc
+    sheet = book.sheet_by_index(0)
+    rows: list[list[Cell]] = []
+    for r in range(sheet.nrows):
+        row: list[Cell] = []
+        for c in range(sheet.ncols):
+            cell = sheet.cell(r, c)
+            if cell.ctype == xlrd.XL_CELL_DATE:
+                row.append(xlrd.xldate.xldate_as_datetime(cell.value, book.datemode))
+            elif cell.ctype in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK):
+                row.append(None)
+            else:
+                row.append(cell.value)
+        rows.append(row)
+    return rows
+
+
 def read_rows(filename: str, data: bytes) -> list[list[Cell]]:
     """Dosya → ham satırlar. Biçim uzantıdan değil içerikten anlaşılır."""
     if not data:
@@ -148,7 +172,7 @@ def read_rows(filename: str, data: bytes) -> list[list[Cell]]:
     if data.startswith(ZIP_MAGIC):
         return _read_xlsx(data)
     if data.startswith(OLE2_MAGIC):
-        raise StatementError("Eski .xls biçimi okunamıyor; ekstreyi XLSX veya CSV olarak indirin")
+        return _read_xls(data)
     text = _decode(data)
     if re.match(r"\s*<", text) and re.search(r"<t[rd][\s>]", text, re.I):
         parser = _TableParser()

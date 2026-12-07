@@ -255,8 +255,32 @@ def test_html_table_saved_as_xls() -> None:
     assert [(t.description, t.amount) for t in parsed.txs] == [("EFT GELEN", D("1000.00"))]
 
 
-def test_binary_xls_and_headerless_files_are_rejected() -> None:
-    with pytest.raises(StatementError, match="XLSX veya CSV"):
+def test_binary_xls_is_read() -> None:
+    import xlwt
+
+    book = xlwt.Workbook()
+    sheet = book.add_sheet("Hareketler")
+    sheet.write(0, 0, "Garanti BBVA Hesap Hareketleri")
+    for c, h in enumerate(("Tarih", "Açıklama", "Tutar", "Bakiye")):
+        sheet.write(2, c, h)
+    sheet.write(3, 0, datetime(2026, 12, 5), xlwt.easyxf(num_format_str="DD.MM.YYYY"))
+    sheet.write(3, 1, "EFT GELEN")
+    sheet.write(3, 2, 1000.5)
+    sheet.write(3, 3, 2500.0)
+    buffer = io.BytesIO()
+    book.save(buffer)
+    parsed_sheet = find_header(read_rows("ekstre.xls", buffer.getvalue()))
+    mapping = guess_mapping(parsed_sheet.header)
+    assert mapping is not None
+    parsed = apply_mapping(parsed_sheet, mapping)
+    assert [(t.booked_at, t.description, t.amount) for t in parsed.txs] == [
+        (date(2026, 12, 5), "EFT GELEN", D("1000.50"))
+    ]
+    assert parsed.last_balance == D("2500.00")
+
+
+def test_broken_xls_and_headerless_files_are_rejected() -> None:
+    with pytest.raises(StatementError, match="xls"):
         read_rows("eski.xls", b"\xd0\xcf\x11\xe0" + b"\x00" * 100)
     with pytest.raises(StatementError, match="Başlık"):
         find_header(read_rows("x.csv", b"a;b\n1;2\n"))
