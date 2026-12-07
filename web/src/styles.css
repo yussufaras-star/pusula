@@ -5727,6 +5727,40 @@ details.cp-details[open] > summary h2::before {
   max-width: 480px;
 }
 
+.lc-drafts summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.lc-drafts[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lc-draft {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.lc-draft-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: baseline;
+  margin-bottom: 8px;
+}
+
+.lc-draft-body {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+
 .lc-days input {
   width: 76px;
   padding: 6px 10px;

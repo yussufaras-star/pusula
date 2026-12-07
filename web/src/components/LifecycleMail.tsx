@@ -2,12 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 
 import { api, ApiError } from "../api";
 import { crmContact, int } from "../format";
+import { type Anchor, type Audience, type Preset, PRESETS } from "./lifecycleDrafts";
 
 // Müşteriyi elde tutma ekibi (Retention.tsx ile aynı).
 const TEAM = ["Nihat Kemer", "Burcu Özkan"];
 
-type Anchor = "baslangic" | "bitis";
-type Audience = "hepsi" | "yeni" | "yenileyen";
 const AUDIENCE_LABEL: Record<Audience, string> = {
   hepsi: "Tüm aboneler",
   yeni: "Yalnız yeni müşteriler",
@@ -66,15 +65,6 @@ interface Draft {
   active: boolean;
 }
 
-// Nihat'ın talebindeki akış (destek #3): şablonu kişi seçer.
-const PRESETS: { label: string; draft: Omit<Draft, "template_id" | "owner_name" | "active"> }[] = [
-  { label: "Onboarding", draft: { name: "Hoş geldiniz · onboarding", anchor: "baslangic", days: 0, audience: "yeni" } },
-  { label: "1. ay", draft: { name: "1. ay · her şey yolunda mı", anchor: "baslangic", days: 30, audience: "hepsi" } },
-  { label: "3. ay", draft: { name: "3. ay · mağaza ve satışlar", anchor: "baslangic", days: 90, audience: "hepsi" } },
-  { label: "6. ay", draft: { name: "6. ay · takıldığınız bir şey var mı", anchor: "baslangic", days: 180, audience: "hepsi" } },
-  { label: "Yenileme teklifi", draft: { name: "Bitişe 1 ay · yenileme teklifi", anchor: "bitis", days: 30, audience: "hepsi" } },
-];
-
 const EMPTY: Draft = { name: "", anchor: "baslangic", days: 0, audience: "hepsi", owner_name: "", template_id: "", active: true };
 const STATUS: Record<SendRow["status"], [string, string]> = {
   teslim: ["good", "Gönderildi"],
@@ -92,6 +82,7 @@ export function LifecycleMail() {
   const [templates, setTemplates] = useState<Template[] | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
+  const [preset, setPreset] = useState<Preset | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   const [sends, setSends] = useState<SendRow[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -129,15 +120,17 @@ export function LifecycleMail() {
     return [...out.entries()];
   }, [templates]);
 
-  function startNew(preset?: (typeof PRESETS)[number]) {
+  function startNew(p?: Preset) {
     setEditing(null);
+    setPreset(p ?? null);
     setErr(null);
     // Yeni müşterinin sahibi çoğu zaman satan temsilcidir: varsayılan tüm sahipler.
-    setDraft({ ...EMPTY, ...(preset?.draft ?? {}) });
+    setDraft({ ...EMPTY, ...(p?.draft ?? {}) });
   }
 
   function startEdit(s: Step) {
     setEditing(s.id);
+    setPreset(null);
     setErr(null);
     setDraft({
       name: s.name,
@@ -399,6 +392,7 @@ export function LifecycleMail() {
                 ))}
               </select>
             </label>
+            {preset ? <DraftText preset={preset} /> : null}
             <div className="ticket-actions">
               <button className="btn" disabled={busy} onClick={() => { setDraft(null); setEditing(null); }}>
                 Vazgeç
@@ -408,7 +402,8 @@ export function LifecycleMail() {
               </button>
             </div>
             <p className="muted fn-note">
-              Şablonu önce Zoho'da (Kişiler modülü) yazın; “Kendime test gönder” için yukarıdaki toplu maili kullanabilirsiniz.
+              Şablonu önce Zoho'da yazın: Ayarlar → Şablonlar → E-posta Şablonları → Kişiler → yeni şablon; taslağı yapıştırıp
+              kaydedin, sonra burada seçin. “Kendime test gönder” için yukarıdaki toplu maili kullanabilirsiniz.
               Fiyat teklifi ve kampanya içeren mailler için müşterinin İYS izni gerekir.
             </p>
           </div>
@@ -427,7 +422,55 @@ export function LifecycleMail() {
             </button>
           </div>
         )}
+
+        {!draft ? (
+          <details className="lc-drafts">
+            <summary>Mail taslakları · ödeme döneminden önce üç durum maili + yenileme</summary>
+            <p className="muted fn-note">
+              Takvim: hoş geldiniz (ilk gün) → 1. ay mağazanızı açtınız mı → 4. ay satışlar nasıl → 9. ay memnuniyet (yenileme
+              kararından önce sorunu çözmeye zaman kalsın) → bitişe 1 ay kala yenileme. Her mailde sorunlar için elde tutma
+              operasyonu sorumlusu Yusuf Aras'ın adresi var. Yanıtlar gönderenin (adımı kuran kişinin) gelen kutusuna düşer.
+            </p>
+            {PRESETS.map((p) => (
+              <DraftText key={p.key} preset={p} />
+            ))}
+          </details>
+        ) : null}
       </div>
     </section>
+  );
+}
+
+
+/** Taslak: Zoho şablonuna yapıştırılacak konu ve metin, kopyala düğmeli. */
+function DraftText({ preset }: { preset: Preset }) {
+  const [copied, setCopied] = useState<string | null>(null);
+
+  async function copy(what: "konu" | "metin", text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(what);
+      window.setTimeout(() => setCopied(null), 1500);
+    } catch {
+      setCopied(null);
+    }
+  }
+
+  return (
+    <div className="lc-draft">
+      <div className="lc-draft-head">
+        <b>{preset.label}</b>
+        <span className="muted">
+          Konu: {preset.subject}
+        </span>
+        <button className="link-btn" onClick={() => copy("konu", preset.subject)}>
+          {copied === "konu" ? "kopyalandı" : "konuyu kopyala"}
+        </button>
+        <button className="link-btn" onClick={() => copy("metin", preset.body)}>
+          {copied === "metin" ? "kopyalandı" : "metni kopyala"}
+        </button>
+      </div>
+      <pre className="lc-draft-body">{preset.body}</pre>
+    </div>
   );
 }
