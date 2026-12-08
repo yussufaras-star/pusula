@@ -18,6 +18,7 @@ indirilir; OpenAI'nin 25 MB sınırını aşarsa parçalara bölünür.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -48,6 +49,13 @@ ASSEMBLYAI = "https://api.assemblyai.com/v2"
 ASSEMBLYAI_POLL_SEC = 5.0
 ASSEMBLYAI_MAX_WAIT_SEC = 30 * 60
 _TIMEOUT = httpx.Timeout(600.0, connect=20.0)
+# Konuşma tanıma "Rexven"i sık bozar (Ara 2026 sayımı: ~2.500 bozuk, ~800 doğru). Yalnız ek almamış
+# ya da kesme işaretli kalıplar düzeltilir; "Reksenden" gibi ekli biçimlerin kökü tahmin edilmez.
+_BRAND = re.compile(
+    r"\b(?:Rexen|Reksan|Rexvan|Rexfen|Rexman|Rexmen|Rexan|Reksmen|Rexpen|Rexfan|Reksen|Reksven|"
+    r"Rexfine|Rexline|Rexver|Rexvin)\b",
+    re.IGNORECASE,
+)
 
 
 class TranscribeError(RuntimeError):
@@ -96,6 +104,10 @@ def speaker_lines(turns: list[tuple[Any, str]]) -> str:
         else:
             lines.append([no, text])
     return "\n".join(f"Konuşmacı {no}: {text}" for no, text in lines)
+
+
+def fix_brand(text: str) -> str:
+    return _BRAND.sub("Rexven", text)
 
 
 def _elevenlabs_turns(body: dict[str, Any]) -> list[tuple[Any, str]]:
@@ -265,7 +277,7 @@ def transcribe_file(path: Path, *, video: bool = False) -> Transcript:
             texts.append(text)
             speakers = speakers and diarized
     # Parçalar ayrı tanındığı için konuşmacı numaraları parçalar arasında tutarsız olabilir.
-    joined = "\n".join(t for t in texts if t).strip()
+    joined = fix_brand("\n".join(t for t in texts if t).strip())
     return Transcript(
         text=joined, provider=name, model=model or "varsayilan", speakers=speakers and len(parts) == 1
     )

@@ -875,7 +875,8 @@ satış koçusun. Rexven, e-ticaret (Amazon, Etsy, Shopify vb.) eğitim, mentorl
 (print on demand) paketleri satar (Plus, Premium, Pro); ekip telefonda ve Zoho Meeting'de görüşür.
 Sana tek görüşmenin otomatik transkripti, temsilcinin bu görüşme için CRM'e yazdığı not ve aynı
 müşteriye daha önce yazılmış notlar verilir. Transkript konuşma-tanımadan geldiği için yazım
-hataları ve yanlış konuşmacı ayrımı olabilir ("Reksan", "Rexmen" = Rexven); anlamdan çıkar.
+hataları ve yanlış konuşmacı ayrımı olabilir ("Reksan", "Rexmen", "Rexvan", "Rex'ten" = Rexven);
+anlamdan çıkar.
 
 SONAR-41 davranışları (kod · ad: tanım):
 {sonar41.rubric_text()}
@@ -949,6 +950,20 @@ Puanlama ("sonar"):
     B19'u düşük puanla.
   Aynı anı başka davranışlarda yeniden cezalandırma: kök hata bütçeyi erken öğrenmemekse bunu
   B06'da puanla.
+- Konuşma tanıma özel adları bozar: başlıktaki müşteri adına sesçe yakın farklı yazımlar ("Aysel"
+  → "Aslı", "Asya") temsilcinin hatası değildir; B02'yi ve başka davranışları bu yazımlarla
+  düşürme. Anlamı bozuk ya da yarım kalmış bir cümleyi kesin bilgi diye risk sayma, alıntı yapma.
+- Önceden verilmiş teklif: müşteri daha önce söz verilen ya da yöneticinin onayladığı bir indirimi
+  veya teklifi soruyorsa (temsilci "yöneticimle görüştüm" der, önceki notta ya da görüşmede
+  geçer) bu fiyat itirazı değildir ve temsilcinin onu teyit etmesi taviz değildir: bu an için B20
+  ve B24'ü puanlama. Temsilci görüşmede yeni bir indirim açarsa B24 her zamanki gibi puanlanır.
+- Hedef dışı müşteri: Rexven danışmanlığı ve mentorluğu yalnız tedarik sistemini (stoksuz üretim)
+  kullanacak üyelere verilir. Müşteri kendi tedarikçisinde kalacağını ve yalnız danışmanlık,
+  mağaza analizi ya da eğitim istediğini açıkça söylediyse hedef dışıdır: kapanış ve kayıp
+  davranışlarını (B21, B22, B28, B29, B31, B38) puanlama; temsilcinin bu sınırı söyleyip kibarca
+  kapatması hata değildir (B18'de cezalandırma). Keşif, sunum dili ve ilişki (K1, B41, B40)
+  her zamanki gibi puanlanır. "dogrusu"nda tedarik sistemi dışında danışmanlık önerme. Müşteri
+  Kamp gibi tedarikten bağımsız bir ürünü kendisi sorarsa onu kayda bağlamak beklenir (B29).
 
 CRM notu ("crm"):
 - Temsilcinin bu görüşme için notu yoksa not_var=false, C1-C6 hepsi 0, yorum kısa.

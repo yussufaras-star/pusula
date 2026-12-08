@@ -7,7 +7,7 @@ from pusula import conversations as cv
 from pusula import sonar41
 from pusula.metrics import TZ
 from pusula.recordings import call_uuid
-from pusula.transcribe import _elevenlabs_turns, speaker_lines
+from pusula.transcribe import _elevenlabs_turns, fix_brand, speaker_lines
 
 UUID = "ba6693bf-e3ad-4682-a6d5-72aae688785d"
 T0 = datetime(2026, 10, 14, 15, 0, tzinfo=TZ)
@@ -54,6 +54,11 @@ def test_week_bounds_are_istanbul_monday_to_monday() -> None:
 def test_speaker_lines_merges_runs_and_renumbers() -> None:
     text = speaker_lines([("spk_7", "Merhaba"), ("spk_7", "nasılsınız?"), (0, "İyiyim"), ("spk_7", " ")])
     assert text == "Konuşmacı 1: Merhaba nasılsınız?\nKonuşmacı 2: İyiyim"
+
+
+def test_fix_brand_repairs_misheard_rexven() -> None:
+    text = "Rexvan pilavı, Rexfine'da indirim, REKSMEN ekibi; rekabet ve Reksenden aynı kalır."
+    assert fix_brand(text) == "Rexven pilavı, Rexven'da indirim, Rexven ekibi; rekabet ve Reksenden aynı kalır."
 
 
 def test_elevenlabs_words_become_turns() -> None:
@@ -382,3 +387,11 @@ def test_scoring_rules_shared_with_retention_team() -> None:
     replaced = ("- musteri.ilgi", "- Transkript satış görüşmesi değilse")
     missing = [r for r in rules if not r.startswith(replaced) and r not in cv.ANALYSIS_SYSTEM_ELDE]
     assert missing == []
+
+
+def test_serkan_objection_rules_in_both_teams() -> None:
+    # Serkan Şahin itirazları (8 Aralık 2026): isim yazımı, önceden onaylı indirim, hedef dışı müşteri.
+    for system in (cv.ANALYSIS_SYSTEM, cv.ANALYSIS_SYSTEM_ELDE):
+        assert "temsilcinin hatası değildir" in system
+        assert "Önceden verilmiş teklif" in system
+        assert "yalnız tedarik sistemini (stoksuz üretim)" in system
