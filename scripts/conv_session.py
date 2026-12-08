@@ -52,7 +52,7 @@ def _pending(conn: Any, limit: int | None) -> list[dict[str, Any]]:
 
 def export(out: Path, batch: int, limit: int | None) -> dict[str, Any]:
     from pusula.conversations import (
-        ANALYSIS_SCHEMA, ANALYSIS_SYSTEM, ANALYSIS_SYSTEM_ELDE, ELDE, _prompt, call_notes, team_of,
+        ANALYSIS_SCHEMA, ANALYSIS_SYSTEM, ANALYSIS_SYSTEM_ELDE, ELDE, _prompt, analysis_team, call_notes,
     )
     from pusula.panel_data import connect
 
@@ -65,7 +65,7 @@ def export(out: Path, batch: int, limit: int | None) -> dict[str, Any]:
         prompts = [
             {
                 "id": i["id"],
-                "system": "system_elde.md" if team_of(i.get("rep_id")) == ELDE else "system.md",
+                "system": "system_elde.md" if analysis_team(conn, i) == ELDE else "system.md",
                 "prompt": _prompt(i, call_notes(conn, i)),
             }
             for i in items
