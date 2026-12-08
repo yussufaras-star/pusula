@@ -55,7 +55,7 @@ const FILTERS: { key: Filter; label: string }[] = [
 ];
 
 // Giriş kapısı: engellenmemiş yansıya (Vercel/Netlify) kendisi yönlendirir.
-const PANEL_URL = "https://yussufaras-star.github.io/pusula/";
+const PANEL_URL = "https://pusula.rexven.com";
 const CATEGORY_LABEL: Record<string, string> = {
   sales: "Satış",
   management: "Yönetim",
