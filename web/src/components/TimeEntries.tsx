@@ -16,7 +16,8 @@ const KIND_HINT: Record<TimeEntryKind, string> = {
   mola: "Onaysız geçer. Girdiğin mola otomatik molanın yerine geçer; günde 1 sa 15 dk'yı aşan kısım kayıp sayılır.",
   egitim: "Onaya gider. Onaylanınca bu süre doluluk hesabından düşülür.",
   kesinti: "Elektrik, internet, sistem. Onaya gider; kayıp zaman olarak kalır ama şeritte sebebiyle ayrıca görünür.",
-  telafi: "Mesai dışında çalıştığın süre. Çalıştığın gün ve saati gir, hangi günün kaybını kapatacağını seç (aynı hafta). Onaya gider.",
+  telafi:
+    "Mesai dışında çalıştığın süre. Çalıştığın gün ve saati gir, hangi günün kaybını kapatacağını seç (aynı hafta). Onaya gider; o aralıkta ölçülen arama/toplantı/WhatsApp/CRM süresi kadar sayılır.",
 };
 
 const STATUS_LABEL: Record<TimeEntryStatus, string> = {
@@ -101,7 +102,12 @@ export function TimeEntryCard({ entries, day, onChange }: { entries: TimeEntry[]
               </span>
               {e.for_day ? <span>→ {dayLabel(e.for_day)} kaybı için</span> : null}
               {e.note ? <span className="muted te-note">{e.note}</span> : null}
-              <span className={`te-status ${e.status}`}>{STATUS_LABEL[e.status]}</span>
+              <span className={`te-status ${e.status}`}>
+                {STATUS_LABEL[e.status]}
+                {e.kind === "telafi" && e.status === "onayli" && e.credited_min !== null
+                  ? ` · ${minutes(e.credited_min)} sayıldı`
+                  : ""}
+              </span>
               {e.status === "bekliyor" || e.kind === "mola" ? (
                 <button className="link-btn" aria-label="Kaydı sil" onClick={() => remove(e.id)}>
                   sil
@@ -171,6 +177,7 @@ export function TimeEntryCard({ entries, day, onChange }: { entries: TimeEntry[]
 /** Yöneticiye onay bekleyen kayıtlar; Cliq'teki bağlantıyla aynı kararı verir. */
 export function PendingTimeEntries({ onDecide }: { onDecide: () => void }) {
   const [items, setItems] = useState<PendingTimeEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     api<PendingTimeEntry[]>("/api/time-entries/pending")
@@ -181,8 +188,9 @@ export function PendingTimeEntries({ onDecide }: { onDecide: () => void }) {
   useEffect(load, [load]);
 
   async function decide(id: number, approve: boolean) {
+    setError(null);
     await api(`/api/time-entries/${id}/decision`, { method: "POST", body: JSON.stringify({ approve }) }).catch(
-      () => undefined,
+      (err) => setError(err instanceof Error ? err.message : "Karar kaydedilemedi"),
     );
     load();
     onDecide();
@@ -194,7 +202,7 @@ export function PendingTimeEntries({ onDecide }: { onDecide: () => void }) {
     <section className="card">
       <div className="card-head">
         <h2>Onay bekleyen zaman kayıtları</h2>
-        <span className="hint">eğitim, kesinti ve telafi · Cliq'teki bağlantıyla aynı</span>
+        <span className="hint">eğitim, kesinti ve telafi · telafi ölçülen dolu süre kadar sayılır</span>
       </div>
       <div className="card-body">
         <ul className="te-list">
@@ -208,8 +216,22 @@ export function PendingTimeEntries({ onDecide }: { onDecide: () => void }) {
               </span>
               {e.for_day ? <span>→ {dayLabel(e.for_day)} kaybı için</span> : null}
               {e.note ? <span className="muted te-note">{e.note}</span> : null}
+              {e.olcum ? (
+                <span
+                  className={e.olcum.complete ? undefined : "muted"}
+                  title={`${e.olcum.arama} arama · ${e.olcum.whatsapp} WhatsApp · ${e.olcum.toplanti} toplantı · ${e.olcum.crm} CRM işlemi`}
+                >
+                  {e.olcum.complete
+                    ? `ölçülen ${minutes(e.olcum.dolu_dk)} / ${minutes(e.minutes)} · ${e.olcum.arama} arama → ${minutes(e.olcum.sayilacak_dk)} sayılır`
+                    : "veri henüz gelmedi · sabahki senkrondan sonra onaylanır"}
+                </span>
+              ) : null}
               <span className="te-actions">
-                <button className="btn primary sm" onClick={() => decide(e.id, true)}>
+                <button
+                  className="btn primary sm"
+                  disabled={e.olcum ? !e.olcum.complete : false}
+                  onClick={() => decide(e.id, true)}
+                >
                   Onayla
                 </button>
                 <button className="btn sm" onClick={() => decide(e.id, false)}>
@@ -219,6 +241,7 @@ export function PendingTimeEntries({ onDecide }: { onDecide: () => void }) {
             </li>
           ))}
         </ul>
+        {error ? <div className="warn-text">{error}</div> : null}
       </div>
     </section>
   );

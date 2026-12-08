@@ -63,12 +63,27 @@ export interface TimeEntry {
   minutes: number;
   /** Telafinin kaybını kapattığı gün (kaydın gününden farklıysa). */
   for_day: string | null;
+  /** Onaylı telafide sayılan (onay anında ölçülen) dakika. */
+  credited_min: number | null;
+}
+
+/** Telafi aralığının doluluk kuralıyla ölçümü (onay anında). */
+export interface MakeupMeasure {
+  dolu_dk: number;
+  sayilacak_dk: number;
+  complete: boolean;
+  data_as_of: string | null;
+  arama: number;
+  whatsapp: number;
+  toplanti: number;
+  crm: number;
 }
 
 export interface PendingTimeEntry extends TimeEntry {
   rep_id: string;
   name: string;
   day: string;
+  olcum?: MakeupMeasure;
 }
 
 /** Panelden girilen muaf süre (eğitim vb.); doluluğa girmez. */

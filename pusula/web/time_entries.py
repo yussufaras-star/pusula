@@ -3,7 +3,8 @@
 Temsilci kendi gününe mola, eğitim, kesinti ve telafi girer; eğitim, kesinti ve
 telafi yöneticiye Cliq'ten onaya düşer. Yöneticinin girdiği kayıt onaylı başlar.
 Cliq bağlantısı oturumsuz açılan imzalı karar sayfasıdır; karar sayfadaki
-düğmeyle (POST) verilir.
+düğmeyle (POST) verilir. Telafi karar anında ölçülür, ölçülen dolu süre kadar
+sayılır; veri telafinin bitişini kapsamıyorsa onaylanamaz (reddedilebilir).
 """
 
 from __future__ import annotations
@@ -75,9 +76,13 @@ def _rep_email(rep_id: str) -> str:
 def list_pending(user: AuthUser = Depends(admin_user)) -> Any:
     _require_database()
     names = _names()
-    return jsonable_encoder(
-        [{**e.as_json(), "rep_id": e.rep_id, "name": names.get(e.rep_id, e.rep_id), "day": e.day} for e in te.pending()]
-    )
+    out = []
+    for e in te.pending():
+        item = {**e.as_json(), "rep_id": e.rep_id, "name": names.get(e.rep_id, e.rep_id), "day": e.day}
+        if e.kind == "telafi":
+            item["olcum"] = te.measure(e).as_json(e)
+        out.append(item)
+    return jsonable_encoder(out)
 
 
 @router.post("/api/time-entries")
@@ -129,7 +134,16 @@ def _decide(entry_id: int, approve: bool, by: str) -> te.TimeEntry:
     before = te.get_entry(entry_id)
     if before is None:
         raise HTTPException(status_code=404, detail="Kayıt bulunamadı")
-    entry = te.decide(entry_id, approve, by=by) or before
+    credited = None
+    if approve and before.kind == "telafi" and before.status == "bekliyor":
+        measured = te.measure(before)
+        if not measured.complete:
+            raise HTTPException(
+                status_code=409,
+                detail="Veri henüz telafinin bitişini kapsamıyor; sabahki senkrondan sonra tekrar dene",
+            )
+        credited = measured.credit(before)
+    entry = te.decide(entry_id, approve, by=by, credited_min=credited) or before
     if before.status == "bekliyor":
         te.notify_decision(entry, _rep_email(entry.rep_id))
         cache.clear()
@@ -146,6 +160,8 @@ main{{max-width:420px;margin:0 auto;background:#fff;border:1px solid #e5e7eb;bor
 h1{{font-size:18px;margin:0 0 12px}} p{{margin:6px 0;line-height:1.45}} .muted{{color:#6b7280;font-size:14px}}
 form{{display:flex;gap:10px;margin-top:16px}} button{{flex:1;font-size:16px;padding:12px;border-radius:8px;border:0;cursor:pointer}}
 .ok{{background:#4f46e5;color:#fff}} .no{{background:#fee2e2;color:#991b1b}}
+.warn{{background:#fef3c7;color:#92400e;padding:8px 10px;border-radius:8px}} .calls{{font-size:13px;margin:4px 0;padding-left:18px}}
+button:disabled{{opacity:.45;cursor:not-allowed}}
 @media (prefers-color-scheme: dark){{body{{background:#0b0d12;color:#e5e7eb}} main{{background:#151821;border-color:#262b36}}}}
 </style></head><body><main>{body}</main></body></html>"""
 
@@ -160,6 +176,28 @@ def _card(entry: te.TimeEntry, name: str) -> str:
     if entry.note:
         rows.append(f"<p class='muted'>Not: {html.escape(entry.note)}</p>")
     return "".join(rows)
+
+
+def _measure_html(entry: te.TimeEntry, m: te.Measure) -> str:
+    total = round(entry.minutes)
+    parts = [
+        f"<p><b>Ölçülen dolu süre: {round(m.dolu_min)} / {total} dk</b> "
+        f"(%{round(100 * m.dolu_min / total) if total else 0})</p>",
+        f"<p class='muted'>{len(m.calls)} arama · {m.whatsapp} WhatsApp · {m.meetings} toplantı · {m.crm} CRM işlemi</p>",
+    ]
+    if m.calls:
+        items = "".join(f"<li>{at:%H:%M} · {sec // 60} dk {sec % 60} sn</li>" for at, sec in m.calls[:30])
+        more = f"<li>… {len(m.calls) - 30} arama daha</li>" if len(m.calls) > 30 else ""
+        parts.append(f"<ul class='muted calls'>{items}{more}</ul>")
+    if not m.complete:
+        seen = f"{m.data_as_of.astimezone(TZ):%d.%m %H:%M}" if m.data_as_of else "yok"
+        parts.append(
+            f"<p class='warn'>Veri henüz gelmedi (son senkron {seen}). Bu aralıktaki aramalar sabahki "
+            "senkronla gelir; onay o zaman açılır.</p>"
+        )
+    else:
+        parts.append(f"<p>Onaylarsan <b>{round(m.credit(entry))} dk</b> telafi sayılır.</p>")
+    return "".join(parts)
 
 
 def _signed(entry_id: int, imza: str) -> te.TimeEntry:
@@ -179,10 +217,15 @@ def decision_page(id: int, imza: str) -> HTMLResponse:
     entry = _signed(id, imza)
     body = _card(entry, _names().get(entry.rep_id, entry.rep_id))
     if entry.status == "bekliyor":
+        can_approve = True
+        if entry.kind == "telafi":
+            measured = te.measure(entry)
+            body += _measure_html(entry, measured)
+            can_approve = measured.complete
         hidden = f"<input type='hidden' name='id' value='{entry.id}'><input type='hidden' name='imza' value='{html.escape(imza)}'>"
         body += (
             f"<form method='post'>{hidden}"
-            "<button class='ok' name='karar' value='onay'>Onayla</button>"
+            f"<button class='ok' name='karar' value='onay'{'' if can_approve else ' disabled'}>Onayla</button>"
             "<button class='no' name='karar' value='red'>Reddet</button></form>"
         )
     else:
@@ -203,8 +246,16 @@ async def decide_from_link(request: Request) -> HTMLResponse:
         raise HTTPException(status_code=400, detail="Karar onay ya da red olmalı")
     entry = _signed(id, imza)
     was = entry.status
-    entry = _decide(id, karar == "onay", os.environ.get("PUSULA_TIME_APPROVER", "").strip() or ADMIN_EMAIL)
+    try:
+        entry = _decide(id, karar == "onay", os.environ.get("PUSULA_TIME_APPROVER", "").strip() or ADMIN_EMAIL)
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
+        body = _card(entry, _names().get(entry.rep_id, entry.rep_id)) + f"<p class='warn'>{html.escape(exc.detail)}</p>"
+        return HTMLResponse(_PAGE.format(body=body), status_code=409)
     verdict = te.STATUSES.get(entry.status, entry.status)
+    if entry.kind == "telafi" and entry.status == "onayli" and entry.credited_min is not None:
+        verdict += f" · {round(entry.credited_min)} dk sayıldı"
     note = "" if was == "bekliyor" else " (daha önce karar verilmişti)"
     body = _card(entry, _names().get(entry.rep_id, entry.rep_id)) + f"<p><b>{html.escape(verdict)}</b>{note}</p>"
     return HTMLResponse(_PAGE.format(body=body))
