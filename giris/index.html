@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pusula</title>
+<meta name="robots" content="noindex">
+<!--
+  Tek giriş kapısı. Türkiye'deki ağlar *.vercel.app ve *.netlify.app'i
+  dönem dönem SNI ile kesiyor (ERR_CONNECTION_RESET). Bu sayfa yansıları
+  yoklar, açık olana yönlendirir; adres yolu (#/destek gibi) korunur.
+  Yeni yansı eklemek için MIRRORS'a satır eklemek yeter.
+-->
+<style>
+  :root { --bg:#f7f7f9; --card:#fff; --ink:#1c1d21; --muted:#6b6f7b; --line:#e4e5ea; --accent:#5b5bd6; --warn:#b4541a; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#111216; --card:#1a1b20; --ink:#ececf1; --muted:#9a9db0; --line:#2a2c33; --accent:#8b8cf0; --warn:#f0a36b; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; padding:16px;
+         background:var(--bg); color:var(--ink); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  .card { width:100%; max-width:420px; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:28px; }
+  h1 { margin:0 0 4px; font-size:20px; }
+  p { margin:8px 0; color:var(--muted); }
+  .spin { width:18px; height:18px; border:2px solid var(--line); border-top-color:var(--accent);
+          border-radius:50%; display:inline-block; vertical-align:-4px; margin-right:8px; animation:r .8s linear infinite; }
+  @keyframes r { to { transform:rotate(360deg); } }
+  ul { margin:12px 0 0; padding-left:18px; color:var(--muted); }
+  .warn { color:var(--warn); }
+  a { color:var(--accent); }
+  button { margin-top:16px; padding:9px 16px; border:0; border-radius:8px; background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
+</style>
+</head>
+<body>
+<main class="card">
+  <h1>Pusula</h1>
+  <p id="status"><span class="spin"></span>Açık bağlantı aranıyor…</p>
+  <div id="fail" hidden>
+    <p class="warn">Şu an bu ağdan Pusula'nın hiçbir adresine ulaşılamıyor.</p>
+    <ul>
+      <li>Telefonun mobil verisine (hotspot) geçip yeniden dene.</li>
+      <li>Ya da doğrudan dene: <span id="links"></span></li>
+    </ul>
+    <button onclick="location.reload()">Yeniden dene</button>
+  </div>
+</main>
+<script>
+  var MIRRORS = [
+    "https://pusula-yussufaras-3785s-projects.vercel.app",
+    "https://rexven-pusula.netlify.app"
+  ];
+  var KEY = "pusula-son-ayna";
+  var TIMEOUT_MS = 6000;
+
+  function remembered() {
+    try { return localStorage.getItem(KEY); } catch (e) { return null; }
+  }
+  function remember(url) {
+    try { localStorage.setItem(KEY, url); } catch (e) {}
+  }
+
+  // Kesik ağda TLS el sıkışması sıfırlanır ve fetch hata verir; açık
+  // yansıda opak (no-cors) yanıt döner. İçeriğe bakmaya gerek yok.
+  function probe(base) {
+    var ctrl = "AbortController" in window ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, TIMEOUT_MS);
+    return fetch(base + "/api/health?t=" + Date.now(), {
+      mode: "no-cors", cache: "no-store", signal: ctrl ? ctrl.signal : undefined
+    }).then(function () { clearTimeout(timer); return base; },
+            function (e) { clearTimeout(timer); throw e; });
+  }
+
+  function go(base) {
+    remember(base);
+    location.replace(base + "/" + location.search + location.hash);
+  }
+
+  var last = remembered();
+  var order = MIRRORS.slice();
+  if (last && order.indexOf(last) > 0) {
+    order.splice(order.indexOf(last), 1);
+    order.unshift(last);
+  }
+
+  // Hepsini aynı anda yokla, sıraya göre ilk açık olana git.
+  var results = order.map(function (m) {
+    return probe(m).then(function () { return true; }, function () { return false; });
+  });
+  (function pick(i) {
+    if (i >= order.length) {
+      document.getElementById("status").hidden = true;
+      document.getElementById("fail").hidden = false;
+      document.getElementById("links").innerHTML = MIRRORS.map(function (m, n) {
+        return '<a href="' + m + "/" + location.hash + '">adres ' + (n + 1) + "</a>";
+      }).join(" · ");
+      return;
+    }
+    results[i].then(function (ok) { ok ? go(order[i]) : pick(i + 1); });
+  })(0);
+</script>
+</body>
+</html>
