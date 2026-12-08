@@ -47,7 +47,11 @@ def main() -> int:
     span = Span.day(day)
     on_leave = {rep_id for rep_id, _ in load_leaves(span)}
     names = {rep.rep_id: rep.full_name for rep in load_reps() if rep.rep_id not in on_leave}
-    entries = [e for items in te.load_entries(span, statuses=tuple(te.STATUSES)).values() for e in items]
+    # Özette o gün girilen kayıtlar; geçmiş günün kaybını kapatan telafi de girildiği günde
+    # (hangi günü kapattığı satırda yazar).
+    entries = [
+        e for items in te.load_entries(span, statuses=tuple(te.STATUSES)).values() for e in items if e.day == day
+    ]
     text = te.digest_text(day, entries, names)
     if text is None:
         print(f"atlandı: {day} hiç zaman kaydı yok")

@@ -6,8 +6,10 @@ Yönetici kararları (8 Aralık 2026):
 - Eğitim: onaylanınca muaf süre gibi hesaptan düşülür (dolu da kayıp da değil).
 - Kesinti (elektrik, internet, sistem): onaylanınca şeritte ayrıca görünür ama
   kayıp zamandır (kayip_dk içinde, kesinti_dk ayrıca).
-- Telafi: mesai dışında çalışılan süre. Onaylanınca aynı günün kaybını kapatır
-  (önce kesinti, sonra en uzun kayıp); kapanan kısım dolu sayılır.
+- Telafi: mesai dışında çalışılan süre. Onaylanınca seçilen günün kaybını kapatır
+  (önce kesinti, sonra en uzun kayıp); kapanan kısım dolu sayılır. Telafi
+  çalışılan gün ve saatle girilir; kapatacağı gün aynı haftadan (pazartesi–
+  çalışılan gün) seçilir, varsayılan aynı gün (yönetici kararı, 8 Aralık).
 - Eğitim, kesinti ve telafi yöneticiye Cliq'ten onaya düşer. Gün sonunda
   kayıtların özeti satış kanalına gider.
 
@@ -57,6 +59,8 @@ CREATE TABLE IF NOT EXISTS rep_time_entries (
     CHECK (end_at > start_at)
 );
 CREATE INDEX IF NOT EXISTS rep_time_entries_day ON rep_time_entries (org_id, day);
+-- Telafinin kaybını kapattığı gün; boşsa kaydın günü.
+ALTER TABLE rep_time_entries ADD COLUMN IF NOT EXISTS for_day date;
 CREATE TABLE IF NOT EXISTS time_entry_digests (
     org_id   text NOT NULL DEFAULT 'rexven',
     day      date NOT NULL,
@@ -65,7 +69,7 @@ CREATE TABLE IF NOT EXISTS time_entry_digests (
 );
 """
 
-_COLS = "id, rep_id, day, kind, start_at, end_at, note, status, created_by, decided_by, decided_at"
+_COLS = "id, rep_id, day, kind, start_at, end_at, note, status, created_by, decided_by, decided_at, for_day"
 
 
 @dataclass(frozen=True)
@@ -81,6 +85,12 @@ class TimeEntry:
     created_by: str | None = None
     decided_by: str | None = None
     decided_at: datetime | None = None
+    for_day: date | None = None
+
+    @property
+    def target_day(self) -> date:
+        """Kaydın etkilediği gün: telafide kapattığı gün, diğerlerinde kendi günü."""
+        return self.for_day or self.day
 
     @property
     def minutes(self) -> float:
@@ -95,36 +105,59 @@ class TimeEntry:
             "note": self.note,
             "status": self.status,
             "minutes": round(self.minutes, 1),
+            "for_day": self.for_day if self.for_day and self.for_day != self.day else None,
         }
 
 
 def _row(row: Any) -> TimeEntry:
-    row_id, rep_id, day, kind, start, end, note, status, created_by, decided_by, decided_at = row
+    row_id, rep_id, day, kind, start, end, note, status, created_by, decided_by, decided_at, for_day = row
     return TimeEntry(
         int(row_id), str(rep_id), day, str(kind), start.astimezone(TZ), end.astimezone(TZ),
-        note, str(status), created_by, decided_by, decided_at,
+        note, str(status), created_by, decided_by, decided_at, for_day,
     )
 
 
 def _exists(conn: Any) -> bool:
     found = conn.execute("SELECT to_regclass('rep_time_entries')").fetchone()
-    return bool(found and found[0] is not None)
+    if not found or found[0] is None:
+        return False
+    _migrate(conn)
+    return True
+
+
+_migrated = False
+
+
+def _migrate(conn: Any) -> None:
+    """#313'te açılan tabloya for_day sütunu (örnek başına bir kez)."""
+    global _migrated
+    if not _migrated:
+        conn.execute("ALTER TABLE rep_time_entries ADD COLUMN IF NOT EXISTS for_day date")
+        _migrated = True
 
 
 def load_entries(
     span: Span, *, statuses: tuple[str, ...] = ("onayli",)
 ) -> dict[tuple[str, date], list[TimeEntry]]:
-    """Aralıktaki kayıtlar, (rep_id, gün) başına başlangıca göre sıralı."""
+    """Aralıktaki kayıtlar, (rep_id, gün) başına başlangıca göre sıralı.
+
+    Kaydın günü aralık dışında olsa da kaybını aralıktaki bir güne kapatan telafi
+    gelir (kendi gününün anahtarıyla); etkisi için target_day kullanılır.
+    """
     with connect() as conn:
         if not _exists(conn):
             return {}
         rows = conn.execute(
             f"""
             SELECT {_COLS} FROM rep_time_entries
-            WHERE org_id = %s AND day >= %s AND day < %s AND status = ANY(%s)
+            WHERE org_id = %s AND status = ANY(%s)
+              AND ((day >= %s AND day < %s) OR (for_day >= %s AND for_day < %s))
             ORDER BY start_at
             """,
-            (get_org_id(), span.start.date(), span.end.date(), list(statuses)),
+            (
+                get_org_id(), list(statuses),
+                span.start.date(), span.end.date(), span.start.date(), span.end.date(),
+            ),
         ).fetchall()
     out: dict[tuple[str, date], list[TimeEntry]] = defaultdict(list)
     for row in rows:
@@ -145,7 +178,14 @@ def get_entry(entry_id: int) -> TimeEntry | None:
 
 
 def validate(
-    kind: str, day: date, start: datetime, end: datetime, *, today: date, others: list[TimeEntry]
+    kind: str,
+    day: date,
+    start: datetime,
+    end: datetime,
+    *,
+    today: date,
+    others: list[TimeEntry],
+    for_day: date | None = None,
 ) -> str | None:
     """Hata metni; geçerliyse None. others: aynı gün temsilcinin reddedilmemiş kayıtları."""
     if kind not in KINDS:
@@ -162,6 +202,13 @@ def validate(
             return "Telafi mesai dışında olmalı (mesai içindeki çalışma zaten sayılıyor)"
         if (end - start) > timedelta(minutes=MAX_TELAFI_MIN):
             return "Telafi en fazla 4 saat olabilir"
+        if for_day is not None and for_day != day:
+            if for_day > day:
+                return "Telafi ileriki bir günün kaybını kapatamaz"
+            if for_day.isocalendar()[:2] != day.isocalendar()[:2]:
+                return "Telafi yalnız aynı haftanın kaybını kapatabilir"
+        if shift_bounds(for_day or day) is None:
+            return "Kapatılacak günde mesai yok; telafinin hangi günün kaybını kapatacağını seç"
     else:
         if bounds is None:
             return "Bu gün mesai yok"
@@ -186,12 +233,14 @@ def add_entry(
     *,
     by: str,
     now: datetime,
+    for_day: date | None = None,
 ) -> TimeEntry:
     """Kaydı ekler; geçersizse ValueError. Mola hemen geçer, diğerleri onay bekler."""
     start_at = datetime.combine(day, start, tzinfo=TZ)
     end_at = datetime.combine(day, end, tzinfo=TZ)
     note = (note or "").strip()[:NOTE_MAX] or None
     status = "bekliyor" if kind in NEEDS_APPROVAL else "onayli"
+    for_day = for_day if kind == "telafi" and for_day != day else None
     with connect() as conn:
         conn.execute(SCHEMA_SQL)
         others = [
@@ -204,16 +253,19 @@ def add_entry(
                 (get_org_id(), rep_id, day),
             ).fetchall()
         ]
-        error = validate(kind, day, start_at, end_at, today=now.astimezone(TZ).date(), others=others)
+        error = validate(
+            kind, day, start_at, end_at, today=now.astimezone(TZ).date(), others=others, for_day=for_day
+        )
         if error:
             raise ValueError(error)
         row = conn.execute(
             f"""
-            INSERT INTO rep_time_entries (org_id, rep_id, day, kind, start_at, end_at, note, status, created_by)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            INSERT INTO rep_time_entries
+              (org_id, rep_id, day, kind, start_at, end_at, note, status, created_by, for_day)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING {_COLS}
             """,
-            (get_org_id(), rep_id, day, kind, start_at, end_at, note, status, by),
+            (get_org_id(), rep_id, day, kind, start_at, end_at, note, status, by, for_day),
         ).fetchone()
     return _row(row)
 
@@ -284,6 +336,9 @@ def decision_url(base: str, entry_id: int) -> str:
     return f"{base.rstrip('/')}/api/zaman/karar?id={entry_id}&imza={sign(entry_id)}"
 
 
+_DAYS = ("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz")
+
+
 def _span_text(entry: TimeEntry) -> str:
     return f"{entry.day:%d.%m} {entry.start:%H:%M}–{entry.end:%H:%M} ({_dk(entry.minutes)})"
 
@@ -310,8 +365,29 @@ def activity_in(entry: TimeEntry) -> int:
     return int(row[0]) if row else 0
 
 
-def approval_text(entry: TimeEntry, rep_name: str, url: str, activity: int | None) -> str:
+def lost_on(entry: TimeEntry, now: datetime) -> tuple[float, float] | None:
+    """Telafinin kapatacağı günün (kayıp, kesinti) dakikası; onaylı kayıtlarla."""
+    from pusula.occupancy import aggregate, timelines_for
+
+    span = Span.day(entry.target_day)
+    lines = timelines_for(span, min(now, span.end), rep_ids=[entry.rep_id])
+    rows = aggregate(lines, "rep")
+    if not rows:
+        return None
+    return float(rows[0]["kayip_dk"]), float(rows[0]["kesinti_dk"])
+
+
+def approval_text(
+    entry: TimeEntry, rep_name: str, url: str, activity: int | None, lost: tuple[float, float] | None = None
+) -> str:
     lines = [f"*Zaman kaydı onayı* · {rep_name}", f"{KINDS[entry.kind]}: {_span_text(entry)}"]
+    if entry.kind == "telafi":
+        target = "aynı günün" if entry.target_day == entry.day else f"{entry.target_day:%d.%m} {_DAYS[entry.target_day.weekday()]}"
+        lines.append(f"→ {target} kaybını kapatacak")
+        if lost is not None:
+            kayip, kesinti = lost
+            detail = f" (kesinti {_dk(kesinti)})" if kesinti else ""
+            lines.append(f"O günün şu anki kaybı: {_dk(kayip)}{detail}")
     if entry.note:
         lines.append(f"Not: {entry.note}")
     if activity is not None:
@@ -333,7 +409,13 @@ def notify_approval(entry: TimeEntry, rep_name: str, base: str) -> None:
             activity: int | None = activity_in(entry)
         except Exception:  # noqa: BLE001 — sayım olmadan da onaya düşsün
             activity = None
-        text = approval_text(entry, rep_name, decision_url(base, entry.id), activity)
+        lost = None
+        if entry.kind == "telafi":
+            try:
+                lost = lost_on(entry, datetime.now(TZ))
+            except Exception:  # noqa: BLE001 — kayıp hesabı olmadan da onaya düşsün
+                logger.exception("telafi günü kaybı hesaplanamadı (#%s)", entry.id)
+        text = approval_text(entry, rep_name, decision_url(base, entry.id), activity, lost)
         to = os.environ.get("PUSULA_TIME_APPROVER", "").strip() or ADMIN_EMAIL
         body, shadow, is_shadow = apply_shadow(text, to)
         post_cliq(body, shadow if is_shadow else to)
@@ -378,6 +460,8 @@ def digest_text(day: date, entries: list[TimeEntry], names: dict[str, str]) -> s
         for item in items:
             mark = {"onayli": "✓", "bekliyor": "⏳", "reddedildi": "✗"}.get(item.status, "")
             note = f" — {item.note}" if item.note else ""
+            if item.target_day != item.day:
+                note = f" → {item.target_day:%d.%m} {_DAYS[item.target_day.weekday()]} kaybı için{note}"
             lines.append(
                 f"{mark} {KINDS.get(item.kind, item.kind)} {item.start:%H:%M}–{item.end:%H:%M}"
                 f" ({_dk(item.minutes)}){note}"

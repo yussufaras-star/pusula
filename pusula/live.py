@@ -345,7 +345,7 @@ def load_live(
         timelines={rep_id: t for (rep_id, _), t in timelines.items()},
         on_leave={rep_id for rep_id, leave_day in leaves if leave_day == day},
         excused={rep_id: items for (rep_id, d), items in excused.items() if d == day},
-        entries={rep_id: items for (rep_id, d), items in entries.items() if d == day},
+        entries={rep_id: [e for e in items if e.day == day] for (rep_id, d), items in entries.items() if d == day},
         history=history,
         activity=last_activity(day, now=now),
         as_of=as_of,

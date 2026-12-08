@@ -547,6 +547,12 @@ def timelines_for(
     leaves = leaves or set()
     excused = excused or {}
     entries = entries or {}
+    # Telafi kaybını kapattığı güne yazılır (girildiği güne değil).
+    makeup: dict[tuple[str, date], float] = defaultdict(float)
+    for items in entries.values():
+        for x in items:
+            if x.kind == "telafi":
+                makeup[(x.rep_id, x.target_day)] += x.minutes
     out: dict[tuple[str, date], DayTimeline] = {}
     day = span.start.astimezone(TZ).date()
     last = (min(span.end, cut) - timedelta(microseconds=1)).astimezone(TZ).date()
@@ -567,7 +573,7 @@ def timelines_for(
                     excused=[(x.start, x.end) for x in excused.get((rep_id, day), [])],
                     breaks=[(x.start, x.end) for x in own if x.kind == "mola"],
                     outages=[(x.start, x.end) for x in own if x.kind == "kesinti"],
-                    makeup_min=sum(x.minutes for x in own if x.kind == "telafi"),
+                    makeup_min=makeup.get((rep_id, day), 0.0),
                 )
         day += timedelta(days=1)
     return out

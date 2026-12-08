@@ -120,8 +120,12 @@ def test_validate_rules() -> None:
     assert "mesai dışında" in te.validate("telafi", MONDAY, at(17), at(19), **ok)
     assert te.validate("telafi", MONDAY, at(18), at(19, 30), **ok) is None
     assert "4 saat" in te.validate("telafi", MONDAY, at(18), at(23), **ok)
-    # Pazar mesai yok: telafi olur, mola olmaz.
-    assert te.validate("telafi", SUNDAY, at(10, day=SUNDAY), at(12, day=SUNDAY), today=MONDAY, others=[]) is None
+    # Pazar mesai yok: telafi olur (haftanın bir gününü kapatır), mola olmaz.
+    sun = dict(today=MONDAY, others=[])
+    assert te.validate(
+        "telafi", SUNDAY, at(10, day=SUNDAY), at(12, day=SUNDAY), for_day=date(2026, 12, 5), **sun
+    ) is None
+    assert "hangi günün" in te.validate("telafi", SUNDAY, at(10, day=SUNDAY), at(12, day=SUNDAY), **sun)
     assert "mesai yok" in te.validate("mola", SUNDAY, at(10, day=SUNDAY), at(11, day=SUNDAY), today=MONDAY, others=[])
     assert "İleri" in te.validate("mola", MONDAY, at(12), at(13), today=SUNDAY, others=[])
     assert "gün öncesine" in te.validate("mola", MONDAY, at(12), at(13), today=date(2026, 12, 12), others=[])
@@ -193,10 +197,11 @@ def api(monkeypatch: pytest.MonkeyPatch):
     store: dict[int, te.TimeEntry] = {}
     sent: list[tuple[str, object]] = []
 
-    def add_entry(rep_id, day, kind, start, end, note, *, by, now):
+    def add_entry(rep_id, day, kind, start, end, note, *, by, now, for_day=None):
         item = te.TimeEntry(
             len(store) + 1, rep_id, day, kind, datetime.combine(day, start, tzinfo=TZ),
             datetime.combine(day, end, tzinfo=TZ), note, "bekliyor" if kind in te.NEEDS_APPROVAL else "onayli",
+            for_day=for_day,
         )
         store[item.id] = item
         return item
@@ -261,3 +266,60 @@ def test_break_needs_no_approval_and_admin_entry_is_approved(api) -> None:
     res = client.post("/api/time-entries", json={"kind": "egitim", "day": "2026-12-07", "start": "14:00", "end": "15:00", "rep_id": "r1"})
     assert res.json()["status"] == "onayli"
     assert not [s for s in sent if s[0] == "onay"]
+
+
+# --- geçmiş günün kaybını kapatan telafi -----------------------------------------------
+
+WEDNESDAY = date(2026, 12, 9)
+
+
+def test_makeup_closes_the_chosen_day_not_the_entry_day() -> None:
+    from pusula.metrics import Span
+    from pusula.occupancy import timelines_for
+
+    worked = {
+        ("r1", MONDAY): [(at(9), at(10), "dolu"), (at(11), at(18), "dolu")],
+        ("r1", WEDNESDAY): [(at(9, day=WEDNESDAY), at(18, day=WEDNESDAY), "dolu")],
+    }
+    makeup = te.TimeEntry(
+        5, "r1", WEDNESDAY, "telafi", at(18, day=WEDNESDAY), at(19, day=WEDNESDAY), None, "onayli",
+        for_day=MONDAY,
+    )
+    outage = entry("kesinti", at(10), at(11), id=6)
+    out = timelines_for(
+        Span.days(MONDAY, WEDNESDAY), at(23, day=WEDNESDAY), rep_ids=["r1"], intervals=worked, leaves=set(),
+        excused={}, entries={("r1", MONDAY): [outage], ("r1", WEDNESDAY): [makeup]},
+    )
+    assert out[("r1", MONDAY)].total("telafi") == pytest.approx(60)
+    assert out[("r1", MONDAY)].total("kesinti") == 0
+    assert out[("r1", WEDNESDAY)].total("telafi") == 0
+
+
+def test_makeup_target_day_rules() -> None:
+    kw = dict(today=WEDNESDAY, others=[])
+    wed = lambda h, m=0: at(h, m, day=WEDNESDAY)  # noqa: E731
+    assert te.validate("telafi", WEDNESDAY, wed(18), wed(19), for_day=MONDAY, **kw) is None
+    assert "ileriki" in te.validate("telafi", MONDAY, at(18), at(19), for_day=WEDNESDAY, **kw)
+    # Önceki haftanın cumartesisi (5 Aralık) olmaz.
+    assert "aynı haftanın" in te.validate("telafi", WEDNESDAY, wed(18), wed(19), for_day=date(2026, 12, 5), **kw)
+    # Pazar girilen telafi aynı haftanın günlerini kapatır; pazarın kendisinde mesai yok.
+    sunday = date(2026, 12, 13)
+    sun = lambda h: datetime(2026, 12, 13, h, tzinfo=TZ)  # noqa: E731
+    assert te.validate("telafi", sunday, sun(10), sun(12), today=sunday, others=[], for_day=WEDNESDAY) is None
+    assert "mesai yok" in te.validate("telafi", sunday, sun(10), sun(12), today=sunday, others=[], for_day=sunday)
+
+
+def test_approval_and_digest_name_the_target_day() -> None:
+    makeup = te.TimeEntry(
+        5, "r1", WEDNESDAY, "telafi", at(18, day=WEDNESDAY), at(19, day=WEDNESDAY), "pzt kesintisi", "bekliyor",
+        for_day=MONDAY,
+    )
+    text = te.approval_text(makeup, "Ayşe", "u", 9, (80, 60))
+    assert "→ 07.12 Pzt kaybını kapatacak" in text
+    assert "O günün şu anki kaybı: 1 sa 20 dk (kesinti 1 sa)" in text
+    same = te.TimeEntry(6, "r1", MONDAY, "telafi", at(18), at(19), None, "bekliyor")
+    assert "→ aynı günün kaybını kapatacak" in te.approval_text(same, "Ayşe", "u", 0)
+    digest = te.digest_text(WEDNESDAY, [makeup], {"r1": "Ayşe"})
+    assert "→ 07.12 Pzt kaybı için — pzt kesintisi" in digest
+    assert makeup.as_json()["for_day"] == MONDAY
+    assert same.as_json()["for_day"] is None
