@@ -634,6 +634,10 @@ def insert_snapshot(
     return int(row[0])
 
 
+def set_snapshot_fx(conn: psycopg.Connection, snapshot_id: int, fx_rates: dict[str, Decimal]) -> None:
+    conn.execute("UPDATE fin_snapshots SET fx = %s WHERE id = %s", (Json({k: str(v) for k, v in fx_rates.items()}), snapshot_id))
+
+
 def insert_line(conn: psycopg.Connection, snapshot_id: int, values: dict[str, object]) -> int:
     """values: side, section, group_name, label, amount, currency, origin, sort."""
     row = conn.execute(

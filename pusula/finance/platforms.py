@@ -42,6 +42,8 @@ from pusula.metrics import TZ
 
 PLATFORMS = ("etsy", "amazon", "trendyol", "manuel", "diger")
 NATIVE = {"trendyol": "TRY"}  # kalanı USD
+# Kendi Trendyol mağazamızın hakedişi AŞ bankasına bu açıklamayla gelir
+OWN_STORE_PAYOUT = "%TRENDYOL Marketpla%"
 PLATFORM_LABEL = {"etsy": "Etsy", "amazon": "Amazon", "trendyol": "Trendyol", "manuel": "Manuel sipariş", "diger": "Diğer"}
 # Satıcı cüzdanından çıkan → gelir kalemi; üretici cüzdanına giren → maliyet kalemi
 SELLER_METRIC = {
@@ -604,6 +606,12 @@ def screen(
         c["native"][key] += amount
         c["usd"][key] += usd(amount, cur, d)
 
+    def adjust(c: dict[str, Any], v: Decimal, v_usd: Decimal, kanal: str, monthly: bool) -> None:
+        # duzeltme hepsi; alt kırılımlar aylık sonuç için: kendi mağaza ve aylık (personel, bankada zaten gider)
+        for key in ("duzeltme", *(("duzeltme_magaza",) if kanal == "magaza" else ()), *(("duzeltme_aylik",) if monthly else ())):
+            c["native"][key] += v
+            c["usd"][key] += v_usd
+
     adjustments = []
     for aid, platform, kanal, label, p0, p1, amount, cur, monthly, note in adj_rows:
         total_native = Decimal("0")
@@ -612,8 +620,7 @@ def screen(
             for m in _months_between(max(p0, start), last):
                 c = cell(platform, _month(m), NATIVE.get(platform, "USD"))
                 v = native(amount, cur, m, platform)
-                c["native"]["duzeltme"] += v
-                c["usd"]["duzeltme"] += usd(amount, cur, m)
+                adjust(c, v, usd(amount, cur, m), kanal, True)
                 total_native += v
         else:
             # Dönemli tek tutar: bitiş ayına yazılır, aralığa düşüyorsa sayılır
@@ -621,13 +628,35 @@ def screen(
             if start <= at <= end:
                 c = cell(platform, _month(at), NATIVE.get(platform, "USD"))
                 v = native(amount, cur, at, platform)
-                c["native"]["duzeltme"] += v
-                c["usd"]["duzeltme"] += usd(amount, cur, at)
+                adjust(c, v, usd(amount, cur, at), kanal, False)
                 total_native += v
         adjustments.append(
             {
                 "id": aid, "platform": platform, "kanal": kanal, "label": label, "start": p0, "end": p1,
                 "amount": amount, "currency": cur, "monthly": monthly, "note": note, "in_range": total_native,
+            }
+        )
+
+    # Kendi mağaza: elle girilen son dönemden sonra Trendyol hakedişi doğrudan bankadan (AŞ hesabına gelen ödeme)
+    if "trendyol" in plats:
+        cutoff = max((p1 or p0 for _, platform, kanal, _l, p0, p1, *_ in adj_rows if platform == "trendyol" and kanal == "magaza"), default=None)
+        first = max(start, cutoff + timedelta(days=1)) if cutoff else start
+        payouts = conn.execute(
+            "SELECT booked_at, amount, currency FROM fin_transactions"
+            " WHERE company_id = 'tr' AND amount > 0 AND description ILIKE %s AND booked_at >= %s AND booked_at <= %s",
+            (OWN_STORE_PAYOUT, first, end),
+        ).fetchall()
+        total_native = Decimal("0")
+        for d, amount, cur in payouts:
+            c = cell("trendyol", _month(d), NATIVE["trendyol"])
+            v = native(amount, cur, d, "trendyol")
+            adjust(c, v, usd(amount, cur, d), "magaza", False)
+            total_native += v
+        adjustments.append(
+            {
+                "id": 0, "platform": "trendyol", "kanal": "magaza", "label": "Kendi mağaza: Trendyol hakedişi (banka)",
+                "start": first, "end": None, "amount": total_native, "currency": NATIVE["trendyol"], "monthly": False,
+                "note": "Garanti'ye gelen Trendyol ödemeleri; her senkronda otomatik", "in_range": total_native,
             }
         )
 
@@ -732,6 +761,7 @@ def screen(
 _KEYS = (
     "urun_satis", "urun_maliyet", "tasarim_satis", "tasarim_maliyet", "hediye_satis", "hediye_maliyet",
     "kargo_gelir", "magaza_urun_maliyet", "magaza_tasarim_maliyet", "magaza_hediye_maliyet", "magaza_kargo_gelir", "duzeltme",
+    "duzeltme_magaza", "duzeltme_aylik",
 )
 
 

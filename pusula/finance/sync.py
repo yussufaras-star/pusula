@@ -28,7 +28,7 @@ import httpx
 import psycopg
 
 from pusula.db.models import FinAccount, FinCompany, FinReceivable
-from pusula.finance import alerts, discover, fx, loans, platforms, store
+from pusula.finance import alerts, discover, fx, loans, platforms, store, weekly
 from pusula.finance import drive, tr_bills
 from pusula.finance.providers import ADAPTERS, lexware, parasut, qnb, rexven
 from pusula.finance.providers.base import HTTP_TIMEOUT, AdapterResult, MissingEnvError, ProviderError
@@ -469,6 +469,13 @@ def run_finance_sync(
                 categorized += store.apply_category_rules(conn, since)
         except Exception as exc:
             logger.warning("hesap arasi / kategori kurali basarisiz (%s)", type(exc).__name__)
+        if account_id is None:
+            try:
+                # Geç gelen borç / bakiye / ekstre biten haftanın bilançosuna da işlensin
+                with connect() as conn:
+                    weekly.refresh_closed_week(conn, now.astimezone(TZ).date())
+            except Exception as exc:
+                logger.warning("hafta bilancosu yenilenemedi (%s)", type(exc).__name__)
         alerts_report = None
         if account_id is None:
             try:

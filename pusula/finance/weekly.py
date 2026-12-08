@@ -4,11 +4,17 @@ Otomatik iş (scripts/weekly_balance.py, her sabah gun-saati) biten haftanın
 bilançosunu yoksa açar: hafta pazartesi başlar, bilanço tarihi pazardır.
 Bilanço tarihi geçmişte kaldığı için bakiyeler o pazarın sonuna geri
 hesaplanır, cüzdanlar o güne kadarki son bakiye, kurlar o günün kurudur.
+
+Geç gelen veri (pazartesi sabahı açıldıktan sonra taranan Rexven borcu,
+sonradan yüklenen ekstre) kilitlenmemiş son haftaya her senkronda işlenir:
+otomatik satırlar yeniden kurulur, elle girilen ve elle düzeltilen satırlar
+kalır. Kilitlenen hafta değişmez.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -17,7 +23,7 @@ import psycopg
 from pusula.db.models import FinAccount, FinReceivable, FinSnapshotLine, FinTaxSettings, FinTransaction, FinWallet
 from pusula.finance import loans, store, tax
 from pusula.finance.fx import FxTable, load_fx
-from pusula.finance.snapshot import build_week_lines, intercompany_balances, previous_snapshot, week_end
+from pusula.finance.snapshot import DraftLine, build_week_lines, intercompany_balances, previous_snapshot, section_of, week_end
 
 
 class WeekExists(Exception):
@@ -40,6 +46,7 @@ def create_week(
     *,
     copy_previous: bool = True,
     include_intercompany: bool = False,
+    refresh: bool = False,
 ) -> list[int]:
     """Yeni hafta: hesap bakiyeleri + açık planlı kalemler + cüzdanlar + ödeme
     kuruluşunda bekleyen tahsilat + tahmini vergi + önceki elle girilenler.
@@ -49,7 +56,9 @@ def create_week(
     güne kadar girilmiş son bakiyedir ve kurlar o günün kuruyla kilitlenir;
     değilse güncel bakiye ve son kur. include_intercompany: şirketin kendi
     kayıtlarındaki net transferler (bilanço tarihine kadar) şirketler arası
-    alacak / borç satırı olur.
+    alacak / borç satırı olur. refresh: o haftanın kilitlenmemiş bilançoları
+    yerinde yeniden kurulur (elle satırlar aynı etiketli otomatik satırın
+    yerine geçer), kilitli olanlar atlanır.
     """
     if week_date.isoweekday() != 1:
         raise ValueError("Hafta pazartesi olmalı")
@@ -60,9 +69,11 @@ def create_week(
     companies = store.load_companies(conn)
     ids = list(company_ids or [c.id for c in sorted(companies, key=lambda c: c.sort)])
     existing = store.load_snapshots(conn)
-    taken = [s.company_id for s in existing if s.week_date == week_date and s.company_id in ids]
-    if taken:
-        raise WeekExists(taken)
+    current = {s.company_id: s for s in existing if s.week_date == week_date and s.company_id in ids}
+    if refresh:
+        ids = [c for c in ids if c in current and not current[c].locked]
+    elif current:
+        raise WeekExists(list(current))
     accounts_ = store.load_accounts(conn)
     planned = store.load_planned(conn)
     fx_table = load_fx(conn, None if include_intercompany else year_first - timedelta(days=7))
@@ -80,7 +91,9 @@ def create_week(
     created: list[int] = []
     for company_id in ids:
         previous: list[FinSnapshotLine] = []
-        if copy_previous:
+        if refresh:
+            previous = store.load_snapshot_lines(conn, [current[company_id].id])
+        elif copy_previous:
             prev = previous_snapshot(existing, company_id, week_date)
             if prev and prev.id is not None:
                 previous = store.load_snapshot_lines(conn, [prev.id])
@@ -91,12 +104,11 @@ def create_week(
             if past
             else None
         )
-        snapshot_id = store.insert_snapshot(conn, company_id, week_date, fx_rates)
         lines = build_week_lines(
             company_id,
             accounts_,
             planned,
-            previous,
+            () if refresh else previous,
             week_date,
             ic,
             wallets=tax.wallets_on(wallets, company_id, as_of),
@@ -109,6 +121,13 @@ def create_week(
             balances=balances,
             loans=loans.open_usd(loan_entries, company_id, fx_table, as_of),
         )
+        if refresh:
+            snapshot_id = current[company_id].id
+            lines = keep_manual(lines, previous)
+            conn.execute("DELETE FROM fin_snapshot_lines WHERE snapshot_id = %s", (snapshot_id,))
+            store.set_snapshot_fx(conn, snapshot_id, fx_rates)
+        else:
+            snapshot_id = store.insert_snapshot(conn, company_id, week_date, fx_rates)
         for line in lines:
             store.insert_line(conn, snapshot_id, line.__dict__)
         created.append(snapshot_id)
@@ -131,6 +150,15 @@ def auto_companies(conn: psycopg.Connection) -> list[str]:
     return [c.id for c in sorted(store.load_companies(conn), key=lambda c: c.sort) if c.id in active]
 
 
+def keep_manual(lines: Sequence[DraftLine], own: Sequence[FinSnapshotLine]) -> list[DraftLine]:
+    """Yeniden kurulan haftada elle girilen / düzeltilen satır aynı bölüm + etiketli otomatik satırın yerine geçer."""
+    manual = [line for line in own if line.origin == "manual"]
+    taken = {(section_of(line), line.label) for line in manual}
+    out = [line for line in lines if (line.section, line.label) not in taken]
+    out += [DraftLine(line.side, section_of(line), line.group_name, line.label, line.amount, line.currency, "manual", 0) for line in manual]
+    return [replace(line, sort=i) for i, line in enumerate(out)]
+
+
 def create_closed_week(conn: psycopg.Connection, today: date, week_date: date | None = None) -> dict[str, object]:
     """Biten haftanın bilançosu; o hafta için bilançosu olan şirket atlanır (tekrar çalışınca bir şey yapmaz)."""
     week = week_date or last_closed_week(today)
@@ -138,6 +166,11 @@ def create_closed_week(conn: psycopg.Connection, today: date, week_date: date | 
     todo = [c for c in auto_companies(conn) if c not in have]
     ids = create_week(conn, week, today, todo) if todo else []
     return {"week_date": week, "created": todo, "ids": ids, "skipped": sorted(have)}
+
+
+def refresh_closed_week(conn: psycopg.Connection, today: date) -> list[int]:
+    """Biten haftanın kilitlenmemiş bilançolarını geç gelen veriyle yeniden kurar."""
+    return create_week(conn, last_closed_week(today), today, refresh=True)
 
 
 def tax_due(
