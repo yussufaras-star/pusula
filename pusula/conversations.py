@@ -1311,7 +1311,8 @@ def reset_old_analyses(conn: Any, week_start: date) -> int:
 
 def planned_calls(conn: Any, item: dict[str, Any]) -> list[str]:
     """Görüşmeden sonra temsilcinin aynı kişiye CRM'de planladığı aramalar (Zoho'da
-    Scheduled_In_CRM; events.created_at açılış anına yakın, occurred_at planlanan zaman)."""
+    Scheduled_In_CRM; events.created_at açılış anına yakın, occurred_at planlanan zaman).
+    İptal edilen plan sayılmaz; gecikmiş ya da sonradan yapılmış plan sayılır."""
     if not (item.get("lead_id") or item.get("thread_id")) or not item.get("rep_id"):
         return []
     end = item["occurred_at"] + timedelta(seconds=int(item.get("duration_sec") or 0))
@@ -1319,6 +1320,7 @@ def planned_calls(conn: Any, item: dict[str, Any]) -> list[str]:
         """
         SELECT occurred_at, meta->>'subject' FROM events
         WHERE org_id = %s AND channel = 'call' AND meta->>'scheduled' = 'true' AND rep_id = %s
+          AND coalesce(meta->>'call_status', '') <> 'cancelled'
           AND ((%s::text IS NOT NULL AND meta->'what_id'->>'id' = %s) OR (%s::text IS NOT NULL AND thread_id = %s))
           AND created_at >= %s AND created_at < %s AND occurred_at > %s
         ORDER BY created_at
