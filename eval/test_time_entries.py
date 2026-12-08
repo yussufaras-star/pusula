@@ -158,7 +158,8 @@ def test_approval_text_mentions_activity() -> None:
     telafi = entry("telafi", at(18), at(19, 30), status="bekliyor", note="kesinti telafisi")
     text = te.approval_text(telafi, "Ayşe", "https://x/karar", 12)
     assert "Telafi: 07.12 18:00–19:30 (1 sa 30 dk)" in text
-    assert "12 arama" in text and "kesinti telafisi" in text and "(https://x/karar)" in text
+    assert "karar anında ölçülür" in text and "kesinti telafisi" in text and "(https://x/karar)" in text
+    assert "kaydı var" not in text  # telafide anlık sayı yazılmaz (akşam verisi sabah gelir)
     kesinti = entry("kesinti", at(10), at(11), status="bekliyor")
     assert "Dikkat" in te.approval_text(kesinti, "Ayşe", "u", 3)
     assert "kayıt var" not in te.approval_text(kesinti, "Ayşe", "u", 0)
@@ -206,14 +207,16 @@ def api(monkeypatch: pytest.MonkeyPatch):
         store[item.id] = item
         return item
 
-    def decide(entry_id, approve, *, by):
+    def decide(entry_id, approve, *, by, credited_min=None):
         item = store[entry_id]
         if item.status == "bekliyor":
             item = store[entry_id] = te.TimeEntry(
                 item.id, item.rep_id, item.day, item.kind, item.start, item.end, item.note,
-                "onayli" if approve else "reddedildi",
+                "onayli" if approve else "reddedildi", for_day=item.for_day, credited_min=credited_min,
             )
         return item
+
+    measured = {"m": te.Measure(47.0, True, None, [(datetime(2026, 12, 7, 18, 5, tzinfo=TZ), 300)], 2, 0, 1)}
 
     monkeypatch.setattr(route, "load_reps", lambda: [Rep("r1", "Ayşe")])
     monkeypatch.setattr(route, "_rep_email", lambda rep_id: "ayse@x")
@@ -222,7 +225,10 @@ def api(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(te, "decide", decide)
     monkeypatch.setattr(te, "notify_approval", lambda e, name, base: sent.append(("onay", (e.id, name, base))))
     monkeypatch.setattr(te, "notify_decision", lambda e, email: sent.append(("karar", (e.status, email))))
-    return TestClient(web_app.app), store, sent
+    monkeypatch.setattr(te, "measure", lambda e: measured["m"])
+    client = TestClient(web_app.app)
+    client.measured = measured
+    return client, store, sent
 
 
 def login(client, role: str = "rep") -> None:
@@ -323,3 +329,52 @@ def test_approval_and_digest_name_the_target_day() -> None:
     assert "→ 07.12 Pzt kaybı için — pzt kesintisi" in digest
     assert makeup.as_json()["for_day"] == MONDAY
     assert same.as_json()["for_day"] is None
+
+
+# --- telafi ölçümü -----------------------------------------------------------------------
+
+
+def test_busy_minutes_merges_and_fills_short_gaps() -> None:
+    lo, hi = at(18), at(19)
+    spans = [(at(17, 50), at(18, 10)), (at(18, 5), at(18, 20)), (at(18, 23), at(18, 30)), (at(18, 50), at(19, 30))]
+    # 18:00-18:20 (20) + 3 dk akış + 18:23-18:30 (7) + 18:50-19:00 (10); 20 dk boşluk sayılmaz.
+    assert te.busy_minutes(spans, lo, hi) == pytest.approx(40)
+    assert te.busy_minutes([], lo, hi) == 0
+
+
+def test_measured_credit_closes_only_measured_loss() -> None:
+    from pusula.metrics import Span
+    from pusula.occupancy import timelines_for
+
+    worked = {("r1", MONDAY): [(at(9), at(10), "dolu"), (at(12), at(18), "dolu")]}
+    makeup = te.TimeEntry(9, "r1", MONDAY, "telafi", at(18), at(19), None, "onayli", credited_min=20.0)
+    out = timelines_for(
+        Span.day(MONDAY), at(23), rep_ids=["r1"], intervals=worked, leaves=set(), excused={},
+        entries={("r1", MONDAY): [makeup]},
+    )
+    # 120 dk boşluk: 75 mola, 45 kayıp; ölçülen 20 dk telafi.
+    assert out[("r1", MONDAY)].total("telafi") == pytest.approx(20)
+    assert out[("r1", MONDAY)].total("kayip") == pytest.approx(25)
+    assert makeup.credit == 20.0
+    assert te.TimeEntry(10, "r1", MONDAY, "telafi", at(18), at(19), None, "onayli").credit == 60
+
+
+def test_makeup_approval_counts_measured_minutes_and_waits_for_data(api) -> None:
+    client, store, sent = api
+    login(client)
+    client.post("/api/time-entries", json={"kind": "telafi", "day": "2026-12-07", "start": "18:00", "end": "19:00"})
+    client.cookies.clear()
+    form = {"Content-Type": "application/x-www-form-urlencoded"}
+
+    client.measured["m"] = te.Measure(47.0, False, datetime(2026, 12, 7, 18, 7, tzinfo=TZ), [], 0, 0, 0)
+    page = client.get("/api/zaman/karar", params={"id": 1, "imza": te.sign(1)})
+    assert "Veri henüz gelmedi" in page.text and "value='onay' disabled" in page.text
+    blocked = client.post("/api/zaman/karar", content=f"id=1&imza={te.sign(1)}&karar=onay", headers=form)
+    assert blocked.status_code == 409 and "sabahki" in blocked.text and store[1].status == "bekliyor"
+
+    client.measured["m"] = te.Measure(47.0, True, None, [(datetime(2026, 12, 7, 18, 5, tzinfo=TZ), 300)], 2, 0, 1)
+    page = client.get("/api/zaman/karar", params={"id": 1, "imza": te.sign(1)})
+    assert "47 / 60 dk" in page.text and "18:05 · 5 dk 0 sn" in page.text and "value='onay' disabled" not in page.text
+    done = client.post("/api/zaman/karar", content=f"id=1&imza={te.sign(1)}&karar=onay", headers=form)
+    assert "47 dk sayıldı" in done.text
+    assert store[1].status == "onayli" and store[1].credited_min == 47.0

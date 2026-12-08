@@ -10,6 +10,8 @@ Yönetici kararları (8 Aralık 2026):
   (önce kesinti, sonra en uzun kayıp); kapanan kısım dolu sayılır. Telafi
   çalışılan gün ve saatle girilir; kapatacağı gün aynı haftadan (pazartesi–
   çalışılan gün) seçilir, varsayılan aynı gün (yönetici kararı, 8 Aralık).
+  Telafi girilen kadar değil, onay anında ölçülen dolu süre kadar sayılır
+  (doluluk kuralıyla; credited_min). Veri telafinin bitişini kapsamadan onaylanmaz.
 - Eğitim, kesinti ve telafi yöneticiye Cliq'ten onaya düşer. Gün sonunda
   kayıtların özeti satış kanalına gider.
 
@@ -61,6 +63,8 @@ CREATE TABLE IF NOT EXISTS rep_time_entries (
 CREATE INDEX IF NOT EXISTS rep_time_entries_day ON rep_time_entries (org_id, day);
 -- Telafinin kaybını kapattığı gün; boşsa kaydın günü.
 ALTER TABLE rep_time_entries ADD COLUMN IF NOT EXISTS for_day date;
+-- Onaylı telafinin sayılan (ölçülen) dakikası.
+ALTER TABLE rep_time_entries ADD COLUMN IF NOT EXISTS credited_min real;
 CREATE TABLE IF NOT EXISTS time_entry_digests (
     org_id   text NOT NULL DEFAULT 'rexven',
     day      date NOT NULL,
@@ -69,7 +73,10 @@ CREATE TABLE IF NOT EXISTS time_entry_digests (
 );
 """
 
-_COLS = "id, rep_id, day, kind, start_at, end_at, note, status, created_by, decided_by, decided_at, for_day"
+_COLS = (
+    "id, rep_id, day, kind, start_at, end_at, note, status, created_by, decided_by, decided_at, for_day,"
+    " credited_min"
+)
 
 
 @dataclass(frozen=True)
@@ -86,6 +93,12 @@ class TimeEntry:
     decided_by: str | None = None
     decided_at: datetime | None = None
     for_day: date | None = None
+    credited_min: float | None = None
+
+    @property
+    def credit(self) -> float:
+        """Telafinin kapattığı kayıp: ölçülen süre, yoksa (eski kayıt) girilen süre."""
+        return self.credited_min if self.credited_min is not None else self.minutes
 
     @property
     def target_day(self) -> date:
@@ -106,14 +119,16 @@ class TimeEntry:
             "status": self.status,
             "minutes": round(self.minutes, 1),
             "for_day": self.for_day if self.for_day and self.for_day != self.day else None,
+            "credited_min": None if self.credited_min is None else round(self.credited_min, 1),
         }
 
 
 def _row(row: Any) -> TimeEntry:
-    row_id, rep_id, day, kind, start, end, note, status, created_by, decided_by, decided_at, for_day = row
+    row_id, rep_id, day, kind, start, end, note, status, created_by, decided_by, decided_at, for_day, credited = row
     return TimeEntry(
         int(row_id), str(rep_id), day, str(kind), start.astimezone(TZ), end.astimezone(TZ),
         note, str(status), created_by, decided_by, decided_at, for_day,
+        None if credited is None else float(credited),
     )
 
 
@@ -129,10 +144,11 @@ _migrated = False
 
 
 def _migrate(conn: Any) -> None:
-    """#313'te açılan tabloya for_day sütunu (örnek başına bir kez)."""
+    """#313'te açılan tabloya sonradan eklenen sütunlar (örnek başına bir kez)."""
     global _migrated
     if not _migrated:
         conn.execute("ALTER TABLE rep_time_entries ADD COLUMN IF NOT EXISTS for_day date")
+        conn.execute("ALTER TABLE rep_time_entries ADD COLUMN IF NOT EXISTS credited_min real")
         _migrated = True
 
 
@@ -283,19 +299,22 @@ def delete_entry(entry_id: int, *, rep_id: str | None) -> bool:
         return conn.execute(sql, params).rowcount > 0
 
 
-def decide(entry_id: int, approve: bool, *, by: str) -> TimeEntry | None:
-    """Onay bekleyen kaydı onaylar / reddeder. Zaten karar verildiyse olduğu gibi döner."""
+def decide(entry_id: int, approve: bool, *, by: str, credited_min: float | None = None) -> TimeEntry | None:
+    """Onay bekleyen kaydı onaylar / reddeder. Zaten karar verildiyse olduğu gibi döner.
+
+    credited_min: onaylanan telafinin sayılacak (ölçülen) dakikası.
+    """
     with connect() as conn:
         if not _exists(conn):
             return None
         row = conn.execute(
             f"""
             UPDATE rep_time_entries
-            SET status = %s, decided_by = %s, decided_at = now()
+            SET status = %s, decided_by = %s, decided_at = now(), credited_min = %s
             WHERE org_id = %s AND id = %s AND status = 'bekliyor'
             RETURNING {_COLS}
             """,
-            ("onayli" if approve else "reddedildi", by, get_org_id(), entry_id),
+            ("onayli" if approve else "reddedildi", by, credited_min if approve else None, get_org_id(), entry_id),
         ).fetchone()
     return _row(row) if row else get_entry(entry_id)
 
@@ -310,6 +329,95 @@ def pending() -> list[TimeEntry]:
             (get_org_id(),),
         ).fetchall()
     return [_row(r) for r in rows]
+
+
+# --- telafi ölçümü ----------------------------------------------------------------
+# Telafi aralığı doluluk kuralıyla ölçülür (arama ±1 dk, toplantı, WhatsApp 3 dk,
+# CRM işlemi 2 dk, faaliyetler arası 5 dk'dan kısa boşluk). Ölçüm onay anında
+# yapılır: akşam aramaları ertesi sabahki senkrona kadar gelmeyebilir.
+
+
+@dataclass(frozen=True)
+class Measure:
+    dolu_min: float
+    complete: bool  # veri telafinin bitişini kapsıyor mu
+    data_as_of: datetime | None
+    calls: list[tuple[datetime, int]]  # (başlangıç, saniye)
+    whatsapp: int
+    meetings: int
+    crm: int
+
+    def credit(self, entry: TimeEntry) -> float:
+        return round(min(self.dolu_min, entry.minutes), 1)
+
+    def as_json(self, entry: TimeEntry) -> dict[str, Any]:
+        return {
+            "dolu_dk": round(self.dolu_min, 1),
+            "sayilacak_dk": self.credit(entry),
+            "complete": self.complete,
+            "data_as_of": self.data_as_of,
+            "arama": len(self.calls),
+            "whatsapp": self.whatsapp,
+            "toplanti": self.meetings,
+            "crm": self.crm,
+        }
+
+
+def busy_minutes(intervals: list[tuple[datetime, datetime]], lo: datetime, hi: datetime) -> float:
+    """[lo, hi) içindeki dolu dakika: çakışmalar birleşir, aradaki kısa boşluk doludur."""
+    from pusula.occupancy import GECIS_MIN, merge
+
+    spans = merge((max(a, lo), min(b, hi)) for a, b in intervals if b > lo and a < hi)
+    total = sum((b - a).total_seconds() for a, b in spans)
+    short = timedelta(minutes=GECIS_MIN)
+    total += sum(
+        (a2 - b1).total_seconds() for (_, b1), (a2, _) in zip(spans, spans[1:]) if a2 - b1 < short
+    )
+    return total / 60.0
+
+
+def measure(entry: TimeEntry) -> Measure:
+    from pusula.live import data_as_of
+    from pusula.occupancy import fetch_intervals
+    from pusula.temas import duration_sec
+
+    # Aralıktan önce başlayıp içine taşan toplantı/arama da gelsin.
+    span = Span(entry.start - timedelta(hours=2), entry.end)
+    rows = fetch_intervals(span, rep_ids=[entry.rep_id])
+    busy = [(a, b) for items in rows.values() for a, b, kind in items if kind in ("dolu", "toplanti")]
+    with connect() as conn:
+        events = conn.execute(
+            f"""
+            SELECT e.channel, e.direction, e.occurred_at, coalesce({duration_sec("e")}, 0)
+            FROM events e
+            WHERE e.org_id = %s AND e.rep_id = %s AND e.occurred_at >= %s AND e.occurred_at < %s
+              AND e.channel IN ('call', 'meeting', 'whatsapp')
+            ORDER BY e.occurred_at
+            """,
+            (get_org_id(), entry.rep_id, entry.start, entry.end),
+        ).fetchall()
+        crm = 0
+        found = conn.execute("SELECT to_regclass('crm_actions')").fetchone()
+        if found and found[0] is not None:
+            crm = int(
+                conn.execute(
+                    """
+                    SELECT count(*) FROM crm_actions
+                    WHERE org_id = %s AND actor_rep_id = %s AND acted_at >= %s AND acted_at < %s
+                    """,
+                    (get_org_id(), entry.rep_id, entry.start, entry.end),
+                ).fetchone()[0]
+            )
+    as_of = data_as_of()
+    return Measure(
+        dolu_min=busy_minutes(busy, entry.start, entry.end),
+        complete=as_of is not None and as_of >= entry.end,
+        data_as_of=as_of,
+        calls=[(at.astimezone(TZ), int(sec or 0)) for ch, _, at, sec in events if ch == "call"],
+        whatsapp=sum(1 for ch, direction, _, _ in events if ch == "whatsapp" and direction == "outbound"),
+        meetings=sum(1 for ch, _, _, _ in events if ch == "meeting"),
+        crm=crm,
+    )
 
 
 # --- Cliq onayı -------------------------------------------------------------------
@@ -390,10 +498,10 @@ def approval_text(
             lines.append(f"O günün şu anki kaybı: {_dk(kayip)}{detail}")
     if entry.note:
         lines.append(f"Not: {entry.note}")
-    if activity is not None:
-        if entry.kind == "telafi":
-            lines.append(f"Bu aralıkta {activity} arama/toplantı/WhatsApp kaydı var.")
-        elif activity:
+    if entry.kind == "telafi":
+        lines.append("Dolu süre onay sayfasında, karar anında ölçülür; onaylarsan ölçülen kadar sayılır.")
+    elif activity is not None:
+        if activity:
             lines.append(f"Dikkat: bu aralıkta {activity} arama/toplantı/WhatsApp kaydı var.")
     lines.append(f"[Onayla / reddet]({url})")
     return "\n".join(lines)
@@ -431,6 +539,8 @@ def notify_decision(entry: TimeEntry, email: str) -> None:
         return
     verdict = "onaylandı ✅" if entry.status == "onayli" else "reddedildi ❌"
     text = f"{KINDS.get(entry.kind, entry.kind)} kaydın {verdict}\n{_span_text(entry)}"
+    if entry.kind == "telafi" and entry.status == "onayli" and entry.credited_min is not None:
+        text += f"\nÖlçülen dolu süre {_dk(entry.credited_min)} sayıldı."
     try:
         body, shadow, is_shadow = apply_shadow(text, email)
         post_cliq(body, shadow if is_shadow else email)
@@ -454,7 +564,7 @@ def digest_text(day: date, entries: list[TimeEntry], names: dict[str, str]) -> s
         totals: dict[str, float] = defaultdict(float)
         for item in items:
             if item.status != "reddedildi":
-                totals[item.kind] += item.minutes
+                totals[item.kind] += item.credit if item.kind == "telafi" and item.status == "onayli" else item.minutes
         summary = " · ".join(f"{KINDS[k]} {_dk(totals[k])}" for k in KINDS if totals.get(k))
         lines.append(f"\n*{names.get(rep_id, rep_id)}*" + (f" — {summary}" if summary else ""))
         for item in items:
@@ -466,6 +576,11 @@ def digest_text(day: date, entries: list[TimeEntry], names: dict[str, str]) -> s
                 f"{mark} {KINDS.get(item.kind, item.kind)} {item.start:%H:%M}–{item.end:%H:%M}"
                 f" ({_dk(item.minutes)}){note}"
                 + (" · onay bekliyor" if item.status == "bekliyor" else "")
+                + (
+                    f" · {_dk(item.credit)} sayıldı"
+                    if item.kind == "telafi" and item.status == "onayli" and item.credited_min is not None
+                    else ""
+                )
             )
     missing = [names[r] for r in sorted(names, key=lambda r: names[r]) if r not in by_rep]
     if missing:

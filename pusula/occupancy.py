@@ -552,7 +552,7 @@ def timelines_for(
     for items in entries.values():
         for x in items:
             if x.kind == "telafi":
-                makeup[(x.rep_id, x.target_day)] += x.minutes
+                makeup[(x.rep_id, x.target_day)] += x.credit
     out: dict[tuple[str, date], DayTimeline] = {}
     day = span.start.astimezone(TZ).date()
     last = (min(span.end, cut) - timedelta(microseconds=1)).astimezone(TZ).date()
