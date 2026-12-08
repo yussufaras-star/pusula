@@ -590,8 +590,8 @@ function Notes({ data }: { data: CompassPayload }) {
             maaş gibi algılanır.
           </li>
           <li>
-            <b>Bağ-Kur:</b> {data.year}'de şirket kimsenin Bağ-Kur'unu ödemez; ödenen tek kayıt (Fatma) biter, Fatma Rıdvan'ın tabanına eşitlenir ve
-            Bağ-Kur'unu kendisi öder.
+            <b>Bağ-Kur:</b> {data.year}'de şirket kimsenin Bağ-Kur'unu ayrıca ödemez. Ödenen tek kayıt (Fatma) biter; 2026 tutarı maaş tabanına katılır,
+            Bağ-Kur'unu kendisi öder. Şirkete maliyeti ve eline geçen değişmez, zam bu taban üzerinden.
           </li>
           <li>
             <b>Dövizle ödenen kişi vergisini kendisi öder</b> (yurt dışı hizmet bedeli beyanı, Bağ-Kur). Dolar maaşı her yıl yine konuşulur: TL değer kaybı
