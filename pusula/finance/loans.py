@@ -34,6 +34,7 @@ from pusula.metrics import TZ
 
 ZERO = Decimal("0")
 DUE_DAYS = 14  # bu kadar gün düşülmeyen borç hatırlatılır
+DUST = Decimal("1")  # bir birimin altında kalan küsurat (ödeme yuvarlanınca) kapanmış sayılır
 COMPANY_OF = {"USD": "llc", "TRY": "tr"}
 
 # Borç sayılmayan elle yüklemeler: kendi hesaplarımız ve cüzdanlar arası aktarma
@@ -181,14 +182,16 @@ def load_entries(conn: psycopg.Connection) -> list[LoanEntry]:
 
 
 def open_usd(entries: Iterable[LoanEntry], company_id: str, fx: FxTable, day: date | None = None) -> tuple[Decimal, int]:
-    """'day' sonunda açık alacak (USD) ve borçlu sayısı. Girişimci başına eksiye inmez;
-    tutar kaydın gününün kuruyla çevrilir."""
-    by: dict[str, Decimal] = defaultdict(Decimal)
+    """'day' sonunda açık alacak (USD) ve borçlu sayısı. Girişimci ve para birimi başına
+    eksiye inmez, DUST altı küsurat kapanmıştır; tutar kaydın gününün kuruyla çevrilir."""
+    native: dict[tuple[str, str], Decimal] = defaultdict(Decimal)
+    usd: dict[tuple[str, str], Decimal] = defaultdict(Decimal)
     for e in entries:
         if e.company_id == company_id and (day is None or e.day <= day):
-            by[e.key] += fx.to_usd(e.amount, e.currency, e.day) if e.currency != "USD" else e.amount
-    debtors = [v for v in by.values() if v > 0]
-    return sum(debtors, ZERO), len(debtors)
+            native[(e.key, e.currency)] += e.amount
+            usd[(e.key, e.currency)] += fx.to_usd(e.amount, e.currency, e.day) if e.currency != "USD" else e.amount
+    open_ = [k for k, v in native.items() if v >= DUST and usd[k] > 0]
+    return sum((usd[k] for k in open_), ZERO), len({key for key, _ in open_})
 
 
 def fifo_open_since(items: Sequence[tuple[date, Decimal]]) -> date | None:
@@ -227,7 +230,7 @@ def summary(conn: psycopg.Connection, scope: Sequence[str], fx: FxTable, today: 
     for (company_id, key, currency), items in groups.items():
         given = sum((Decimal(r["amount"]) for r in items if r["kind"] == "verilen"), ZERO)
         paid = sum((Decimal(r["amount"]) for r in items if r["kind"] == "odeme"), ZERO)
-        balance = max(ZERO, given - paid)
+        balance = given - paid if given - paid >= DUST else ZERO
         since = fifo_open_since([(r["day"], Decimal(r["amount"]) * (1 if r["kind"] == "verilen" else -1)) for r in items])
         sellers.append(
             {
