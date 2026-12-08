@@ -1,0 +1,409 @@
+"""Temsilcinin kendi girdiği zaman kayıtları: mola, eğitim, kesinti, telafi.
+
+Yönetici kararları (8 Aralık 2026):
+- Mola: onaysız geçer. Girilen mola o günün otomatik 75 dk molasının yerine
+  geçer; 75 dk'yı aşan kısım kayıptır.
+- Eğitim: onaylanınca muaf süre gibi hesaptan düşülür (dolu da kayıp da değil).
+- Kesinti (elektrik, internet, sistem): onaylanınca şeritte ayrıca görünür ama
+  kayıp zamandır (kayip_dk içinde, kesinti_dk ayrıca).
+- Telafi: mesai dışında çalışılan süre. Onaylanınca aynı günün kaybını kapatır
+  (önce kesinti, sonra en uzun kayıp); kapanan kısım dolu sayılır.
+- Eğitim, kesinti ve telafi yöneticiye Cliq'ten onaya düşer. Gün sonunda
+  kayıtların özeti satış kanalına gider.
+
+Tablo ilk yazmada oluşur; yoksa okuma boş döner.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import logging
+import os
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+from typing import Any
+
+from pusula.config import get_org_id
+from pusula.metrics import TZ, Span, shift_bounds
+from pusula.panel_data import connect
+
+logger = logging.getLogger(__name__)
+
+KINDS = {"mola": "Mola", "egitim": "Eğitim", "kesinti": "Kesinti", "telafi": "Telafi"}
+NEEDS_APPROVAL = frozenset({"egitim", "kesinti", "telafi"})
+STATUSES = {"bekliyor": "Onay bekliyor", "onayli": "Onaylandı", "reddedildi": "Reddedildi"}
+# Temsilci bugünü ve bu kadar gün öncesini girebilir.
+BACK_DAYS = 3
+MAX_TELAFI_MIN = 4 * 60
+NOTE_MAX = 120
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS rep_time_entries (
+    id          bigserial PRIMARY KEY,
+    org_id      text NOT NULL DEFAULT 'rexven',
+    rep_id      text NOT NULL,
+    day         date NOT NULL,
+    kind        text NOT NULL,
+    start_at    timestamptz NOT NULL,
+    end_at      timestamptz NOT NULL,
+    note        text,
+    status      text NOT NULL DEFAULT 'bekliyor',
+    created_by  text,
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    decided_by  text,
+    decided_at  timestamptz,
+    CHECK (end_at > start_at)
+);
+CREATE INDEX IF NOT EXISTS rep_time_entries_day ON rep_time_entries (org_id, day);
+CREATE TABLE IF NOT EXISTS time_entry_digests (
+    org_id   text NOT NULL DEFAULT 'rexven',
+    day      date NOT NULL,
+    sent_at  timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (org_id, day)
+);
+"""
+
+_COLS = "id, rep_id, day, kind, start_at, end_at, note, status, created_by, decided_by, decided_at"
+
+
+@dataclass(frozen=True)
+class TimeEntry:
+    id: int
+    rep_id: str
+    day: date
+    kind: str
+    start: datetime
+    end: datetime
+    note: str | None
+    status: str
+    created_by: str | None = None
+    decided_by: str | None = None
+    decided_at: datetime | None = None
+
+    @property
+    def minutes(self) -> float:
+        return (self.end - self.start).total_seconds() / 60.0
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "kind": self.kind,
+            "start": self.start,
+            "end": self.end,
+            "note": self.note,
+            "status": self.status,
+            "minutes": round(self.minutes, 1),
+        }
+
+
+def _row(row: Any) -> TimeEntry:
+    row_id, rep_id, day, kind, start, end, note, status, created_by, decided_by, decided_at = row
+    return TimeEntry(
+        int(row_id), str(rep_id), day, str(kind), start.astimezone(TZ), end.astimezone(TZ),
+        note, str(status), created_by, decided_by, decided_at,
+    )
+
+
+def _exists(conn: Any) -> bool:
+    found = conn.execute("SELECT to_regclass('rep_time_entries')").fetchone()
+    return bool(found and found[0] is not None)
+
+
+def load_entries(
+    span: Span, *, statuses: tuple[str, ...] = ("onayli",)
+) -> dict[tuple[str, date], list[TimeEntry]]:
+    """Aralıktaki kayıtlar, (rep_id, gün) başına başlangıca göre sıralı."""
+    with connect() as conn:
+        if not _exists(conn):
+            return {}
+        rows = conn.execute(
+            f"""
+            SELECT {_COLS} FROM rep_time_entries
+            WHERE org_id = %s AND day >= %s AND day < %s AND status = ANY(%s)
+            ORDER BY start_at
+            """,
+            (get_org_id(), span.start.date(), span.end.date(), list(statuses)),
+        ).fetchall()
+    out: dict[tuple[str, date], list[TimeEntry]] = defaultdict(list)
+    for row in rows:
+        item = _row(row)
+        out[(item.rep_id, item.day)].append(item)
+    return dict(out)
+
+
+def get_entry(entry_id: int) -> TimeEntry | None:
+    with connect() as conn:
+        if not _exists(conn):
+            return None
+        row = conn.execute(
+            f"SELECT {_COLS} FROM rep_time_entries WHERE org_id = %s AND id = %s",
+            (get_org_id(), entry_id),
+        ).fetchone()
+    return _row(row) if row else None
+
+
+def validate(
+    kind: str, day: date, start: datetime, end: datetime, *, today: date, others: list[TimeEntry]
+) -> str | None:
+    """Hata metni; geçerliyse None. others: aynı gün temsilcinin reddedilmemiş kayıtları."""
+    if kind not in KINDS:
+        return "Tür mola, eğitim, kesinti ya da telafi olmalı"
+    if end <= start:
+        return "Bitiş başlangıçtan sonra olmalı"
+    if day > today:
+        return "İleri tarihe kayıt girilemez"
+    if day < today - timedelta(days=BACK_DAYS):
+        return f"En fazla {BACK_DAYS} gün öncesine kayıt girilebilir"
+    bounds = shift_bounds(day)
+    if kind == "telafi":
+        if bounds and start < bounds[1] and end > bounds[0]:
+            return "Telafi mesai dışında olmalı (mesai içindeki çalışma zaten sayılıyor)"
+        if (end - start) > timedelta(minutes=MAX_TELAFI_MIN):
+            return "Telafi en fazla 4 saat olabilir"
+    else:
+        if bounds is None:
+            return "Bu gün mesai yok"
+        if start < bounds[0] or end > bounds[1]:
+            return f"{KINDS[kind]} mesai içinde olmalı ({bounds[0]:%H:%M}–{bounds[1]:%H:%M})"
+    for other in others:
+        if start < other.end and end > other.start:
+            return (
+                f"{other.start:%H:%M}–{other.end:%H:%M} arası zaten "
+                f"{KINDS.get(other.kind, other.kind).lower()} olarak girili"
+            )
+    return None
+
+
+def add_entry(
+    rep_id: str,
+    day: date,
+    kind: str,
+    start: time,
+    end: time,
+    note: str | None,
+    *,
+    by: str,
+    now: datetime,
+) -> TimeEntry:
+    """Kaydı ekler; geçersizse ValueError. Mola hemen geçer, diğerleri onay bekler."""
+    start_at = datetime.combine(day, start, tzinfo=TZ)
+    end_at = datetime.combine(day, end, tzinfo=TZ)
+    note = (note or "").strip()[:NOTE_MAX] or None
+    status = "bekliyor" if kind in NEEDS_APPROVAL else "onayli"
+    with connect() as conn:
+        conn.execute(SCHEMA_SQL)
+        others = [
+            _row(r)
+            for r in conn.execute(
+                f"""
+                SELECT {_COLS} FROM rep_time_entries
+                WHERE org_id = %s AND rep_id = %s AND day = %s AND status <> 'reddedildi'
+                """,
+                (get_org_id(), rep_id, day),
+            ).fetchall()
+        ]
+        error = validate(kind, day, start_at, end_at, today=now.astimezone(TZ).date(), others=others)
+        if error:
+            raise ValueError(error)
+        row = conn.execute(
+            f"""
+            INSERT INTO rep_time_entries (org_id, rep_id, day, kind, start_at, end_at, note, status, created_by)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING {_COLS}
+            """,
+            (get_org_id(), rep_id, day, kind, start_at, end_at, note, status, by),
+        ).fetchone()
+    return _row(row)
+
+
+def delete_entry(entry_id: int, *, rep_id: str | None) -> bool:
+    """rep_id verilirse yalnız o temsilcinin onaylanmamış (ya da mola) kaydı silinir."""
+    with connect() as conn:
+        if not _exists(conn):
+            return False
+        sql = "DELETE FROM rep_time_entries WHERE org_id = %s AND id = %s"
+        params: list[Any] = [get_org_id(), entry_id]
+        if rep_id is not None:
+            sql += " AND rep_id = %s AND (status = 'bekliyor' OR kind = 'mola')"
+            params.append(rep_id)
+        return conn.execute(sql, params).rowcount > 0
+
+
+def decide(entry_id: int, approve: bool, *, by: str) -> TimeEntry | None:
+    """Onay bekleyen kaydı onaylar / reddeder. Zaten karar verildiyse olduğu gibi döner."""
+    with connect() as conn:
+        if not _exists(conn):
+            return None
+        row = conn.execute(
+            f"""
+            UPDATE rep_time_entries
+            SET status = %s, decided_by = %s, decided_at = now()
+            WHERE org_id = %s AND id = %s AND status = 'bekliyor'
+            RETURNING {_COLS}
+            """,
+            ("onayli" if approve else "reddedildi", by, get_org_id(), entry_id),
+        ).fetchone()
+    return _row(row) if row else get_entry(entry_id)
+
+
+def pending() -> list[TimeEntry]:
+    """Onay bekleyen tüm kayıtlar, eskiden yeniye."""
+    with connect() as conn:
+        if not _exists(conn):
+            return []
+        rows = conn.execute(
+            f"SELECT {_COLS} FROM rep_time_entries WHERE org_id = %s AND status = 'bekliyor' ORDER BY start_at",
+            (get_org_id(),),
+        ).fetchall()
+    return [_row(r) for r in rows]
+
+
+# --- Cliq onayı -------------------------------------------------------------------
+# Bağlantı karar sayfasını açar; karar sayfadaki düğmeyle (POST) verilir. Cliq'in
+# bağlantı önizlemesi sayfayı açsa bile kayıt kendiliğinden onaylanmaz.
+
+
+def _secret() -> bytes:
+    value = os.environ.get("PUSULA_SESSION_SECRET", "")
+    if len(value) < 32:
+        raise RuntimeError("PUSULA_SESSION_SECRET en az 32 karakter olmalı")
+    return value.encode("utf-8")
+
+
+def sign(entry_id: int) -> str:
+    return hmac.new(_secret(), f"zaman:{entry_id}".encode("ascii"), hashlib.sha256).hexdigest()[:32]
+
+
+def verify(entry_id: int, signature: str) -> bool:
+    return hmac.compare_digest(sign(entry_id), signature or "")
+
+
+def decision_url(base: str, entry_id: int) -> str:
+    return f"{base.rstrip('/')}/api/zaman/karar?id={entry_id}&imza={sign(entry_id)}"
+
+
+def _span_text(entry: TimeEntry) -> str:
+    return f"{entry.day:%d.%m} {entry.start:%H:%M}–{entry.end:%H:%M} ({_dk(entry.minutes)})"
+
+
+def _dk(minutes: float) -> str:
+    total = int(round(minutes))
+    hours, mins = divmod(total, 60)
+    if hours and mins:
+        return f"{hours} sa {mins} dk"
+    return f"{hours} sa" if hours else f"{mins} dk"
+
+
+def activity_in(entry: TimeEntry) -> int:
+    """Kayıt aralığındaki arama/toplantı/WhatsApp sayısı (onaylayana kanıt)."""
+    with connect() as conn:
+        row = conn.execute(
+            """
+            SELECT count(*) FROM events
+            WHERE org_id = %s AND rep_id = %s AND occurred_at >= %s AND occurred_at < %s
+              AND channel IN ('call', 'meeting', 'whatsapp')
+            """,
+            (get_org_id(), entry.rep_id, entry.start, entry.end),
+        ).fetchone()
+    return int(row[0]) if row else 0
+
+
+def approval_text(entry: TimeEntry, rep_name: str, url: str, activity: int | None) -> str:
+    lines = [f"*Zaman kaydı onayı* · {rep_name}", f"{KINDS[entry.kind]}: {_span_text(entry)}"]
+    if entry.note:
+        lines.append(f"Not: {entry.note}")
+    if activity is not None:
+        if entry.kind == "telafi":
+            lines.append(f"Bu aralıkta {activity} arama/toplantı/WhatsApp kaydı var.")
+        elif activity:
+            lines.append(f"Dikkat: bu aralıkta {activity} arama/toplantı/WhatsApp kaydı var.")
+    lines.append(f"[Onayla / reddet]({url})")
+    return "\n".join(lines)
+
+
+def notify_approval(entry: TimeEntry, rep_name: str, base: str) -> None:
+    """Yöneticiye Cliq mesajı; hata olursa yalnız günlüğe yazılır."""
+    from pusula.block_share import apply_shadow, post_cliq
+    from pusula.panel_auth import ADMIN_EMAIL
+
+    try:
+        try:
+            activity: int | None = activity_in(entry)
+        except Exception:  # noqa: BLE001 — sayım olmadan da onaya düşsün
+            activity = None
+        text = approval_text(entry, rep_name, decision_url(base, entry.id), activity)
+        to = os.environ.get("PUSULA_TIME_APPROVER", "").strip() or ADMIN_EMAIL
+        body, shadow, is_shadow = apply_shadow(text, to)
+        post_cliq(body, shadow if is_shadow else to)
+    except Exception:  # noqa: BLE001 — bildirim yüzünden kayıt düşmesin
+        logger.exception("zaman kaydı onayı gönderilemedi (#%s)", entry.id)
+
+
+def notify_decision(entry: TimeEntry, email: str) -> None:
+    """Temsilciye kararı bildirir; hata olursa yalnız günlüğe yazılır."""
+    from pusula.block_share import apply_shadow, post_cliq
+
+    if not email:
+        return
+    verdict = "onaylandı ✅" if entry.status == "onayli" else "reddedildi ❌"
+    text = f"{KINDS.get(entry.kind, entry.kind)} kaydın {verdict}\n{_span_text(entry)}"
+    try:
+        body, shadow, is_shadow = apply_shadow(text, email)
+        post_cliq(body, shadow if is_shadow else email)
+    except Exception:  # noqa: BLE001
+        logger.exception("zaman kaydı kararı bildirilemedi (#%s)", entry.id)
+
+
+# --- gün sonu özeti -----------------------------------------------------------------
+
+
+def digest_text(day: date, entries: list[TimeEntry], names: dict[str, str]) -> str | None:
+    """Satış kanalına gün sonu özeti; o gün hiç kayıt yoksa None."""
+    if not entries:
+        return None
+    by_rep: dict[str, list[TimeEntry]] = defaultdict(list)
+    for entry in entries:
+        by_rep[entry.rep_id].append(entry)
+    lines = [f"*Zaman kayıtları · {day:%d.%m.%Y}*"]
+    for rep_id in sorted(by_rep, key=lambda r: names.get(r, r)):
+        items = sorted(by_rep[rep_id], key=lambda e: e.start)
+        totals: dict[str, float] = defaultdict(float)
+        for item in items:
+            if item.status != "reddedildi":
+                totals[item.kind] += item.minutes
+        summary = " · ".join(f"{KINDS[k]} {_dk(totals[k])}" for k in KINDS if totals.get(k))
+        lines.append(f"\n*{names.get(rep_id, rep_id)}*" + (f" — {summary}" if summary else ""))
+        for item in items:
+            mark = {"onayli": "✓", "bekliyor": "⏳", "reddedildi": "✗"}.get(item.status, "")
+            note = f" — {item.note}" if item.note else ""
+            lines.append(
+                f"{mark} {KINDS.get(item.kind, item.kind)} {item.start:%H:%M}–{item.end:%H:%M}"
+                f" ({_dk(item.minutes)}){note}"
+                + (" · onay bekliyor" if item.status == "bekliyor" else "")
+            )
+    missing = [names[r] for r in sorted(names, key=lambda r: names[r]) if r not in by_rep]
+    if missing:
+        lines.append(f"\nKayıt girmeyen: {', '.join(missing)} (otomatik mola uygulandı)")
+    return "\n".join(lines)
+
+
+def digest_sent(day: date) -> bool:
+    with connect() as conn:
+        found = conn.execute("SELECT to_regclass('time_entry_digests')").fetchone()
+        if not found or found[0] is None:
+            return False
+        row = conn.execute(
+            "SELECT 1 FROM time_entry_digests WHERE org_id = %s AND day = %s", (get_org_id(), day)
+        ).fetchone()
+    return row is not None
+
+
+def mark_digest(day: date) -> None:
+    with connect() as conn:
+        conn.execute(SCHEMA_SQL)
+        conn.execute(
+            "INSERT INTO time_entry_digests (org_id, day) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+            (get_org_id(), day),
+        )

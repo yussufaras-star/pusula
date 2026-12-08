@@ -64,6 +64,8 @@ COUNT_KEYS = (
     "girilmemis_dk",
     "toplanti_dk",
     "muaf_dk",
+    "kesinti_dk",
+    "telafi_dk",
 )
 
 
@@ -134,6 +136,8 @@ def finish(row: dict[str, Any], *, n_reps: int = 1) -> dict[str, Any]:
     out["girilmemis_dk"] = round(float(out.get("girilmemis_dk") or 0), 1)
     out["toplanti_dk"] = round(float(out.get("toplanti_dk") or 0), 1)
     out["muaf_dk"] = round(float(out.get("muaf_dk") or 0), 1)
+    out["kesinti_dk"] = round(float(out.get("kesinti_dk") or 0), 1)
+    out["telafi_dk"] = round(float(out.get("telafi_dk") or 0), 1)
     out["mesai_dk"] = round(dolu + mola + kayip, 1)
     out["doluluk"] = ratio(dolu, dolu + kayip)
     out["n_reps"] = n_reps

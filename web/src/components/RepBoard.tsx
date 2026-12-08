@@ -117,9 +117,12 @@ function ExcusedCell({ card, handlers }: { card: RepCard; handlers: ExcuseHandle
       {card.excused.map((x: Excused) => (
         <div key={x.id} className="sub" title="Aralığın tamamı muaf: içindeki arama ya da toplantı onu bölmez, doluluğa girmez">
           {clock(x.start)}–{clock(x.end)} {x.reason ?? "muaf"}{" "}
-          <button className="link-btn" aria-label="Muaf süreyi sil" onClick={() => handlers.remove(x.id)}>
-            ×
-          </button>
+          {/* Eksi id: temsilcinin girip onaylanan eğitimi; muaf süre olarak silinmez. */}
+          {x.id > 0 ? (
+            <button className="link-btn" aria-label="Muaf süreyi sil" onClick={() => handlers.remove(x.id)}>
+              ×
+            </button>
+          ) : null}
         </div>
       ))}
       {open ? (

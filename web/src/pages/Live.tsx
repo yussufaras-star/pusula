@@ -13,6 +13,7 @@ import { RepBoard, StatusPill, type ExcuseHandlers } from "../components/RepBoar
 import { StatTile } from "../components/StatTile";
 import { ShareButton } from "../components/ShareButton";
 import { SyncButton } from "../components/SyncButton";
+import { PendingTimeEntries, TimeEntryCard } from "../components/TimeEntries";
 import { ago, dayLabel, duration, int, minutes, num, pace, paceTone, pct, type Tone } from "../format";
 import type { Kpis, LivePayload, Me, TargetItem, Targets } from "../types";
 import { Loader } from "../components/Loader";
@@ -234,15 +235,17 @@ function LiveBody({
                 ? undefined
                 : `ort. ${pct(x.doluluk)}`
           }
-          title={`Hedef %80 (mola dışında boş zaman kalmamalı). Dolu ${minutes(k.dolu_dk)} / (dolu + kayıp ${minutes(k.kayip_dk)}). Arama 1 dk önce ve sonrasıyla, toplantı süresi (gelmeyen toplantıda 10 dk bekleme), WhatsApp konuşma başına 3 dk, CRM işlemi başına 2 dk. Günün en uzun boşluklarından ${minutes(k.mola_dk)} mola düşüldü.`}
+          title={`Hedef %80 (mola dışında boş zaman kalmamalı). Dolu ${minutes(k.dolu_dk)} / (dolu + kayıp ${minutes(k.kayip_dk)}). Arama 1 dk önce ve sonrasıyla, toplantı süresi (gelmeyen toplantıda 10 dk bekleme), WhatsApp konuşma başına 3 dk, CRM işlemi başına 2 dk. ${minutes(k.mola_dk)} mola düşüldü (girilen mola, yoksa günün en uzun boşlukları; en fazla 1 sa 15 dk).${k.kesinti_dk > 0 ? ` Kesinti ${minutes(k.kesinti_dk)} kayıp içinde.` : ""}${k.telafi_dk > 0 ? ` Telafi ${minutes(k.telafi_dk)} kaybı kapattı.` : ""}`}
         />
       </div>
+
+      {me.role === "admin" ? <PendingTimeEntries onDecide={refresh} /> : null}
 
       {me.role === "admin" ? (
         <section className="card" data-share="temsilciler">
           <div className="card-head">
             <h2>Satış Mühendisleri</h2>
-            <span className="hint">en acil durum üstte · altında mesai şeridi (en uzun boşluklardan 1 sa 15 dk mola düşülür)</span>
+            <span className="hint">en acil durum üstte · altında mesai şeridi (girilen mola, yoksa en uzun boşluklardan 1 sa 15 dk mola düşülür)</span>
             <ShareButton kart="temsilciler" baslik="Satış Mühendisleri" />
           </div>
           <div className="card-body">
@@ -302,11 +305,23 @@ function LiveBody({
 
       {data.portfolio ? <PortfolioCard portfolio={data.portfolio} reps={data.reps} /> : null}
 
+      {own && !own.on_leave ? (
+        <section className="card">
+          <div className="card-head">
+            <h2>Zaman kaydı</h2>
+            <span className="hint">mola · eğitim · kesinti · telafi</span>
+          </div>
+          <div className="card-body">
+            <TimeEntryCard entries={own.time_entries ?? []} day={data.day} onChange={refresh} />
+          </div>
+        </section>
+      ) : null}
+
       {me.role !== "admin" ? (
         <section className="card">
           <div className="card-head">
             <h2>Kayıp zaman</h2>
-            <span className="hint">mesai şeridi · en uzun boşluklardan 1 sa 15 dk mola düşülür</span>
+            <span className="hint">mesai şeridi · girdiğin mola, yoksa en uzun boşluklardan 1 sa 15 dk mola düşülür</span>
           </div>
           <div className="card-body">
             <LostTime reps={data.reps} day={data.day} now={data.is_today ? data.now : null} />

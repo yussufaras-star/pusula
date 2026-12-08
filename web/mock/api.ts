@@ -73,6 +73,8 @@ function kpis(arama: number, avail: number, r: () => number, nReps = 1): Kpis {
     kayip_dk: kayip,
     girilmemis_dk: 0,
     muaf_dk: 0,
+    kesinti_dk: 0,
+    telafi_dk: 0,
     toplanti_dk: Math.round(busy * 0.2),
     mesai_dk: mesai,
     doluluk: mesai ? Math.round((Math.min(busy, mesai) / (Math.min(busy, mesai) + kayip)) * 1000) / 10 : null,
@@ -170,6 +172,7 @@ function live(): LivePayload {
       status: LEAVES.has(id) ? "izinli" : idx === 2 ? "toplantida" : status,
       on_leave: LEAVES.has(id),
       excused: EXCUSED.filter((x) => x.rep_id === id).map(({ rep_id: _, ...x }) => x),
+      time_entries: [],
       hours: hourRows,
       ...timeline(perf, at, nowHour, minute, r),
     };
