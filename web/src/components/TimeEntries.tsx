@@ -16,7 +16,7 @@ const KIND_HINT: Record<TimeEntryKind, string> = {
   mola: "Onaysız geçer. Girdiğin mola otomatik molanın yerine geçer; günde 1 sa 15 dk'yı aşan kısım kayıp sayılır.",
   egitim: "Onaya gider. Onaylanınca bu süre doluluk hesabından düşülür.",
   kesinti: "Elektrik, internet, sistem. Onaya gider; kayıp zaman olarak kalır ama şeritte sebebiyle ayrıca görünür.",
-  telafi: "Mesai dışında çalıştığın süre. Onaya gider; onaylanınca aynı günün kaybını kapatır.",
+  telafi: "Mesai dışında çalıştığın süre. Çalıştığın gün ve saati gir, hangi günün kaybını kapatacağını seç (aynı hafta). Onaya gider.",
 };
 
 const STATUS_LABEL: Record<TimeEntryStatus, string> = {
@@ -24,6 +24,25 @@ const STATUS_LABEL: Record<TimeEntryStatus, string> = {
   onayli: "Onaylandı",
   reddedildi: "Reddedildi",
 };
+
+const DAY_NAMES = ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"];
+
+function dayLabel(iso: string): string {
+  const d = new Date(`${iso}T12:00:00Z`);
+  return `${DAY_NAMES[d.getUTCDay()]} ${iso.slice(8, 10)}.${iso.slice(5, 7)}`;
+}
+
+/** Telafinin kapatabileceği günler: haftanın pazartesisinden kayıt gününe, pazar hariç (en yeni önce). */
+function makeupDays(day: string): string[] {
+  const d = new Date(`${day}T12:00:00Z`);
+  const back = (d.getUTCDay() + 6) % 7;
+  const out: string[] = [];
+  for (let i = back; i >= 0; i--) {
+    const x = new Date(d.getTime() - i * 86_400_000);
+    if (x.getUTCDay() !== 0) out.push(x.toISOString().slice(0, 10));
+  }
+  return out.reverse();
+}
 
 function defaults(kind: TimeEntryKind): [string, string] {
   return kind === "telafi" ? ["18:00", "19:00"] : ["12:00", "13:00"];
@@ -37,6 +56,8 @@ export function TimeEntryCard({ entries, day, onChange }: { entries: TimeEntry[]
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const targets = makeupDays(day);
+  const [forDay, setForDay] = useState(targets[0] ?? day);
 
   function pick(next: TimeEntryKind) {
     setKind(next);
@@ -49,7 +70,8 @@ export function TimeEntryCard({ entries, day, onChange }: { entries: TimeEntry[]
     setBusy(true);
     setError(null);
     try {
-      await api("/api/time-entries", { method: "POST", body: JSON.stringify({ kind, day, start, end, note }) });
+      const for_day = kind === "telafi" ? forDay : null;
+      await api("/api/time-entries", { method: "POST", body: JSON.stringify({ kind, day, start, end, note, for_day }) });
       setNote("");
       onChange();
     } catch (err) {
@@ -76,6 +98,7 @@ export function TimeEntryCard({ entries, day, onChange }: { entries: TimeEntry[]
               <span>
                 {clock(e.start)}–{clock(e.end)} <span className="muted">{minutes(e.minutes)}</span>
               </span>
+              {e.for_day ? <span>→ {dayLabel(e.for_day)} kaybı için</span> : null}
               {e.note ? <span className="muted te-note">{e.note}</span> : null}
               <span className={`te-status ${e.status}`}>{STATUS_LABEL[e.status]}</span>
               {e.status === "bekliyor" || e.kind === "mola" ? (
@@ -112,6 +135,18 @@ export function TimeEntryCard({ entries, day, onChange }: { entries: TimeEntry[]
             <span className="muted">Bitiş</span>
             <input type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
           </label>
+          {kind === "telafi" ? (
+            <label>
+              <span className="muted">Kapatacağı gün</span>
+              <select value={forDay} onChange={(e) => setForDay(e.target.value)}>
+                {targets.map((t) => (
+                  <option key={t} value={t}>
+                    {t === day ? `Aynı gün (${dayLabel(t)})` : dayLabel(t)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <label className="te-note-field">
             <span className="muted">Not</span>
             <input
@@ -170,6 +205,7 @@ export function PendingTimeEntries({ onDecide }: { onDecide: () => void }) {
                 {e.day.slice(8, 10)}.{e.day.slice(5, 7)} {clock(e.start)}–{clock(e.end)}{" "}
                 <span className="muted">{minutes(e.minutes)}</span>
               </span>
+              {e.for_day ? <span>→ {dayLabel(e.for_day)} kaybı için</span> : null}
               {e.note ? <span className="muted te-note">{e.note}</span> : null}
               <span className="te-actions">
                 <button className="btn primary sm" onClick={() => decide(e.id, true)}>

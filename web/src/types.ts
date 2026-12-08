@@ -61,6 +61,8 @@ export interface TimeEntry {
   note: string | null;
   status: TimeEntryStatus;
   minutes: number;
+  /** Telafinin kaybını kapattığı gün (kaydın gününden farklıysa). */
+  for_day: string | null;
 }
 
 export interface PendingTimeEntry extends TimeEntry {

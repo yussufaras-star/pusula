@@ -37,6 +37,8 @@ class EntryBody(BaseModel):
     start: str
     end: str
     note: str | None = Field(default=None, max_length=te.NOTE_MAX)
+    # Telafinin kaybını kapatacağı gün (aynı hafta); boşsa kaydın günü.
+    for_day: str | None = None
     # Yalnız yönetici başkası adına girer; temsilci her zaman kendisine.
     rep_id: str | None = None
 
@@ -90,10 +92,13 @@ def add(body: EntryBody, request: Request, user: AuthUser = Depends(sales_user))
         day = date.fromisoformat(body.day)
         start = time.fromisoformat(body.start)
         end = time.fromisoformat(body.end)
+        for_day = date.fromisoformat(body.for_day) if body.for_day else None
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Tarih YYYY-AA-GG, saat SS:DD olmalı") from exc
     try:
-        entry = te.add_entry(rep_id, day, body.kind, start, end, body.note, by=user.email, now=datetime.now(TZ))
+        entry = te.add_entry(
+            rep_id, day, body.kind, start, end, body.note, by=user.email, now=datetime.now(TZ), for_day=for_day
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if entry.status == "bekliyor":
@@ -150,6 +155,8 @@ def _card(entry: te.TimeEntry, name: str) -> str:
         f"<h1>{html.escape(te.KINDS.get(entry.kind, entry.kind))} · {html.escape(name)}</h1>",
         f"<p>{entry.day:%d.%m.%Y} · {entry.start:%H:%M}–{entry.end:%H:%M} ({round(entry.minutes)} dk)</p>",
     ]
+    if entry.target_day != entry.day:
+        rows.append(f"<p>→ {entry.target_day:%d.%m.%Y} kaybını kapatacak</p>")
     if entry.note:
         rows.append(f"<p class='muted'>Not: {html.escape(entry.note)}</p>")
     return "".join(rows)
