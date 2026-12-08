@@ -357,6 +357,26 @@ def test_ekip_ayrimi() -> None:
     assert sonar41.BEHAVIORS["B12"]["name"] not in elde
 
 
+
+def test_elde_aday_gorusmesi_satis_olcusuyle() -> None:
+    class Conn:
+        def __init__(self, found: bool) -> None:
+            self.found, self.calls = found, 0
+
+        def execute(self, sql: str, params: tuple) -> "Conn":
+            self.calls += 1
+            return self
+
+        def fetchone(self) -> tuple | None:
+            return (1,) if self.found else None
+
+    item = {"rep_id": NIHAT, "org_id": "rexven", "lead_id": "L1"}
+    assert cv.analysis_team(Conn(True), item) == cv.ELDE
+    assert cv.analysis_team(Conn(False), item) == cv.EDINME
+    sales = Conn(False)
+    assert cv.analysis_team(sales, {**item, "rep_id": "r1"}) == cv.EDINME and sales.calls == 0
+    assert cv.analysis_team(Conn(False), {**item, "lead_id": None}) == cv.ELDE
+
 def test_elde_tutma_cagrisi_crm_kaydindan() -> None:
     record = {
         "id": "c1",

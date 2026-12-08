@@ -1033,6 +1033,20 @@ def analysis_system(team: str) -> str:
     return ANALYSIS_SYSTEM_ELDE if team == ELDE else ANALYSIS_SYSTEM
 
 
+def analysis_team(conn: Any, item: dict[str, Any]) -> str:
+    """Görüşmenin puanlanacağı SONAR-41 ölçüsü. Elde tutma ekibi de aday (Zoho'da kişi kaydı
+    olmayan lead) arayabilir; o görüşme satış görüşmesidir, satış ölçüsüyle puanlanır. Kayıt
+    yine temsilcinin ekibinde sayılır (kodlar ve boyutlar iki ölçüde aynı)."""
+    team = team_of(item.get("rep_id"))
+    if team != ELDE or not item.get("lead_id"):
+        return team
+    row = conn.execute(
+        "SELECT 1 FROM contacts WHERE org_id = %s AND (contact_id = %s OR lead_id = %s) LIMIT 1",
+        (item["org_id"], item["lead_id"], item["lead_id"]),
+    ).fetchone()
+    return ELDE if row else EDINME
+
+
 def _clamp(value: Any, low: int, high: int) -> int:
     try:
         number = int(value)
@@ -1352,7 +1366,7 @@ def analyze_pending(
                 break
             used: list[dict[str, Any]] = []
             raw = llm.complete_json(
-                analysis_system(team_of(item.get("rep_id"))), _prompt(item, call_notes(conn, item)),
+                analysis_system(analysis_team(conn, item)), _prompt(item, call_notes(conn, item)),
                 ANALYSIS_SCHEMA, usage=used,
             )
             ok = _save_analysis(conn, item["id"], raw, used[0] if used else None, None)
@@ -1369,7 +1383,7 @@ def analyze_pending(
     if items:
         batch_id = llm.batch_submit(
             [
-                (str(i["id"]), analysis_system(team_of(i.get("rep_id"))), _prompt(i, call_notes(conn, i)), ANALYSIS_SCHEMA)
+                (str(i["id"]), analysis_system(analysis_team(conn, i)), _prompt(i, call_notes(conn, i)), ANALYSIS_SCHEMA)
                 for i in items
             ]
         )
