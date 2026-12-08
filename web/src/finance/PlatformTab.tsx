@@ -161,7 +161,7 @@ function ProductView({ data, rows, active, inUsd, cur }: { data: PlatformScreen;
             label="Net (mağaza + cüzdan dışı kalemlerle)"
             value={money(t.net, cur)}
             tone={t.net >= 0 ? "good" : "critical"}
-            expected="kendi mağaza maliyeti ve elle eklenen kalemler dahil"
+            expected="Rexven Trendyol Mağazası maliyeti ve elle eklenen kalemler dahil"
           />
         ) : null}
       </div>
@@ -185,8 +185,8 @@ function ProductView({ data, rows, active, inUsd, cur }: { data: PlatformScreen;
                     <th className="num">Marj %</th>
                     {hasStore ? (
                       <>
-                        <th className="num" title="Kendi mağazamızın siparişlerinde üreticiye yazılan">
-                          Kendi mağaza maliyeti
+                        <th className="num" title="Rexven Trendyol Mağazası siparişlerinde üreticiye yazılan">
+                          Rexven mağazası maliyeti
                         </th>
                         <th className="num" title="Mağaza geliri, cüzdan öncesi dönem, personel gibi elle eklenen kalemler">
                           Cüzdan dışı
@@ -238,7 +238,7 @@ function ProductView({ data, rows, active, inUsd, cur }: { data: PlatformScreen;
           </div>
           <div className="card-body">
             <p className="muted fin-note">
-              Cüzdanda görünmeyen gelir ve giderler: kendi mağazanın platformdan aldığı ödeme, cüzdan öncesi dönem, personel. Tek tutarlar
+              Cüzdanda görünmeyen gelir ve giderler: Rexven Trendyol Mağazası'nın hakedişi, cüzdan öncesi dönem, personel. Tek tutarlar
               dönemin bitiş ayına, aylık tutarlar her aya yazılır; yalnız seçili döneme düşenler toplamlara girer.
             </p>
             <div className="table-wrap">
