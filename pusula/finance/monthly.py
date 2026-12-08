@@ -4,7 +4,7 @@ Gelirler
 - Hizmet satış gelirleri: CRM'de kazanılan satışlar (Premium, Plus, Re-Co, Kamp, danışmanlık),
   satış gününe göre, TL → USD o günün kuruyla. Yurt dışı hizmet satışı bankadaki "Satış" girişinden.
 - Platform gelirleri: Rexven cüzdanlarından ürün marjı (satıcıdan alınan − üreticiye yazılan),
-  kendi mağazaların neti (Trendyol düzeltmesi − mağaza üretim maliyeti) ve kargo marjı (satıcıdan
+  kendi mağazaların neti (Trendyol'dan gelen hakediş − mağaza üretim maliyeti) ve kargo marjı (satıcıdan
   kesilen kargo − etiket maliyeti). Etiket dökümünün bittiği günden sonrası son 30 günün oranıyla
   tahmin edilir.
 - Diğer gelir: bankadaki proje / diğer giriş.
@@ -135,8 +135,11 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
     for r in scr["months"]:
         for k in platforms._KEYS:
             u[k] += Decimal(r.get(f"{k}_usd") or 0)
-    product = (u["urun_satis"] + u["tasarim_satis"] + u["hediye_satis"]) - (u["urun_maliyet"] + u["tasarim_maliyet"] + u["hediye_maliyet"])
-    own_store = u["duzeltme"] - (u["magaza_urun_maliyet"] + u["magaza_tasarim_maliyet"] + u["magaza_hediye_maliyet"])
+    # Cüzdan dışı kalemler: kendi mağazanınki mağazaya, girişimci tarafındaki tek seferlikler ürün marjına;
+    # aylık olanlar (Trendyol personeli) bankadan maaş olarak zaten giderde, ikinci kez düşülmez
+    off_wallet = u["duzeltme"] - u["duzeltme_magaza"] - u["duzeltme_aylik"]
+    product = (u["urun_satis"] + u["tasarim_satis"] + u["hediye_satis"]) - (u["urun_maliyet"] + u["tasarim_maliyet"] + u["hediye_maliyet"]) + off_wallet
+    own_store = u["duzeltme_magaza"] - (u["magaza_urun_maliyet"] + u["magaza_tasarim_maliyet"] + u["magaza_hediye_maliyet"])
     cost, dump_end, ratio = kargo_cost(conn, fx, a, b)
     tahmin = ZERO
     if ratio is not None and dump_end is not None:

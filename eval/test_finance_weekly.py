@@ -4,8 +4,11 @@ from datetime import date
 
 import pytest
 
-from pusula.db.models import FinAccount, FinCompany, FinSnapshot
+from decimal import Decimal
+
+from pusula.db.models import FinAccount, FinCompany, FinSnapshot, FinSnapshotLine
 from pusula.finance import weekly
+from pusula.finance.snapshot import DraftLine
 
 
 @pytest.mark.parametrize(
@@ -113,3 +116,21 @@ def test_receivables_on_latest_per_source() -> None:
     got = {r.source: r.amount for r in weekly.receivables_on(rows, "tr", date(2026, 11, 1))}
     assert got == {"lidio": Decimal("100"), "iyzico": Decimal("50")}
     assert {r.amount for r in weekly.receivables_on(rows, "tr", None)} == {Decimal("200"), Decimal("50")}
+
+
+def test_refresh_keeps_manual_lines_over_auto() -> None:
+    auto = [
+        DraftLine("asset", "current_assets", "Diğer alacaklar", "Girişimci alacakları · 9 kişi", Decimal("34279"), "USD", "loan", 0),
+        DraftLine("asset", "current_assets", "Hazır değerler", "Mercury", Decimal("100"), "USD", "account", 1),
+    ]
+    own = [
+        FinSnapshotLine(id=1, snapshot_id=9, side="asset", section="current_assets", group_name="Hazır değerler", label="Mercury",
+                        amount=Decimal("90"), currency="USD", origin="manual", sort=0),
+        FinSnapshotLine(id=2, snapshot_id=9, side="asset", section="current_assets", group_name="Diğer alacaklar", label="Girişimci alacakları · 8 kişi",
+                        amount=Decimal("24279"), currency="USD", origin="loan", sort=1),
+    ]
+    out = weekly.keep_manual(auto, own)
+    assert [(l.label, l.amount, l.origin, l.sort) for l in out] == [
+        ("Girişimci alacakları · 9 kişi", Decimal("34279"), "loan", 0),
+        ("Mercury", Decimal("90"), "manual", 1),
+    ]

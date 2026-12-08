@@ -1002,6 +1002,9 @@ def patch_line(line_id: int, payload: dict[str, Any] = Body(...)) -> Any:
         if snapshot is not None:
             _line_fx_check(snapshot, record.currency)
         store.update_row(conn, "fin_snapshot_lines", line_id, _values(record, payload))
+        if set(payload) - {"sort"}:
+            # Elle düzeltilen otomatik satır, hafta yeniden kurulunca korunur
+            conn.execute("UPDATE fin_snapshot_lines SET origin = 'manual' WHERE id = %s AND origin <> 'manual'", (line_id,))
     return {"id": line_id}
 
 
