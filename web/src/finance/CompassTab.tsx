@@ -4,7 +4,7 @@ import { api, ApiError } from "../api";
 import { StatTile } from "../components/StatTile";
 import { COMPANY_SHORT, money, short, usd } from "./format";
 import { PayrollTab } from "./PayrollTab";
-import type { CompanyId, CompassParams, CompassPayload, CompassPerson, CompassPersonPlan } from "./types";
+import type { CompanyId, CompassLlcUsd, CompassParams, CompassPayload, CompassPerson, CompassPersonPlan } from "./types";
 import { CompanyTag, Field, FxNote, Loading, Modal, useFin, type TabProps } from "./ui";
 
 const nf = (d: number) => new Intl.NumberFormat("tr-TR", { maximumFractionDigits: d });
@@ -63,6 +63,7 @@ export function CompassTab(props: TabProps) {
       <Companies data={data} />
       <CLevel data={data} onEdit={setEditing} />
       <SalaryList data={data} onEdit={setEditing} />
+      <Scenarios data={data} />
       <Seniority data={data} />
       <Bonus data={data} />
 
@@ -302,7 +303,7 @@ function Rules({ data, onSave }: { data: CompassPayload; onSave: (p: CompassPara
             <b>Kişiye özel karar</b> (zam yok, eşitlik düzeltmesi, telafi) listedeki “Ayarla” ile girilir; gerekçesi satırda görünür.
           </li>
           <li>
-            <b>Eski havuz primi maaşa katılmıyor</b>; prim Aralık'tan itibaren performansa bağlı yeni sistemle ayrı ödenir.
+            <b>Eski havuz primi maaşa katılmıyor</b>; prim Aralık'tan itibaren performansa bağlı yeni sistemle ayrı ödenir. Katılsaydı ne olurdu: aşağıdaki senaryo.
           </li>
         </ul>
         {err ? <div className="banner error">{err}</div> : null}
@@ -520,6 +521,174 @@ function SalaryList({ data, onEdit }: { data: CompassPayload; onEdit: (p: Compas
           Bugün: ödenen tutar (bordroda net ya da brüt, sözleşmede fatura). 2027: önerilen tutar, aynı biçimde. Maliyet: işverene aylık toplam (vergi,
           sigorta, yan hak, kıdem karşılığı dahil), USD. “kıdem” etiketi: aynı birimde daha kıdemsiz biri belirgin daha fazla alıyor.
         </p>
+      </div>
+    </section>
+  );
+}
+
+// --- senaryolar: primi maaşa katmak, LLC + döviz --------------------------------------
+
+const isLlc = (x: CompassPerson["llc_usd"]): x is CompassLlcUsd => !!x && !x.already;
+
+function Scenarios({ data }: { data: CompassPayload }) {
+  const d = data.derived;
+  const staff = data.people.filter((p) => !p.c_level);
+  const fold = staff.filter((p) => p.prim_fold);
+  const prim = fold.reduce((a, p) => a + p.prim_fold!.prim_usd, 0);
+  const foldCost = fold.reduce((a, p) => a + p.prim_fold!.extra_cost_usd, 0);
+  const fromAs = staff.filter((p) => isLlc(p.llc_usd) && p.lines.some((l) => l.company_id === "tr" && l.kind === "bordro"));
+  const saving = fromAs.reduce((a, p) => a + (p.llc_usd as CompassLlcUsd).saving_usd, 0);
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Primi maaşa katmak ve LLC + döviz senaryosu</h2>
+        <span className="muted">karar değil, karşılaştırma · C-Level hariç {staff.length} kişi · aylık</span>
+      </div>
+      <div className="card-body">
+        <ul className="cp-points">
+          <li>
+            <b>Prim:</b> kişi başı 2026 aylık ortalama prim (Ocak–Eylül), dolar değeri korunarak 2027 maaşına eklenirse ekip ayda {usd(prim)} prim yerine şirkete{" "}
+            {usd(foldCost)} maliyet çıkarır. Fark ({usd(foldCost - prim)}) AŞ bordrosunda gelir vergisi + SGK, GmbH'de brütleştirme. Prim bugün LLC'den ödendiği
+            için bordroya katmak pahalı; katılacaksa LLC / döviz ödemesine katılmalı.
+          </li>
+          <li>
+            <b>Dövize bağlamak:</b> USD/TRY bugün {nf(2).format(d.usdtry_now ?? 0)}, 2027 ortası beklenen {nf(2).format(d.usdtry_27 ?? 0)} (TL yılda ~
+            {pct(d.kur_artis, 0)} değer kaybediyor, TÜFE {pct(data.params.tr, 0)}). Bugünkü dolar karşılığının üstüne <b>{pct(d.usd_index_raise)}</b> zam
+            yapılırsa yıl ortalamasında TL karşılığı TÜFE kadar büyür: Ocak'ta TL'de bu kadar artış görür, kurla birlikte artmaya devam eder, yıl sonunda TL
+            zammını geçer. 2026 ortalama kuruna göre reel artış {pct(d.fx_rule)}. Kıdem payı ve kişiye özel kararlar aynen geçerli.
+          </li>
+          {fromAs.length ? (
+            <li>
+              <b>AŞ bordrosundan LLC'ye:</b> {fromAs.length} kişide işveren SGK'sı, gelir vergisi ve kıdem karşılığı kalkar. Kişinin SGK yerine ödeyeceği
+              Bağ-Kur (2027 ~{money(d.bagkur_27, "TRY")}) ve multinet pakete eklendi, yani eline geçen azalmaz. Şirkete ayda ~{usd(saving)} daha ucuz.
+            </li>
+          ) : null}
+        </ul>
+        <div className="table-wrap">
+          <table className="board fin-table cp-list">
+            <thead>
+              <tr>
+                <th>Kişi</th>
+                <th>Bugün</th>
+                <th className="num" title="2026 aylık ortalama prim (havuz + satış), USD">
+                  Prim / ay
+                </th>
+                <th className="num" title="Primi maaşa katmak için gereken ek tutar; % bugünkü maaşa göre">
+                  Primi katmak
+                </th>
+                <th className="num" title="Kuralın 2027 önerisi + prim; bugünkü maaşa göre toplam artış">
+                  Kural + prim
+                </th>
+                <th className="num" title="Primi maaşa katmanın şirkete aylık maliyeti (bugün prim kendi tutarı kadar)">
+                  Prim maliyeti
+                </th>
+                <th className="num" title="LLC'den USD: yıl ortalamasında TL karşılığı kuralın TL önerisine eşit">
+                  LLC + USD 2027
+                </th>
+                <th className="num" title="Bugünkü paketin (AŞ'liler için + multinet + Bağ-Kur) bugünkü kurla dolar karşılığına göre">
+                  Bugüne göre
+                </th>
+                <th className="num">Prim dahil</th>
+                <th className="num" title="Kuralın 2027 maliyetine göre şirkete aylık tasarruf">
+                  Tasarruf
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {staff.map((p) => {
+                const f = p.prim_fold;
+                const l = p.llc_usd;
+                return (
+                  <tr key={p.person}>
+                    <td className="fin-desc">
+                      <b>{p.person}</b>
+                      <div className="sub">
+                        {p.unit} · {p.companies.map((c) => COMPANY_SHORT[c]).join(" + ")}
+                      </div>
+                    </td>
+                    <td>
+                      {p.lines.map((x) => (
+                        <div key={x.id}>{payText(x, x.amount)}</div>
+                      ))}
+                    </td>
+                    <td className="num">{f ? usd(f.prim_usd) : "—"}</td>
+                    <td className="num">
+                      {f ? (
+                        <>
+                          +{money(f.add, f.currency)}
+                          {f.basis === "brut" ? " brüt" : ""}
+                          <div className="sub">{pct(f.pct)}</div>
+                        </>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className="num">
+                      {f ? (
+                        <>
+                          <b>{pct(f.rate)}</b>
+                          <div className="sub">{money(f.amount27, f.currency)}</div>
+                        </>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className="num">{f ? usd(f.extra_cost_usd) : "—"}</td>
+                    {isLlc(l) ? (
+                      <>
+                        <td className="num">
+                          <b>{usd(l.usd27)}</b>
+                          <div className="sub">bugün {usd(l.usd_now)}</div>
+                        </td>
+                        <td className="num">
+                          <b>{pct(l.raise)}</b>
+                        </td>
+                        <td className="num">
+                          {usd(l.usd27_prim)}
+                          <div className="sub">{pct(l.raise_prim)}</div>
+                        </td>
+                        <td className="num">{l.saving_usd >= 1 ? usd(l.saving_usd) : "—"}</td>
+                      </>
+                    ) : (
+                      <td colSpan={4} className="muted">
+                        {l ? "zaten dövizle ödeniyor; öneri maaş listesinde" : "Almanya'da yaşıyor; döviz senaryosu uygulanmaz"}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <h3 className="cp-sub">{data.year} maaşlarını belirlerken dikkat edilecekler</h3>
+        <ol className="cp-points">
+          <li>
+            <b>Prim ya maaşa ya yeni sisteme; ikisine birden değil.</b> Maaşa katılan prim sabit maliyet olur, kâr düşünce geri alınamaz. Aralık'tan itibaren
+            yeni performans primi de ödenecekse aynı para iki kez verilir; katılan kısım kadar yeni sistemin hedef primi küçülmeli.
+          </li>
+          <li>
+            <b>Prim kişiye göre çok farklı.</b> Ortalamayı maaşa katmak yüksek primlinin 2026 performansını kalıcı maaşa çevirir. Satış komisyonu maaşa
+            katılmaz, ayrı kalır.
+          </li>
+          <li>
+            <b>AŞ'den LLC'ye geçiş hukuki iş.</b> Kişi SGK'lı çalışan olmaktan çıkar (emeklilik, sağlık, işsizlik); birikmiş kıdem tazminatı çıkışta konuşulur.
+            Tek işverene, mesaili çalışmanın sözleşmeyle gösterilmesi muvazaa riski taşır; mali müşavirle bakılmalı.
+          </li>
+          <li>
+            <b>Dövizle ödenen kişi vergisini kendisi öder.</b> Yurt dışından gelen hizmet bedeli Türkiye'de beyan edilir (şahıs şirketi, hizmet ihracatı
+            indirimi). Bu yük ele geçeni düşürür; döviz maaşı bunu hesaba katmalı ya da şirket muhasebe desteği vermeli.
+          </li>
+          <li>
+            <b>Dövize bağlanan maaş her yıl yine konuşulur.</b> TL değer kaybı TÜFE'nin altında kaldıkça (bu yıl {pct(d.kur_artis, 0)} / {pct(data.params.tr, 0)}) dolar
+            maaşı yılda ~{pct(d.fx_rule, 0)} artırılmalı; kur sıçrarsa kişi kazanır. Rexven geliri dövizse dövize bağlamak şirket için de doğal koruma.
+          </li>
+          <li>
+            <b>Eşitlik:</b> aynı rolde dövizli ve TL'li kişi kalırsa zam yüzdeleri kıyaslanamaz. Geçiş birim birim, herkese aynı kuralla yapılmalı.
+          </li>
+          <li>
+            <b>Kesin rakamlar 3 Ocak'ta:</b> 2026 TÜFE ve 2027 asgari ücret / Bağ-Kur açıklanınca kurallar güncellenir, tutarlar kendiliğinden yeniden hesaplanır.
+          </li>
+        </ol>
       </div>
     </section>
   );

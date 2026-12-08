@@ -14,6 +14,13 @@ Kurallar (yıl bazlı, 1 Ocak'ta yürürlüğe girer):
   taban artışı çalışılan aya oranlanır (maaşları giriş ayının fiyatlarıyla kuruldu).
 - Kişiye özel karar (zam yok, eşitlik düzeltmesi) kuralı geçersiz kılar.
 
+Senaryolar (karar değil, karşılaştırma):
+- Primi maaşa katmak: 2026 aylık ortalama primi (USD değeri korunarak) kuralın
+  önerdiği 2027 maaşına ekler; brüt bordroda net artış prim kadar olacak şekilde.
+- LLC + döviz: Türkiye'de yaşayan TL'liyi LLC'ye alıp USD'ye bağlamak. 2027 dolar
+  maaşı, yıl ortalamasında TL karşılığı kuralın TL önerisine eşit olacak şekilde;
+  AŞ bordrosundan gelen SGK'sını kaybeder, Bağ-Kur'u pakete eklenir.
+
 Geçmiş (fin_comp_history) prim tablosundan aylık yüklenir: Rexven kârı, havuz,
 donation (şirket geneli); kişi başı havuz primi (USD), satış primi ve maaş +
 multinet paketi (TL).
@@ -32,10 +39,11 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from pusula.finance.fx import FxTable
-from pusula.finance.payroll import FinPayroll, line_cost
+from pusula.finance.payroll import FinPayroll, _net_to_brut, de_brut_to_net, line_cost, tr_brut_to_net
 
 PLAN_YEAR = 2027
 ASGARI_NET_2026 = 28075.50
+BAGKUR_2026 = 10899.90  # aylık, asgari matrahtan; LLC'ye geçen AŞ'li SGK yerine öder
 
 HistoryKind = Literal["kar", "havuz", "donation", "havuz_prim", "satis_prim", "paket"]
 
@@ -305,6 +313,86 @@ def plan_person(
     }
 
 
+# --- senaryolar: primi maaşa katmak, LLC + döviz ------------------------------------------
+
+
+def _main_index(lines: list[FinPayroll], fx: FxTable) -> int:
+    """Primin ekleneceği satır: asgari olmayan, USD karşılığı en büyük ödeme."""
+    idx = [i for i, x in enumerate(lines) if not _is_asgari(x)] or list(range(len(lines)))
+    return max(idx, key=lambda i: float(lines[i].amount) * _usd(fx, lines[i].currency))
+
+
+def prim_fold(row: dict[str, Any], lines: list[FinPayroll], fx: FxTable, try_usd_27: float) -> dict[str, Any] | None:
+    """2026 aylık ortalama prim maaşa katılırsa gereken ek tutar, zam ve maliyet."""
+    prim = row.get("prim_2026_usd") or 0.0
+    if not prim:
+        return None
+    i = _main_index(lines, fx)
+    line, out = lines[i], row["lines"][i]
+    usd_27 = try_usd_27 if line.currency == "TRY" else _usd(fx, line.currency)
+    if not usd_27:
+        return None
+    net_add = prim / usd_27  # primin dolar değeri 2027 boyunca korunur
+    base = out["new_amount"]
+    if line.kind == "bordro" and line.basis == "brut":
+        to_net = de_brut_to_net if line.company_id == "gmbh" else tr_brut_to_net
+        add = _net_to_brut(to_net(base) + net_add, to_net) - base
+    else:
+        add = net_add
+    if line.kind == "sozlesme":
+        extra = add
+    elif line.company_id == "gmbh":
+        def cost(a: float) -> float:
+            return line_cost(line.model_copy(update={"amount": a})).total
+
+        extra = cost(base + add) - cost(base)
+    else:
+        # TR bordro: maliyet nete orantılı (2027 dilimleri plan_person'daki gibi)
+        extra = (line_cost(line).total - float(line.meal)) * add / float(line.amount) if float(line.amount) else add
+    amount = float(line.amount)
+    add_value = add * _usd(fx, line.currency)
+    return {
+        "currency": line.currency,
+        "basis": line.basis if line.kind == "bordro" else "fatura",
+        "add": round(add, 2),
+        "pct": round(add / amount, 4) if amount else None,
+        "amount27": round(base + add, 2),
+        "rate": round(row["rate"] + add_value / row["value_usd"], 4) if row["value_usd"] else None,
+        "prim_usd": round(prim, 2),
+        "extra_cost_usd": round(extra * usd_27, 2),
+        "cost27_usd": round(row["cost27_usd"] + extra * usd_27, 2),
+    }
+
+
+def llc_usd(
+    row: dict[str, Any], lines: list[FinPayroll], p: PlanParams, try_usd_now: float, try_usd_27: float
+) -> dict[str, Any] | None:
+    """Türkiye'de yaşayan TL'li LLC'den USD alırsa: 2027 dolar maaşı ve şirkete maliyeti."""
+    if row["c_level"] or any(x.company_id == "gmbh" for x in lines):
+        return None
+    if any(x.currency != "TRY" for x in lines):
+        return {"already": True}
+    asgari = p.asgari if p.asgari is not None else p.tr
+    bagkur = BAGKUR_2026 if any(x.kind == "bordro" and x.company_id == "tr" for x in lines) else 0.0
+    meal = sum(float(x.meal) for x in lines)
+    pkg_now = sum(float(x.amount) for x in lines) + meal + bagkur
+    pkg_27 = sum(x["new_amount"] for x in row["lines"]) + meal * (1 + p.tr) + bagkur * (1 + asgari)
+    usd_now, usd_27 = pkg_now * try_usd_now, pkg_27 * try_usd_27
+    prim = row.get("prim_2026_usd") or 0.0
+    return {
+        "already": False,
+        "bagkur_try": round(bagkur * (1 + asgari), 2),
+        "try_now": round(pkg_now, 2),
+        "try27": round(pkg_27, 2),
+        "usd_now": round(usd_now, 2),
+        "usd27": round(usd_27, 2),
+        "raise": round(usd_27 / usd_now - 1, 4) if usd_now else None,
+        "usd27_prim": round(usd_27 + prim, 2),
+        "raise_prim": round((usd_27 + prim) / usd_now - 1, 4) if usd_now else None,
+        "saving_usd": round(row["cost27_usd"] - usd_27, 2),
+    }
+
+
 # --- geçmiş ----------------------------------------------------------------------------
 
 
@@ -406,6 +494,8 @@ def compass_view(
         row = plan_person(person, plines, plan, fx, kur_artis, try_usd_27, today)
         row["prim_2026_usd"] = norm_prim.get(_norm(person))
         row["raise_2026"] = norm_raise.get(_norm(person))
+        row["prim_fold"] = prim_fold(row, plines, fx, try_usd_27)
+        row["llc_usd"] = llc_usd(row, plines, p, try_usd_now, try_usd_27)
         people.append(row)
 
     # Kıdem tutarsızlığı: aynı birim, ülke ve ödeme türünde en az 6 ay sonra giren biri
@@ -471,6 +561,9 @@ def compass_view(
             "asgari": p.asgari if p.asgari is not None else p.tr,
             "fx_rule": round((1 + p.tr) / (1 + kur_artis) - 1, 4),
             "asgari_net_27": round(ASGARI_NET_2026 * (1 + (p.asgari if p.asgari is not None else p.tr)), 2),
+            "bagkur_27": round(BAGKUR_2026 * (1 + (p.asgari if p.asgari is not None else p.tr)), 2),
+            # Bugün dövize bağlanana 2027'de bugünkü dolar karşılığının üstüne gereken artış (TL yolu = yıl ortalaması)
+            "usd_index_raise": round((1 + p.tr) * try_usd_27 / try_usd_now - 1, 4) if try_usd_now else None,
         },
         "people": people,
         "companies": companies,

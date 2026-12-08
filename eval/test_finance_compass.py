@@ -147,6 +147,43 @@ def test_history_quarters_prim_and_2026_raise() -> None:
     assert _person(view)["raise_2026"]["rate"] == pytest.approx(0.4)
 
 
+def test_prim_fold_and_llc_usd_scenarios() -> None:
+    prim = [
+        {"month": date(2026, m, 1), "person": n, "kind": "havuz_prim", "currency": "USD", "amount": 250.0}
+        for m in (1, 2)
+        for n in ("A", "B", "C")
+    ]
+    lines = [
+        _line(),  # LLC TL sözleşme
+        _line(person="B", company_id="tr", kind="bordro", amount=Decimal("50000"), meal=Decimal("7260")),
+        _line(person="C", company_id="gmbh", kind="bordro", currency="EUR", amount=Decimal("4100"), basis="brut"),
+    ]
+    view = _view(lines, history=prim)
+    d = view["derived"]
+    try_27 = 1 / d["usdtry_27"]
+    a, b, c = (_person(view, n) for n in "ABC")
+
+    # Primi katmak: TL tutar 2027 kuruyla, sözleşmede maliyet primin kendisi
+    assert a["prim_fold"]["add"] == pytest.approx(250 / try_27, rel=1e-3)
+    assert a["prim_fold"]["pct"] == pytest.approx(250 / try_27 / 100000, rel=1e-3)
+    assert a["prim_fold"]["extra_cost_usd"] == pytest.approx(250)
+    # Bordroda vergi + SGK yüzünden maliyet primden fazla; brüt bordroda net artış prim kadar
+    assert b["prim_fold"]["extra_cost_usd"] > 250
+    assert c["prim_fold"]["add"] > 250 / 1.1 and c["prim_fold"]["extra_cost_usd"] > 250
+
+    # LLC + USD: yıl ortalamasında TL karşılığı TL önerisine eşit
+    llc = a["llc_usd"]
+    assert llc["usd_now"] == pytest.approx(2000)
+    assert llc["raise"] == pytest.approx(d["usd_index_raise"], abs=1e-4)
+    assert llc["usd27"] * d["usdtry_27"] == pytest.approx(130000, rel=1e-3)
+    assert llc["saving_usd"] == pytest.approx(0, abs=0.01) and llc["usd27_prim"] == pytest.approx(llc["usd27"] + 250)
+    # AŞ'den geçen Bağ-Kur'u ve multinet'i pakete alır; işveren yükü kalkar
+    assert b["llc_usd"]["try_now"] == pytest.approx(50000 + 7260 + compass.BAGKUR_2026)
+    assert b["llc_usd"]["saving_usd"] > 0
+    assert c["llc_usd"] is None  # Almanya'da yaşayan
+    assert _person(_view([_line(currency="USD", amount=Decimal("2000"))]))["llc_usd"] == {"already": True}
+
+
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setenv("PUSULA_SESSION_SECRET", SECRET)
