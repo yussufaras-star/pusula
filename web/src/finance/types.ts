@@ -504,6 +504,9 @@ export interface CompassParams {
   kidem_step: number;
   kidem_cap: number;
   kur_artis: number | null;
+  kpi_units: string[];
+  prim_floor: boolean;
+  llc_usd: boolean;
 }
 
 export interface CompassPersonPlan {
@@ -520,6 +523,8 @@ export interface CompassLine {
   basis: PayBasis;
   label: string | null;
   amount: number;
+  /** 2027 ödeme para birimi (LLC'den TL alan USD'ye bağlanır) */
+  new_currency: string;
   new_amount: number;
   rate: number;
   asgari: boolean;
@@ -548,35 +553,33 @@ export interface CompassPerson {
   germany: boolean;
   prim_2026_usd: number | null;
   raise_2026: { old: number; new: number; rate: number } | null;
-  /** 2026 aylık ortalama prim maaşa katılırsa */
+  /** kpi: satış/mentor KPI primi · maas: 2026 primi maaşa katılır · yil_sonu: C-Level */
+  prim_policy: "kpi" | "maas" | "yil_sonu";
   prim_fold: CompassPrimFold | null;
-  /** Türkiye'de yaşayan TL'li LLC'ye alınıp USD'ye bağlanırsa; null: uygulanmaz (C-Level, Almanya) */
-  llc_usd: CompassLlcUsd | { already: true } | null;
+  converted: boolean;
+  market: CompassMarket | null;
 }
 
 export interface CompassPrimFold {
-  currency: string;
-  basis: "net" | "brut" | "fatura";
-  add: number;
-  pct: number | null;
-  amount27: number;
-  rate: number | null;
   prim_usd: number;
-  extra_cost_usd: number;
-  cost27_usd: number;
+  /** primin bugünkü maaşa oranı */
+  share: number;
+  /** kuralın önerdiği artış (ödeme para biriminde) */
+  rule: number;
+  /** zamda primin dışındaki kısım */
+  extra: number;
+  /** prim kural artışından büyük: zam prim kadar */
+  floored: boolean;
 }
 
-export interface CompassLlcUsd {
-  already: false;
-  bagkur_try: number;
-  try_now: number;
-  try27: number;
-  usd_now: number;
-  usd27: number;
-  raise: number | null;
-  usd27_prim: number;
-  raise_prim: number | null;
-  saving_usd: number;
+export interface CompassMarket {
+  country: "tr" | "de";
+  currency: string;
+  median: number;
+  own: number;
+  ratio: number;
+  label: "düşük" | "denk" | "yüksek" | "çok yüksek";
+  src: string;
 }
 
 export interface CompassQuarter {

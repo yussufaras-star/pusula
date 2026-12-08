@@ -1,10 +1,10 @@
-import { Fragment, useState, type ChangeEvent } from "react";
+import { useState, type ChangeEvent } from "react";
 
 import { api, ApiError } from "../api";
 import { StatTile } from "../components/StatTile";
 import { COMPANY_SHORT, money, short, usd } from "./format";
 import { PayrollTab } from "./PayrollTab";
-import type { CompanyId, CompassLlcUsd, CompassParams, CompassPayload, CompassPerson, CompassPersonPlan } from "./types";
+import type { CompanyId, CompassMarket, CompassParams, CompassPayload, CompassPerson, CompassPersonPlan } from "./types";
 import { CompanyTag, Field, FxNote, Loading, Modal, useFin, type TabProps } from "./ui";
 
 const nf = (d: number) => new Intl.NumberFormat("tr-TR", { maximumFractionDigits: d });
@@ -61,9 +61,8 @@ export function CompassTab(props: TabProps) {
       <History data={data} />
       <Rules data={data} onSave={savePlan} />
       <Companies data={data} />
-      <CLevel data={data} onEdit={setEditing} />
-      <SalaryList data={data} onEdit={setEditing} />
-      <Scenarios data={data} />
+      <PlanList data={data} onEdit={setEditing} />
+      <Notes data={data} />
       <Seniority data={data} />
       <Bonus data={data} />
 
@@ -216,6 +215,7 @@ function Rules({ data, onSave }: { data: CompassPayload; onSave: (p: CompassPara
     setErr(null);
     try {
       await onSave({
+        ...p,
         tr: num(f.tr),
         de: num(f.de),
         asgari: opt(f.asgari),
@@ -303,7 +303,7 @@ function Rules({ data, onSave }: { data: CompassPayload; onSave: (p: CompassPara
             <b>Kişiye özel karar</b> (zam yok, eşitlik düzeltmesi, telafi) listedeki “Ayarla” ile girilir; gerekçesi satırda görünür.
           </li>
           <li>
-            <b>Eski havuz primi maaşa katılmıyor</b>; prim Aralık'tan itibaren performansa bağlı yeni sistemle ayrı ödenir. Katılsaydı ne olurdu: aşağıdaki senaryo.
+            <b>Prim:</b> {p.kpi_units.join(", ")} KPI primi alır; C-Level yıl sonu toplu prim; kalanın 2026 primi maaşa katılır ve zammın içinden düşülür.
           </li>
         </ul>
         {err ? <div className="banner error">{err}</div> : null}
@@ -363,330 +363,238 @@ function Companies({ data }: { data: CompassPayload }) {
   );
 }
 
-// --- C-Level --------------------------------------------------------------------------
+// --- 2027 maaş listesi: tek liste, şirket / pozisyon / kişi filtresi -----------------------
 
-function CLevel({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassPerson) => void }) {
-  const rows = data.people.filter((p) => p.c_level);
-  if (!rows.length) return null;
-  const d = data.derived;
-  const founders = rows.filter((p) => p.companies.includes("llc"));
-  const de = rows.filter((p) => !p.companies.includes("llc"));
-  const founderNow = founders.reduce((a, p) => a + p.value_usd, 0);
-  const prim = rows.reduce((a, p) => a + (p.prim_2026_usd ?? 0), 0);
-  return (
-    <section className="card">
-      <div className="card-head">
-        <h2>C-Level</h2>
-        <span className="muted">kıdem payı uygulanmaz · kurucu kararı</span>
-      </div>
-      <div className="card-body">
-        <PeopleTable people={rows} onEdit={onEdit} />
-        <ul className="cp-points">
-          {founders.length ? (
-            <li>
-              <b>Kurucular ({founders.map((p) => p.person.split(" ")[0]).join(", ")})</b>: Türkiye'de yaşıyor, toplam paket kişi başı ~
-              {usd(founderNow / founders.length)} (AŞ asgari payı + LLC USD). USD'yi sabit tutmak TL alım gücünü ~{pct(1 - 1 / (1 + d.fx_rule), 0)}{" "}
-              düşürür (TÜFE {pct(data.params.tr, 0)}, TL değer kaybı {pct(d.kur_artis, 0)}). Seçenekler: <b>%0</b> (maliyet sabit, reel kayıp),{" "}
-              <b>{pct(d.fx_rule)}</b> (alım gücü korunur; kurucu başı ayda +{usd((founderNow / founders.length) * d.fx_rule)}), ya da yarısı.{" "}
-              <b>Öneri</b>: alım gücü kuralı; kurucuların asıl kazancı maaş değil kâr olduğu için maaşı enflasyonda tutup artı değeri kâr payına bırakmak
-              ekibe de tutarlı bir mesaj verir.
-            </li>
-          ) : null}
-          {de.length ? (
-            <li>
-              <b>GmbH C-Level ({de.map((p) => p.person.split(" ")[0]).join(", ")})</b>: Almanya'da yaşıyor. Almanya tabanı{" "}
-              {pct(data.params.de, 0)} uygulanır; ekiple aynı kural, ayrıcalık yok.
-            </li>
-          ) : null}
-          <li>
-            <b>Prim</b>: C-Level 2026'da havuzdan en yüksek ağırlıkla (3) ayda toplam ~{usd(prim)} aldı. Yeni sistemde C-Level ekip havuzundan çıkıp şirket
-            kârına bağlanmalı; ekip primi C-Level'a pay ayırmadan dağıtılır.
-          </li>
-        </ul>
-      </div>
-    </section>
-  );
-}
-
-// --- maaş listesi ---------------------------------------------------------------------
-
-function payText(l: CompassPerson["lines"][number], amount: number): string {
+function payText(l: CompassPerson["lines"][number], amount: number, currency = l.currency): string {
   const tag = l.label ? ` ${l.label}` : l.kind === "bordro" ? (l.basis === "brut" ? " brüt" : " net") : "";
-  return `${money(amount, l.currency)}${tag}`;
+  return `${money(amount, currency)}${tag}`;
 }
 
-function PeopleTable({ people, onEdit, grouped }: { people: CompassPerson[]; onEdit: (p: CompassPerson) => void; grouped?: boolean }) {
-  let unit = "";
-  return (
-    <div className="table-wrap">
-      <table className="board fin-table cp-list">
-        <thead>
-          <tr>
-            <th>Kişi</th>
-            <th>Kıdem</th>
-            <th>Bugün</th>
-            <th className="num" title="Aralık 2025 → Ocak 2026, maaş + multinet">
-              2026 zammı
-            </th>
-            <th className="num" title="2026 aylık ortalama prim (havuz + satış)">
-              2026 prim / ay
-            </th>
-            <th className="num">Öneri</th>
-            <th>2027</th>
-            <th className="num">Maliyet / ay</th>
-            <th>Gerekçe</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {people.map((p) => {
-            const head = grouped && p.unit !== unit;
-            unit = p.unit;
-            return (
-              <Fragment key={p.person}>
-                {head ? (
-                  <tr className="cp-group">
-                    <td colSpan={10}>{p.unit || "Birimsiz"}</td>
-                  </tr>
-                ) : null}
-                <tr>
-                  <td className="fin-desc">
-                    <b>{p.person}</b>
-                    {p.flags?.length ? (
-                      <span className="badge warning" title={p.flags.join("\n")}>
-                        kıdem
-                      </span>
-                    ) : null}
-                    <div className="sub">{p.companies.map((c) => COMPANY_SHORT[c]).join(" + ")}</div>
-                  </td>
-                  <td>{p.kidem}</td>
-                  <td>
-                    {p.lines.map((l) => (
-                      <div key={l.id}>{payText(l, l.amount)}</div>
-                    ))}
-                  </td>
-                  <td className="num">{p.raise_2026 ? pct(p.raise_2026.rate, 0) : "—"}</td>
-                  <td className="num">{p.prim_2026_usd ? usd(p.prim_2026_usd) : "—"}</td>
-                  <td className="num">
-                    <b>{pct(p.rate)}</b>
-                  </td>
-                  <td>
-                    {p.lines.map((l) => (
-                      <div key={l.id}>{payText(l, l.new_amount)}</div>
-                    ))}
-                  </td>
-                  <td className="num">
-                    {usd(p.cost_usd)} → {usd(p.cost27_usd)}
-                  </td>
-                  <td className="cp-why">
-                    {p.reasons.map((r) => (
-                      <div key={r}>{r}</div>
-                    ))}
-                    {p.flags?.map((r) => (
-                      <div key={r} className="cp-flag">
-                        {r}
-                      </div>
-                    ))}
-                  </td>
-                  <td>
-                    <button className="btn sm" onClick={() => onEdit(p)}>
-                      Ayarla
-                    </button>
-                  </td>
-                </tr>
-              </Fragment>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+const MARKET_TONE: Record<CompassMarket["label"], string> = { düşük: "warning", denk: "neutral", yüksek: "good", "çok yüksek": "critical" };
+
+function primText(p: CompassPerson): { main: string; sub?: string } {
+  if (p.prim_policy === "kpi") return { main: "KPI primi", sub: "maaştan ayrı" };
+  if (p.prim_policy === "yil_sonu") return { main: "Yıl sonu primi", sub: "aylık prim yok" };
+  const f = p.prim_fold;
+  if (!f) return { main: p.plan.pct !== null ? "katılmadı" : "—", sub: p.plan.pct !== null ? "kişiye özel karar" : undefined };
+  return f.floored
+    ? { main: `prim ${pct(f.share)}`, sub: `kural ${pct(f.rule)}'den büyük` }
+    : { main: `prim ${pct(f.share)} + ek ${pct(f.extra)}`, sub: "zamın içinden" };
+}
+
+function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassPerson) => void }) {
+  const [co, setCo] = useState<"" | CompanyId>("");
+  const [unit, setUnit] = useState("");
+  const [q, setQ] = useState("");
+  const units = [...new Set(data.people.map((p) => p.unit || "Birimsiz"))].sort((a, b) => a.localeCompare(b, "tr"));
+  const cos = [...new Set(data.people.flatMap((p) => p.companies))];
+  const needle = q.trim().toLocaleLowerCase("tr");
+  const rows = data.people.filter(
+    (p) =>
+      (!co || p.companies.includes(co)) &&
+      (!unit || (p.unit || "Birimsiz") === unit) &&
+      (!needle || p.person.toLocaleLowerCase("tr").includes(needle)),
   );
-}
-
-function SalaryList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassPerson) => void }) {
-  const staff = data.people.filter((p) => !p.c_level);
-  const now = staff.reduce((a, p) => a + p.cost_usd, 0);
-  const next = staff.reduce((a, p) => a + p.cost27_usd, 0);
+  const now = rows.reduce((a, p) => a + p.cost_usd, 0);
+  const next = rows.reduce((a, p) => a + p.cost27_usd, 0);
   return (
     <section className="card">
       <div className="card-head">
-        <h2>Maaş listesi ve {data.year} önerisi</h2>
+        <h2>{data.year} maaş listesi</h2>
         <span className="muted">
-          C-Level hariç {staff.length} kişi · ortanca zam {pct(data.totals.staff_rate_median)} · maliyet {usd(now)} → {usd(next)}
+          {rows.length} kişi · maliyet {usd(now)} → {usd(next)} / ay ({pct(change(now, next))} USD, yılda +{short((next - now) * 12)})
         </span>
       </div>
       <div className="card-body">
-        <PeopleTable people={staff} onEdit={onEdit} grouped />
-        <p className="muted fin-note">
-          Bugün: ödenen tutar (bordroda net ya da brüt, sözleşmede fatura). 2027: önerilen tutar, aynı biçimde. Maliyet: işverene aylık toplam (vergi,
-          sigorta, yan hak, kıdem karşılığı dahil), USD. “kıdem” etiketi: aynı birimde daha kıdemsiz biri belirgin daha fazla alıyor.
-        </p>
-      </div>
-    </section>
-  );
-}
-
-// --- senaryolar: primi maaşa katmak, LLC + döviz --------------------------------------
-
-const isLlc = (x: CompassPerson["llc_usd"]): x is CompassLlcUsd => !!x && !x.already;
-
-function Scenarios({ data }: { data: CompassPayload }) {
-  const d = data.derived;
-  const staff = data.people.filter((p) => !p.c_level);
-  const fold = staff.filter((p) => p.prim_fold);
-  const prim = fold.reduce((a, p) => a + p.prim_fold!.prim_usd, 0);
-  const foldCost = fold.reduce((a, p) => a + p.prim_fold!.extra_cost_usd, 0);
-  const fromAs = staff.filter((p) => isLlc(p.llc_usd) && p.lines.some((l) => l.company_id === "tr" && l.kind === "bordro"));
-  const saving = fromAs.reduce((a, p) => a + (p.llc_usd as CompassLlcUsd).saving_usd, 0);
-  return (
-    <section className="card">
-      <div className="card-head">
-        <h2>Primi maaşa katmak ve LLC + döviz senaryosu</h2>
-        <span className="muted">karar değil, karşılaştırma · C-Level hariç {staff.length} kişi · aylık</span>
-      </div>
-      <div className="card-body">
-        <ul className="cp-points">
-          <li>
-            <b>Prim:</b> kişi başı 2026 aylık ortalama prim (Ocak–Eylül), dolar değeri korunarak 2027 maaşına eklenirse ekip ayda {usd(prim)} prim yerine şirkete{" "}
-            {usd(foldCost)} maliyet çıkarır. Fark ({usd(foldCost - prim)}) AŞ bordrosunda gelir vergisi + SGK, GmbH'de brütleştirme. Prim bugün LLC'den ödendiği
-            için bordroya katmak pahalı; katılacaksa LLC / döviz ödemesine katılmalı.
-          </li>
-          <li>
-            <b>Dövize bağlamak:</b> USD/TRY bugün {nf(2).format(d.usdtry_now ?? 0)}, 2027 ortası beklenen {nf(2).format(d.usdtry_27 ?? 0)} (TL yılda ~
-            {pct(d.kur_artis, 0)} değer kaybediyor, TÜFE {pct(data.params.tr, 0)}). Bugünkü dolar karşılığının üstüne <b>{pct(d.usd_index_raise)}</b> zam
-            yapılırsa yıl ortalamasında TL karşılığı TÜFE kadar büyür: Ocak'ta TL'de bu kadar artış görür, kurla birlikte artmaya devam eder, yıl sonunda TL
-            zammını geçer. 2026 ortalama kuruna göre reel artış {pct(d.fx_rule)}. Kıdem payı ve kişiye özel kararlar aynen geçerli.
-          </li>
-          {fromAs.length ? (
-            <li>
-              <b>AŞ bordrosundan LLC'ye:</b> {fromAs.length} kişide işveren SGK'sı, gelir vergisi ve kıdem karşılığı kalkar. Kişinin SGK yerine ödeyeceği
-              Bağ-Kur (2027 ~{money(d.bagkur_27, "TRY")}) ve multinet pakete eklendi, yani eline geçen azalmaz. Şirkete ayda ~{usd(saving)} daha ucuz.
-            </li>
-          ) : null}
-        </ul>
+        <div className="cp-filters">
+          <select className="f-input" value={co} onChange={(e) => setCo(e.target.value as "" | CompanyId)}>
+            <option value="">Tüm şirketler</option>
+            {cos.map((c) => (
+              <option key={c} value={c}>
+                {COMPANY_SHORT[c]}
+              </option>
+            ))}
+          </select>
+          <select className="f-input" value={unit} onChange={(e) => setUnit(e.target.value)}>
+            <option value="">Tüm pozisyonlar</option>
+            {units.map((u) => (
+              <option key={u} value={u}>
+                {u}
+              </option>
+            ))}
+          </select>
+          <input className="f-input" placeholder="Kişi ara" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
         <div className="table-wrap">
           <table className="board fin-table cp-list">
             <thead>
               <tr>
                 <th>Kişi</th>
+                <th>Kıdem</th>
                 <th>Bugün</th>
                 <th className="num" title="2026 aylık ortalama prim (havuz + satış), USD">
-                  Prim / ay
+                  2026 prim / ay
                 </th>
-                <th className="num" title="Primi maaşa katmak için gereken ek tutar; % bugünkü maaşa göre">
-                  Primi katmak
+                <th>2027 prim</th>
+                <th className="num" title="Ödeme para biriminde; USD'ye bağlananlarda bugünkü dolar karşılığına göre">
+                  Zam
                 </th>
-                <th className="num" title="Kuralın 2027 önerisi + prim; bugünkü maaşa göre toplam artış">
-                  Kural + prim
-                </th>
-                <th className="num" title="Primi maaşa katmanın şirkete aylık maliyeti (bugün prim kendi tutarı kadar)">
-                  Prim maliyeti
-                </th>
-                <th className="num" title="LLC'den USD: yıl ortalamasında TL karşılığı kuralın TL önerisine eşit">
-                  LLC + USD 2027
-                </th>
-                <th className="num" title="Bugünkü paketin (AŞ'liler için + multinet + Bağ-Kur) bugünkü kurla dolar karşılığına göre">
-                  Bugüne göre
-                </th>
-                <th className="num">Prim dahil</th>
-                <th className="num" title="Kuralın 2027 maliyetine göre şirkete aylık tasarruf">
-                  Tasarruf
-                </th>
+                <th>2027</th>
+                <th title="Bugünkü maaş, pozisyonun yaşadığı ülkedeki ortalamasına göre (prim ve yan hak hariç)">Piyasa</th>
+                <th className="num">Maliyet / ay</th>
+                <th>Gerekçe</th>
+                <th />
               </tr>
             </thead>
             <tbody>
-              {staff.map((p) => {
-                const f = p.prim_fold;
-                const l = p.llc_usd;
+              {rows.map((p) => {
+                const pr = primText(p);
+                const m = p.market;
                 return (
                   <tr key={p.person}>
                     <td className="fin-desc">
                       <b>{p.person}</b>
+                      {p.flags?.length ? (
+                        <span className="badge warning" title={p.flags.join("\n")}>
+                          kıdem
+                        </span>
+                      ) : null}
                       <div className="sub">
-                        {p.unit} · {p.companies.map((c) => COMPANY_SHORT[c]).join(" + ")}
+                        {p.unit || "Birimsiz"} · {p.companies.map((c) => COMPANY_SHORT[c]).join(" + ")}
                       </div>
                     </td>
+                    <td>{p.kidem}</td>
                     <td>
-                      {p.lines.map((x) => (
-                        <div key={x.id}>{payText(x, x.amount)}</div>
+                      {p.lines.map((l) => (
+                        <div key={l.id}>{payText(l, l.amount)}</div>
                       ))}
                     </td>
-                    <td className="num">{f ? usd(f.prim_usd) : "—"}</td>
+                    <td className="num">{p.prim_2026_usd ? usd(p.prim_2026_usd) : "—"}</td>
+                    <td>
+                      {pr.main}
+                      {pr.sub ? <div className="sub">{pr.sub}</div> : null}
+                    </td>
                     <td className="num">
-                      {f ? (
-                        <>
-                          +{money(f.add, f.currency)}
-                          {f.basis === "brut" ? " brüt" : ""}
-                          <div className="sub">{pct(f.pct)}</div>
-                        </>
+                      <b>{pct(p.rate)}</b>
+                    </td>
+                    <td>
+                      {p.lines.map((l) => (
+                        <div key={l.id}>
+                          {payText(l, l.new_amount, l.new_currency)}
+                          {l.new_currency !== l.currency ? <span className="badge neutral">USD'ye bağlandı</span> : null}
+                        </div>
+                      ))}
+                    </td>
+                    <td>
+                      {m ? (
+                        <span title={`${m.country === "de" ? "Almanya brüt" : "Türkiye net"} ortalama ${money(m.median, m.currency)} · ${m.src}`}>
+                          <span className={`badge ${MARKET_TONE[m.label]}`}>{m.label}</span>
+                          <div className="sub">
+                            ortalamanın {pct(m.ratio, 0)}'i{m.country === "de" ? " (DE)" : ""}
+                          </div>
+                        </span>
                       ) : (
                         "—"
                       )}
                     </td>
                     <td className="num">
-                      {f ? (
-                        <>
-                          <b>{pct(f.rate)}</b>
-                          <div className="sub">{money(f.amount27, f.currency)}</div>
-                        </>
-                      ) : (
-                        "—"
-                      )}
+                      {usd(p.cost_usd)} → {usd(p.cost27_usd)}
                     </td>
-                    <td className="num">{f ? usd(f.extra_cost_usd) : "—"}</td>
-                    {isLlc(l) ? (
-                      <>
-                        <td className="num">
-                          <b>{usd(l.usd27)}</b>
-                          <div className="sub">bugün {usd(l.usd_now)}</div>
-                        </td>
-                        <td className="num">
-                          <b>{pct(l.raise)}</b>
-                        </td>
-                        <td className="num">
-                          {usd(l.usd27_prim)}
-                          <div className="sub">{pct(l.raise_prim)}</div>
-                        </td>
-                        <td className="num">{l.saving_usd >= 1 ? usd(l.saving_usd) : "—"}</td>
-                      </>
-                    ) : (
-                      <td colSpan={4} className="muted">
-                        {l ? "zaten dövizle ödeniyor; öneri maaş listesinde" : "Almanya'da yaşıyor; döviz senaryosu uygulanmaz"}
-                      </td>
-                    )}
+                    <td className="cp-why">
+                      {p.reasons.map((r) => (
+                        <div key={r}>{r}</div>
+                      ))}
+                      {p.flags?.map((r) => (
+                        <div key={r} className="cp-flag">
+                          {r}
+                        </div>
+                      ))}
+                    </td>
+                    <td>
+                      <button className="btn sm" onClick={() => onEdit(p)}>
+                        Ayarla
+                      </button>
+                    </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
         </div>
-        <h3 className="cp-sub">{data.year} maaşlarını belirlerken dikkat edilecekler</h3>
+        <p className="muted fin-note">
+          Bugün: ödenen tutar (bordroda net ya da brüt, sözleşmede fatura). 2027: önerilen tutar; LLC'den TL alanlar USD'ye bağlandı. Zam: kişinin ödeme para
+          biriminde, USD'ye bağlananlarda bugünkü dolar karşılığına göre. Piyasa: bugünkü maaş (multinet ve prim hariç), Türkiye'de yaşayan için Türkiye net
+          ortalamasına, Almanya'da yaşayan için Almanya brüt ortalamasına göre; %85 altı düşük, %85–115 denk, %115–150 yüksek, üstü çok yüksek. Kaynak
+          için rozetin üstüne gelin. Maliyet: işverene aylık toplam, USD.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+// --- C-Level ve dikkat edilecekler ----------------------------------------------------
+
+function Notes({ data }: { data: CompassPayload }) {
+  const d = data.derived;
+  const p = data.params;
+  const founders = data.people.filter((x) => x.c_level && x.companies.includes("llc"));
+  const de = data.people.filter((x) => x.c_level && !x.companies.includes("llc"));
+  const floored = data.people.filter((x) => x.prim_fold?.floored);
+  const noFold = data.people.filter((x) => x.prim_policy === "maas" && x.prim_2026_usd && !x.prim_fold);
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>{data.year} kararları ve dikkat edilecekler</h2>
+        <span className="muted">8 Aralık 2026 kararları</span>
+      </div>
+      <div className="card-body">
         <ol className="cp-points">
           <li>
-            <b>Prim ya maaşa ya yeni sisteme; ikisine birden değil.</b> Maaşa katılan prim sabit maliyet olur, kâr düşünce geri alınamaz. Aralık'tan itibaren
-            yeni performans primi de ödenecekse aynı para iki kez verilir; katılan kısım kadar yeni sistemin hedef primi küçülmeli.
+            <b>Prim:</b> {data.year}'de yalnız {p.kpi_units.join(", ")} prim alır, KPI'ya bağlı. Şirketin geri kalanı 2026 primini maaşın parçası görmediği için
+            2026 aylık ortalama primi maaşa katılır ve zammın içinden düşülür (ör. %30 zamın %15'i prim, %15'i ek artış).
+            {floored.length ? (
+              <>
+                {" "}
+                Primi kural artışından büyük olan {floored.length} kişide ({floored.map((x) => x.person.split(" ")[0]).join(", ")}) zam prim kadar; 2026 maaş + prim
+                toplamı korunur, eline geçen düşmez.
+              </>
+            ) : null}
+            {noFold.length ? <> Kişiye özel kararı olanlarda ({noFold.map((x) => x.person.split(" ")[0]).join(", ")}) prim katılmadı.</> : null}
           </li>
           <li>
-            <b>Prim kişiye göre çok farklı.</b> Ortalamayı maaşa katmak yüksek primlinin 2026 performansını kalıcı maaşa çevirir. Satış komisyonu maaşa
-            katılmaz, ayrı kalır.
+            <b>LLC'den TL karşılığı alanlar USD'ye bağlandı.</b> USD/TRY bugün {nf(2).format(d.usdtry_now ?? 0)}, {data.year} ortası beklenen{" "}
+            {nf(2).format(d.usdtry_27 ?? 0)}. Bugünkü dolar karşılığının üstüne {pct(d.usd_index_raise)} (+ kıdem) yapılınca yıl ortalamasında TL karşılığı
+            TÜFE ({pct(p.tr, 0)}) kadar büyür; yuvarlama yok. Oranlı yeni girişlerde dolar maaşı bugünkü karşılığının altına inmez. Zaten dövizle alanlarda artış{" "}
+            {pct(d.fx_rule)}: onların dolar değeri 2026'da erimedi.
+          </li>
+          {founders.length || de.length ? (
+            <li>
+              <b>Kurucular ve C-Level: yerellik.</b>{" "}
+              {founders.length ? (
+                <>
+                  Türkiye'deki kurucular ({founders.map((x) => x.person.split(" ")[0]).join(", ")}): AŞ asgari payı yasal artışla, USD paketi TL alım gücünü korur;
+                  paket toplamda {pct(founders[0].rate)}.{" "}
+                </>
+              ) : null}
+              {de.length ? <>Almanya'dakiler ({de.map((x) => x.person.split(" ")[0]).join(", ")}): Almanya tabanı {pct(p.de, 0)}. </> : null}
+              Aylık prim yok; yıl sonunda kârdan toplu prim.
+            </li>
+          ) : null}
+          <li>
+            <b>Prim maaşa katılınca sabit maliyet olur;</b> kâr düşünce geri alınamaz. KPI primi alanların hedefleri yıl başında yazılı olmalı, yoksa prim yine
+            maaş gibi algılanır.
           </li>
           <li>
-            <b>AŞ'den LLC'ye geçiş hukuki iş.</b> Kişi SGK'lı çalışan olmaktan çıkar (emeklilik, sağlık, işsizlik); birikmiş kıdem tazminatı çıkışta konuşulur.
-            Tek işverene, mesaili çalışmanın sözleşmeyle gösterilmesi muvazaa riski taşır; mali müşavirle bakılmalı.
+            <b>Dövizle ödenen kişi vergisini kendisi öder</b> (yurt dışı hizmet bedeli beyanı, Bağ-Kur). Dolar maaşı her yıl yine konuşulur: TL değer kaybı
+            TÜFE'nin altında kaldıkça (bu yıl {pct(d.kur_artis, 0)} / {pct(p.tr, 0)}) yılda ~{pct(d.fx_rule, 0)} artış gerekir.
           </li>
           <li>
-            <b>Dövizle ödenen kişi vergisini kendisi öder.</b> Yurt dışından gelen hizmet bedeli Türkiye'de beyan edilir (şahıs şirketi, hizmet ihracatı
-            indirimi). Bu yük ele geçeni düşürür; döviz maaşı bunu hesaba katmalı ya da şirket muhasebe desteği vermeli.
+            <b>Piyasa “çok yüksek” olanlar</b> için zam kuralı aynı kalsa da yeni işe alımda o pozisyonun bandı ortalamaya yakın açılmalı; “düşük” olanlarda
+            (satışta prim hariç bakıldığını unutmadan) kayıp riski izlenmeli.
           </li>
           <li>
-            <b>Dövize bağlanan maaş her yıl yine konuşulur.</b> TL değer kaybı TÜFE'nin altında kaldıkça (bu yıl {pct(d.kur_artis, 0)} / {pct(data.params.tr, 0)}) dolar
-            maaşı yılda ~{pct(d.fx_rule, 0)} artırılmalı; kur sıçrarsa kişi kazanır. Rexven geliri dövizse dövize bağlamak şirket için de doğal koruma.
-          </li>
-          <li>
-            <b>Eşitlik:</b> aynı rolde dövizli ve TL'li kişi kalırsa zam yüzdeleri kıyaslanamaz. Geçiş birim birim, herkese aynı kuralla yapılmalı.
-          </li>
-          <li>
-            <b>Kesin rakamlar 3 Ocak'ta:</b> 2026 TÜFE ve 2027 asgari ücret / Bağ-Kur açıklanınca kurallar güncellenir, tutarlar kendiliğinden yeniden hesaplanır.
+            <b>Kesin rakamlar 3 Ocak'ta:</b> 2026 TÜFE ve {data.year} asgari ücret / Bağ-Kur (bugün ~{money(d.bagkur_27, "TRY")} varsayıldı) açıklanınca kurallar
+            güncellenir, tutarlar kendiliğinden yeniden hesaplanır.
           </li>
         </ol>
       </div>
@@ -763,35 +671,36 @@ function Seniority({ data }: { data: CompassPayload }) {
 function Bonus({ data }: { data: CompassPayload }) {
   const h = data.history;
   const months = Math.max(1, h.prim_2026_months);
-  const kar = h.kar_2026_usd / months;
-  const budget = kar * 0.1;
+  const kpi = data.people.filter((p) => p.prim_policy === "kpi");
+  const kpiPrim = kpi.reduce((a, p) => a + (p.prim_2026_usd ?? 0), 0);
   return (
     <section className="card">
       <div className="card-head">
-        <h2>Prim: Aralık'tan itibaren yeni sistem</h2>
-        <span className="muted">ağırlıklar değişiyor · performansa bağlı</span>
+        <h2>Prim: {data.year}'de yalnız KPI primi</h2>
+        <span className="muted">{kpi.length} kişi · performansa bağlı</span>
       </div>
       <div className="card-body">
         <ol className="cp-points">
           <li>
-            <b>Bütçe aynı kalsın: kârın %10'u.</b> 2026'da kâr ayda ortalama {usd(kar)}; havuz ~{usd(budget)} / ay, yılda ~{short(budget * 12)}. Yeni
-            sistem toplam yükü artırmaz, dağıtımı değiştirir.
+            <b>Bütçe: 2026'da bu kişilere giden prim kadar.</b> Ayda ~{usd(kpiPrim)}, yılda ~{short(kpiPrim * 12)}. Kalan birimlerin primi maaşa
+            katıldı, C-Level'ınki yıl sonu toplu prime döndü; toplam yük artmaz.
           </li>
           <li>
             <b>Herkes hedef primini yıl başında bilsin.</b> Eski sistemde kimse ne alacağını bilmiyordu; bu yüzden prim maaş gibi algılandı ve motive
             etmedi. Kişinin hedef primi = bütçeden rol ağırlığına düşen pay; gerçekleşme metriklere göre hedefin %0–150'si.
           </li>
           <li>
-            <b>Rol bazında 2–3 metrik.</b> Mentor: öğrenci sonucu ve yenileme; Onboarding: aktivasyon; Support: çözüm süresi ve memnuniyet; Yazılım: teslim
-            ve hata; Pazarlama: lead ve maliyet. Satış komisyonu ayrı kalır (2026'da aylık {usd(h.quarters.reduce((a, q) => a + q.satis_prim_usd, 0) / months)}).
+            <b>Yalnız {data.params.kpi_units.join(", ")}; rol bazında 2–3 KPI.</b> Mentor: öğrenci sonucu ve yenileme; Satış: ciro, dönüşüm ve SONAR-41 kalitesi.
+            Satış komisyonu ayrı kalır (2026'da aylık {usd(h.quarters.reduce((a, q) => a + q.satis_prim_usd, 0) / months)}). Diğer birimlerin 2026 primi maaşa
+            katıldı; onlara aylık prim yok.
           </li>
           <li>
             <b>Çeyreklik ödeme (Q1–Q4), maaştan ayrı kalem.</b> Maaşla aynı ödemede gelince zam sanılıyor; ayrı ve hedefe bağlı ödenince prim olarak
             algılanır.
           </li>
           <li>
-            <b>C-Level ekip havuzundan çıkar</b>, kâr payına bağlanır. Havuz dışında kendi performans primi alanlar da yeni sistemin metriklerine
-            taşınır; iki ayrı prim düzeni kalmaz.
+            <b>C-Level aylık prim almaz</b>; yıl sonunda kârdan toplu prim. Havuz dışında kendi performans primi alanlar da KPI düzenine taşınır;
+            iki ayrı prim düzeni kalmaz.
           </li>
           <li>
             <b>Donation</b> primden bağımsız kalır (kârın %6'sı); prim bütçesinden düşülmez.

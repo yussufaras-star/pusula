@@ -29,6 +29,7 @@ FX = FxTable(
     ]
 )
 ALL = ["llc", "gmbh", "tr"]
+TL = PlanParams(llc_usd=False)  # LLC TL sözleşmesi TL'de kalsın (kural testleri)
 
 
 def _line(**kw) -> FinPayroll:
@@ -50,7 +51,8 @@ def test_tr_base_plus_seniority_and_proration() -> None:
             _line(person="Eski", start_date=date(2022, 3, 1)),
             _line(person="Orta", start_date=date(2024, 8, 5)),
             _line(person="Yeni", start_date=date(2026, 7, 9)),
-        ]
+        ],
+        CompPlan(params=TL),
     )
     assert view["derived"]["kur_artis"] == pytest.approx(0.25)
     assert _person(view, "Eski")["rate"] == pytest.approx(0.33)  # 4 yıl → +3 puan (tavan)
@@ -90,7 +92,7 @@ def test_minimum_wage_plus_usd_package() -> None:
 
 
 def test_person_decision_overrides_rule() -> None:
-    plan = CompPlan(people={"A": PersonPlan(pct=0, note="zam yok"), "B": PersonPlan(adj=0.044, note="eşitlik")})
+    plan = CompPlan(params=TL, people={"A": PersonPlan(pct=0, note="zam yok"), "B": PersonPlan(adj=0.044, note="eşitlik")})
     view = _view([_line(), _line(person="B")], plan)
     a, b = _person(view, "A"), _person(view, "B")
     assert a["rate"] == 0 and a["reasons"][0].startswith("Karar: %0")
@@ -147,41 +149,42 @@ def test_history_quarters_prim_and_2026_raise() -> None:
     assert _person(view)["raise_2026"]["rate"] == pytest.approx(0.4)
 
 
-def test_prim_fold_and_llc_usd_scenarios() -> None:
+def test_prim_policy_fold_usd_and_market() -> None:
     prim = [
-        {"month": date(2026, m, 1), "person": n, "kind": "havuz_prim", "currency": "USD", "amount": 250.0}
+        {"month": date(2026, m, 1), "person": n, "kind": "havuz_prim", "currency": "USD", "amount": v}
         for m in (1, 2)
-        for n in ("A", "B", "C")
+        for n, v in (("Destek", 200.0), ("Yazılımcı", 200.0), ("Mentor", 500.0), ("Kurucu", 500.0), ("Alman", 300.0))
     ]
     lines = [
-        _line(),  # LLC TL sözleşme
-        _line(person="B", company_id="tr", kind="bordro", amount=Decimal("50000"), meal=Decimal("7260")),
-        _line(person="C", company_id="gmbh", kind="bordro", currency="EUR", amount=Decimal("4100"), basis="brut"),
+        _line(person="Destek", unit="Support", amount=Decimal("50000")),  # LLC TL → USD
+        _line(person="Yazılımcı", unit="Yazılım", company_id="tr", kind="bordro", amount=Decimal("100000")),
+        _line(person="Mentor", unit="Mentor-B", amount=Decimal("84000")),
+        _line(person="Kurucu", unit="C-Level", c_level=True, currency="USD", amount=Decimal("4000")),
+        _line(person="Alman", unit="Support", company_id="gmbh", kind="bordro", currency="EUR", amount=Decimal("4100"), basis="brut"),
     ]
     view = _view(lines, history=prim)
-    d = view["derived"]
-    try_27 = 1 / d["usdtry_27"]
-    a, b, c = (_person(view, n) for n in "ABC")
+    step = 1 / view["derived"]["usdtry_27"] / 0.02  # TL → USD 2027 kuru, bugün 1/50
+    d, y, m, k, a = (_person(view, n) for n in ("Destek", "Yazılımcı", "Mentor", "Kurucu", "Alman"))
 
-    # Primi katmak: TL tutar 2027 kuruyla, sözleşmede maliyet primin kendisi
-    assert a["prim_fold"]["add"] == pytest.approx(250 / try_27, rel=1e-3)
-    assert a["prim_fold"]["pct"] == pytest.approx(250 / try_27 / 100000, rel=1e-3)
-    assert a["prim_fold"]["extra_cost_usd"] == pytest.approx(250)
-    # Bordroda vergi + SGK yüzünden maliyet primden fazla; brüt bordroda net artış prim kadar
-    assert b["prim_fold"]["extra_cost_usd"] > 250
-    assert c["prim_fold"]["add"] > 250 / 1.1 and c["prim_fold"]["extra_cost_usd"] > 250
-
-    # LLC + USD: yıl ortalamasında TL karşılığı TL önerisine eşit
-    llc = a["llc_usd"]
-    assert llc["usd_now"] == pytest.approx(2000)
-    assert llc["raise"] == pytest.approx(d["usd_index_raise"], abs=1e-4)
-    assert llc["usd27"] * d["usdtry_27"] == pytest.approx(130000, rel=1e-3)
-    assert llc["saving_usd"] == pytest.approx(0, abs=0.01) and llc["usd27_prim"] == pytest.approx(llc["usd27"] + 250)
-    # AŞ'den geçen Bağ-Kur'u ve multinet'i pakete alır; işveren yükü kalkar
-    assert b["llc_usd"]["try_now"] == pytest.approx(50000 + 7260 + compass.BAGKUR_2026)
-    assert b["llc_usd"]["saving_usd"] > 0
-    assert c["llc_usd"] is None  # Almanya'da yaşayan
-    assert _person(_view([_line(currency="USD", amount=Decimal("2000"))]))["llc_usd"] == {"already": True}
+    # LLC TL'li USD'ye bağlanır; prim (200 / 1000 = %20) kural artışından büyük → zam prim kadar
+    assert d["lines"][0]["new_currency"] == "USD" and d["converted"]
+    assert d["prim_fold"]["rule"] == pytest.approx(1.30 * step - 1, abs=1e-4)
+    assert d["prim_fold"]["share"] == pytest.approx(0.20) and d["prim_fold"]["floored"]
+    assert d["lines"][0]["new_amount"] == pytest.approx(1200, abs=0.01)
+    # AŞ bordrosu: prim (%10) zammın içinden düşülür, toplam zam kural kadar
+    assert y["prim_fold"]["share"] == pytest.approx(0.10) and y["rate"] == pytest.approx(0.30)
+    assert y["prim_fold"]["extra"] == pytest.approx(0.20) and not y["lines"][0]["new_currency"] != "TRY"
+    # Mentor KPI primi alır, C-Level yıl sonu; ikisine de katılmaz
+    assert m["prim_policy"] == "kpi" and m["prim_fold"] is None and m["lines"][0]["new_currency"] == "USD"
+    assert k["prim_policy"] == "yil_sonu" and k["prim_fold"] is None and k["market"] is None
+    # Almanya: brüt artış, net artış prim kadar olacak şekilde
+    assert a["prim_fold"]["share"] > 300 / 1.1 / 4100 and a["lines"][0]["new_currency"] == "EUR"
+    # Piyasa: ülkesinin ortalamasına göre
+    assert y["market"]["label"] == "denk" and y["market"]["country"] == "tr"
+    assert a["market"]["country"] == "de" and d["market"]["ratio"] == pytest.approx(50000 / 48000, abs=1e-3)
+    # Oranlı yeni giriş dolara geçince bugünkü dolar karşılığının altına inmez
+    late = _person(_view([_line(person="Yeni", unit="Satış", start_date=date(2026, 11, 3))]), "Yeni")
+    assert late["lines"][0]["new_amount"] == pytest.approx(2000, abs=0.01)
 
 
 @pytest.fixture
