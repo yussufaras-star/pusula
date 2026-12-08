@@ -42,7 +42,6 @@ from pusula.finance.payroll import FinPayroll, _net_to_brut, de_brut_to_net, lin
 
 PLAN_YEAR = 2027
 ASGARI_NET_2026 = 28075.50
-BAGKUR_2026 = 10899.90  # aylık, asgari matrahtan; LLC'ye geçen AŞ'li SGK yerine öder
 
 PrimPolicy = Literal["kpi", "maas", "yil_sonu"]
 HistoryKind = Literal["kar", "havuz", "donation", "havuz_prim", "satis_prim", "paket"]
@@ -85,6 +84,7 @@ class PlanParams(BaseModel):
     kpi_units: list[Annotated[str, Field(max_length=60)]] = ["Satış", "Mentor-A", "Mentor-B"]
     prim_floor: bool = True  # prim kural artışından büyükse zam prim kadar (maaş + prim korunur)
     llc_usd: bool = True  # LLC'den TL karşılığı alanlar USD'ye bağlanır
+    bagkur_end: bool = True  # şirket 2027'de kimsenin Bağ-Kur'unu ödemez
 
 
 class PersonPlan(BaseModel):
@@ -154,8 +154,12 @@ def _pct(v: float) -> str:
     return f"%{round(v * 100, 1):g}".replace(".", ",")
 
 
+def _is_bagkur(line: FinPayroll) -> bool:
+    return (line.label or "").lower().startswith("bağ-kur")
+
+
 def _is_asgari(line: FinPayroll) -> bool:
-    if (line.label or "").lower().startswith("bağ-kur"):
+    if _is_bagkur(line):
         return True
     return line.kind == "bordro" and line.company_id == "tr" and float(line.amount) <= ASGARI_NET_2026 * 1.02
 
@@ -255,7 +259,8 @@ def plan_person(
         conv = _converts(line, c_level, p)
         step = usd_step if conv else 1.0
         rule = (1 + rates[i]) * step - 1  # ödeme para biriminde (USD'ye bağlananda USD)
-        share = _prim_local(line, prim_usd, fx) / amount if amount else 0.0
+        # Kişiye özel düzeltme (eşitlik) tabanı değiştirir; prim payı o tabana göre
+        share = _prim_local(line, prim_usd, fx) / (amount * (1 + own.adj)) if amount else 0.0
         final = max(rule, share) if p.prim_floor else rule
         rates[i] = (1 + final) / step - 1
         fold = {
@@ -276,6 +281,10 @@ def plan_person(
                 # Oranlı yeni giriş: dolar maaşı bugünkü dolar karşılığının altına inmez
                 rates[idx] = 1 / usd_step - 1
                 usd_floor = True
+    bagkur_end = p.bagkur_end and any(_is_bagkur(x) for x in lines)
+    for idx, line in enumerate(lines):
+        if bagkur_end and _is_bagkur(line):
+            rates[idx] = -1.0
     if package:
         # Toplam döviz paketi büyür; AŞ asgari payı yasal artışla, döviz payı kalanla
         fx_line = fx_lines[0]
@@ -362,7 +371,9 @@ def plan_person(
             reasons.append(f"Düzeltme {'+' if own.adj > 0 else ''}{_pct(own.adj)}" + (f" — {own.note}" if own.note else ""))
         elif own.note:
             reasons.append(own.note)
-    if has_asgari:
+    if bagkur_end:
+        reasons.append("Şirketin ödediği Bağ-Kur 2027'de biter; kişi kendisi öder")
+    if has_asgari and not all(_is_bagkur(x) for x in lines if _is_asgari(x)):
         reasons.append(f"Asgari ücrete bağlı kısım yasal artışla ({_pct(asgari)})")
     if policy == "kpi":
         reasons.append("Prim ayrı: 2027'de KPI'ya bağlı")
@@ -392,6 +403,32 @@ def plan_person(
         "converted": converted,
         "market": market_view(unit, c_level, lines, fx),
     }
+
+
+# --- 2026 maliyeti -----------------------------------------------------------------------
+
+
+def cost_2026(lines: list[FinPayroll], fx: FxTable) -> dict[str, float]:
+    """2026 aylık ortalama işveren maliyeti (USD), şirket bazında.
+
+    Bugünkü kadro ve tutarlarla (maaşlar Ocak 2026'da kuruldu), her ay o ayın kuruyla;
+    yıl içinde girenler giriş ayından itibaren. Yıl içinde ayrılanlar kayıtta yok.
+    """
+    year = PLAN_YEAR - 1
+    out: dict[str, float] = defaultdict(float)
+    for line in lines:
+        if not line.active:
+            continue
+        total = line_cost(line).total
+        for m in range(1, 13):
+            if line.start_date and line.start_date > date(year, m, 28):
+                continue
+            rate = fx.rate(line.currency, date(year, m, 15))
+            if rate is None:
+                fx.missing.add(line.currency)
+                continue
+            out[line.company_id] += total * float(rate) / 12
+    return {k: round(v, 2) for k, v in out.items()}
 
 
 # --- piyasa ----------------------------------------------------------------------------
@@ -522,6 +559,7 @@ def compass_view(
         if line.active:
             by_person[line.person].append(line)
     hist = history_view(history, fx)
+    cost26 = cost_2026(lines, fx)
     norm_prim = {_norm(k): v for k, v in hist["prim_2026"].items()}
     norm_raise = {_norm(k): v for k, v in hist["raise_2026"].items()}
 
@@ -598,13 +636,14 @@ def compass_view(
             "asgari": p.asgari if p.asgari is not None else p.tr,
             "fx_rule": round((1 + p.tr) / (1 + kur_artis) - 1, 4),
             "asgari_net_27": round(ASGARI_NET_2026 * (1 + (p.asgari if p.asgari is not None else p.tr)), 2),
-            "bagkur_27": round(BAGKUR_2026 * (1 + (p.asgari if p.asgari is not None else p.tr)), 2),
             # Bugün dövize bağlanana 2027'de bugünkü dolar karşılığının üstüne gereken artış (TL yolu = yıl ortalaması)
             "usd_index_raise": round((1 + p.tr) * try_usd_27 / try_usd_now - 1, 4) if try_usd_now else None,
         },
         "people": people,
         "companies": companies,
         "totals": {
+            "cost26_avg_usd": round(sum(v for k, v in cost26.items() if k in scope), 2),
+            "cost26_by_company": {k: v for k, v in cost26.items() if k in scope},
             "cost_usd": round(total_now, 2),
             "cost27_usd": round(total_27, 2),
             "headcount": len(people),

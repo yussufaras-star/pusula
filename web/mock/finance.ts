@@ -741,10 +741,10 @@ export function mockFinance(method: string, url: string): unknown {
     };
     return {
       year: 2027, today: TODAY, fx_date: TODAY, missing_fx: [],
-      params: { tr: 0.3, de: 0.04, asgari: null, c_level_usd: null, kidem_step: 0.01, kidem_cap: 3, kur_artis: null, kpi_units: ["Satış", "Mentor-A", "Mentor-B"], prim_floor: true, llc_usd: true }, plan_people: {},
-      derived: { kur_artis: 0.193, kur_artis_observed: 0.193, usdtry_now: 50.63, usdtry_27: 56.26, asgari: 0.3, fx_rule: 0.0894, asgari_net_27: 36498.15, bagkur_27: 14169.87, usd_index_raise: 0.1695 },
+      params: { tr: 0.3, de: 0.04, asgari: null, c_level_usd: null, kidem_step: 0.01, kidem_cap: 3, kur_artis: null, kpi_units: ["Satış", "Mentor-A", "Mentor-B"], prim_floor: true, llc_usd: true, bagkur_end: true }, plan_people: {},
+      derived: { kur_artis: 0.193, kur_artis_observed: 0.193, usdtry_now: 50.63, usdtry_27: 56.26, asgari: 0.3, fx_rule: 0.0894, asgari_net_27: 36498.15, usd_index_raise: 0.1695 },
       people, companies: (["llc", "gmbh", "tr"] as const).map(coRow),
-      totals: { cost_usd: total("cost_usd"), cost27_usd: total("cost27_usd"), headcount: people.length, staff_rate_median: 0.3, staff_rate_local: 0.2, kidem_cost27_usd: 210 },
+      totals: { cost26_avg_usd: r2(total("cost_usd") * 1.05), cost26_by_company: {}, cost_usd: total("cost_usd"), cost27_usd: total("cost27_usd"), headcount: people.length, staff_rate_median: 0.3, staff_rate_local: 0.2, kidem_cost27_usd: 210 },
       history: {
         months: [], quarters, q4_2025: quarters[1], prim_2026_usd: 102_174, prim_2026_months: 9, donation_2026_usd: 44_856, kar_2026_usd: 817_448,
         raise_2026_median: 0.54, raise_2026_count: 24, raise_2026_weighted: 0.42,

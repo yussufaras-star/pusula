@@ -30,7 +30,6 @@ export function CompassTab(props: TabProps) {
   const t = data.totals;
   const h = data.history;
   const primMonthly = h.prim_2026_months ? h.prim_2026_usd / h.prim_2026_months : 0;
-  const delta = t.cost27_usd - t.cost_usd;
 
   return (
     <>
@@ -42,12 +41,18 @@ export function CompassTab(props: TabProps) {
       </p>
 
       <div className="tiles fin-tiles">
-        <StatTile label="Bugünkü maaş yükü" value={short(t.cost_usd)} title={usd(t.cost_usd)} expected={`aylık · ${t.headcount} kişi · yıllık ${short(t.cost_usd * 12)}`} />
+        <StatTile
+          label={`${data.year - 1} aylık ortalama maaş maliyeti`}
+          value={short(t.cost26_avg_usd)}
+          title={usd(t.cost26_avg_usd)}
+          expected={`işveren maliyeti · her ay o ayın kuruyla · yıllık ${short(t.cost26_avg_usd * 12)}`}
+        />
+        <StatTile label="Bugünkü maaş yükü" value={short(t.cost_usd)} title={usd(t.cost_usd)} expected={`aylık · ${t.headcount} kişi · bugünkü kurla`} />
         <StatTile
           label={`${data.year} önerisi`}
           value={short(t.cost27_usd)}
           title={usd(t.cost27_usd)}
-          expected={`aylık · USD'de ${pct(change(t.cost_usd, t.cost27_usd))} · yılda +${short(delta * 12)}`}
+          expected={`aylık · ${data.year - 1} ortalamasına göre ${pct(change(t.cost26_avg_usd, t.cost27_usd))} · yılda +${short((t.cost27_usd - t.cost26_avg_usd) * 12)}`}
         />
         <StatTile
           label="2026 prim yükü"
@@ -235,7 +240,7 @@ function Rules({ data, onSave }: { data: CompassPayload; onSave: (p: CompassPara
       key: "tr",
       title: "Türkiye tabanı (TÜFE)",
       unit: "%",
-      why: "AŞ bordrosu ve LLC'deki TL sözleşmeler. 2026 TÜFE Ekim'de yıllık %29,77; kesin rakam 3 Ocak'ta açıklanır, gelince buraya yazılır. Türkiye'de yaşayanın alım gücünü korur.",
+      why: "Türkiye'de yaşayan herkesin zammını belirler: TL maaşların taban zammı (AŞ bordrosu, TL sözleşme), multinet artışı, USD'ye bağlananların dolar zammı ve dövizle alanların (kurucular dahil) artışı. Asgari ücret alanı boşken asgari ücretlileri de belirler. Ekim'de yıllık %29,77; kesin rakam 3 Ocak'ta.",
     },
     {
       key: "de",
@@ -248,7 +253,7 @@ function Rules({ data, onSave }: { data: CompassPayload; onSave: (p: CompassPara
       title: "Asgari ücret artışı",
       unit: "%",
       placeholder: `TÜFE (${pct(p.tr, 0)})`,
-      why: `Asgari ücretli bordro, asgari ücret + döviz paketlerinin AŞ payı, Bağ-Kur. Yasal artışı izler; Aralık'ta açıklanınca girilir. 2027 net asgari ≈ ${money(d.asgari_net_27, "TRY")}.`,
+      why: `Yalnız asgari ücrete bağlı tutarlar: asgari ücretli bordro ve kurucuların / Erkam'ın AŞ'deki asgari payı (döviz paketinin toplamı değişmez, yalnız AŞ ile LLC arasındaki dağılım değişir). Boşsa TÜFE kullanılır. 2027 net asgari ≈ ${money(d.asgari_net_27, "TRY")}. Bağ-Kur şirket maliyetini etkilemez: 2027'de kimseye Bağ-Kur ödenmiyor.`,
     },
     {
       key: "kur_artis",
@@ -480,7 +485,7 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
                     <td>
                       {p.lines.map((l) => (
                         <div key={l.id}>
-                          {payText(l, l.new_amount, l.new_currency)}
+                          {l.new_amount === 0 && l.amount ? <span className="muted">{l.label ?? "ödeme"} biter</span> : payText(l, l.new_amount, l.new_currency)}
                           {l.new_currency !== l.currency ? <span className="badge neutral">USD'ye bağlandı</span> : null}
                         </div>
                       ))}
@@ -585,6 +590,10 @@ function Notes({ data }: { data: CompassPayload }) {
             maaş gibi algılanır.
           </li>
           <li>
+            <b>Bağ-Kur:</b> {data.year}'de şirket kimsenin Bağ-Kur'unu ödemez; ödenen tek kayıt (Fatma) biter, Fatma Rıdvan'ın tabanına eşitlenir ve
+            Bağ-Kur'unu kendisi öder.
+          </li>
+          <li>
             <b>Dövizle ödenen kişi vergisini kendisi öder</b> (yurt dışı hizmet bedeli beyanı, Bağ-Kur). Dolar maaşı her yıl yine konuşulur: TL değer kaybı
             TÜFE'nin altında kaldıkça (bu yıl {pct(d.kur_artis, 0)} / {pct(p.tr, 0)}) yılda ~{pct(d.fx_rule, 0)} artış gerekir.
           </li>
@@ -593,7 +602,7 @@ function Notes({ data }: { data: CompassPayload }) {
             (satışta prim hariç bakıldığını unutmadan) kayıp riski izlenmeli.
           </li>
           <li>
-            <b>Kesin rakamlar 3 Ocak'ta:</b> 2026 TÜFE ve {data.year} asgari ücret / Bağ-Kur (bugün ~{money(d.bagkur_27, "TRY")} varsayıldı) açıklanınca kurallar
+            <b>Kesin rakamlar 3 Ocak'ta:</b> 2026 TÜFE ve {data.year} asgari ücret açıklanınca kurallar
             güncellenir, tutarlar kendiliğinden yeniden hesaplanır.
           </li>
         </ol>

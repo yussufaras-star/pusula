@@ -507,6 +507,7 @@ export interface CompassParams {
   kpi_units: string[];
   prim_floor: boolean;
   llc_usd: boolean;
+  bagkur_end: boolean;
 }
 
 export interface CompassPersonPlan {
@@ -606,13 +607,22 @@ export interface CompassPayload {
     usdtry_27: number | null;
     asgari: number;
     fx_rule: number;
-    bagkur_27: number;
     usd_index_raise: number | null;
     asgari_net_27: number;
   };
   people: CompassPerson[];
   companies: { company_id: CompanyId; headcount: number; staff: number; cost_usd: number; cost27_usd: number; rate_local: number; median_rate: number | null }[];
-  totals: { cost_usd: number; cost27_usd: number; headcount: number; staff_rate_median: number | null; staff_rate_local: number | null; kidem_cost27_usd: number };
+  totals: {
+    /** 2026 aylık ortalama işveren maliyeti, her ay o ayın kuruyla */
+    cost26_avg_usd: number;
+    cost26_by_company: Partial<Record<CompanyId, number>>;
+    cost_usd: number;
+    cost27_usd: number;
+    headcount: number;
+    staff_rate_median: number | null;
+    staff_rate_local: number | null;
+    kidem_cost27_usd: number;
+  };
   history: {
     months: (Omit<CompassQuarter, "quarter" | "months"> & { month: string; quarter: string })[];
     quarters: CompassQuarter[];

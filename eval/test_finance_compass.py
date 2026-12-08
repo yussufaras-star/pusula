@@ -187,6 +187,25 @@ def test_prim_policy_fold_usd_and_market() -> None:
     assert late["lines"][0]["new_amount"] == pytest.approx(2000, abs=0.01)
 
 
+def test_bagkur_ends_equalized_base_and_2026_cost() -> None:
+    prim = [{"month": date(2026, 1, 1), "person": n, "kind": "havuz_prim", "currency": "USD", "amount": 300.0} for n in ("F", "R")]
+    lines = [
+        _line(person="F", unit="Support", amount=Decimal("70000")),
+        _line(person="F", unit="Support", amount=Decimal("10899.90"), label="Bağ-Kur"),
+        _line(person="R", unit="Support", amount=Decimal("84000")),
+    ]
+    plan = CompPlan(people={"F": PersonPlan(adj=84000 / 70000 - 1, note="eşitlik")})
+    view = _view(lines, plan, prim)
+    f, r = _person(view, "F"), _person(view, "R")
+    assert f["lines"][1]["new_amount"] == 0 and any("Bağ-Kur" in x for x in f["reasons"])
+    # Eşitlenen taban üzerinden aynı kural ve prim payı → aynı dolar maaşı
+    assert f["lines"][0]["new_amount"] == pytest.approx(r["lines"][0]["new_amount"], abs=0.01)
+    assert f["cost27_usd"] == pytest.approx(r["cost27_usd"], abs=0.01)
+    # 2026 ortalaması: her ay o ayın kuruyla (Kasım 2025 → 1/40, 20 Kasım 2026 → 1/50)
+    t = _view([_line(amount=Decimal("100000"))])["totals"]
+    assert 2000 < t["cost26_avg_usd"] < 2500 and t["cost26_by_company"]["llc"] == t["cost26_avg_usd"]
+
+
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setenv("PUSULA_SESSION_SECRET", SECRET)
