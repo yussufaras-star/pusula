@@ -58,6 +58,7 @@ export function TimeEntryCard({ entries, day, onChange }: { entries: TimeEntry[]
   const [busy, setBusy] = useState(false);
   const targets = makeupDays(day);
   const [forDay, setForDay] = useState(targets[0] ?? day);
+  useEffect(() => setForDay(makeupDays(day)[0] ?? day), [day]);
 
   function pick(next: TimeEntryKind) {
     setKind(next);
