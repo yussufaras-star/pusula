@@ -131,6 +131,25 @@ def test_prompt_includes_this_call_note_and_history() -> None:
     text = cv._prompt(item, {"bu": ["14.10 15:10 Şahin: yarın 14'te ara"], "onceki": []})
     assert "Temsilcinin bu görüşme için CRM notu:\n14.10 15:10 Şahin: yarın 14'te ara" in text
     assert "(önceki not yok)" in text
+    assert "planladığı takip araması (planlanan zaman · konu):\n(yok)" in text
+    planned = cv._prompt(item, {"bu": [], "onceki": [], "plan": ["16.10.2026 14:00 · Call scheduled with Ece"]})
+    assert "planladığı takip araması (planlanan zaman · konu):\n16.10.2026 14:00 · Call scheduled with Ece" in planned
+
+
+def test_planli_arama_takip_kaydi_sayilir() -> None:
+    raw = {"analiz_edilebilir": True, "musaitlik": {"musait_degil": True, "tutma": "birakti"},
+           "sonar": [{"kod": "B01", "puan": 2}, {"kod": "B39", "puan": 1}], "crm": {"not_var": False},
+           "sonraki_adim": {"var": True, "tarih_net": False, "aciklama": "cuma aranacak"}}
+    short = cv.normalize_analysis(raw, 80, None, planned=True)
+    assert [r["kod"] for r in short["sonar"]] == ["B01"] and short["crm"]["gerekmez"]
+    assert short["sonraki_adim"]["tarih_net"] is True
+    long = cv.normalize_analysis(raw, 300, None, planned=True)
+    assert [r["kod"] for r in long["sonar"]] == ["B01", "B39"] and long["sonraki_adim"]["tarih_net"]
+    none = cv.normalize_analysis({**raw, "sonraki_adim": {"var": False, "tarih_net": False}}, 300, None, True)
+    assert none["sonraki_adim"]["tarih_net"] is False
+    assert cv.normalize_analysis(raw, 300)["sonraki_adim"]["tarih_net"] is False
+    for system in (cv.ANALYSIS_SYSTEM, cv.ANALYSIS_SYSTEM_ELDE):
+        assert "CRM'de planlı takip araması, sonraki adımın tarihli CRM kaydıdır" in system
 
 
 def analysed(kind="call", seconds=600, sonar=None, crm=None, **a):
