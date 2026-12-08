@@ -81,7 +81,7 @@ class PlanParams(BaseModel):
     kur_artis: Rate | None = None  # yıllık TL değer kaybı; None → son 12 ay
     # 2027 prim düzeni: bu birimler KPI primi alır; C-Level yıl sonu toplu prim; kalanın
     # 2026 primi maaşa katılır ve zammın içinden düşülür
-    kpi_units: list[Annotated[str, Field(max_length=60)]] = ["Satış", "Mentor-A", "Mentor-B"]
+    kpi_units: list[Annotated[str, Field(max_length=60)]] = ["Satış", "Mentor"]
     prim_floor: bool = True  # prim kural artışından büyükse zam prim kadar (maaş + prim korunur)
     llc_usd: bool = True  # LLC'den TL karşılığı alanlar USD'ye bağlanır
     bagkur_end: bool = True  # şirket 2027'de kimsenin Bağ-Kur'unu ödemez
@@ -440,8 +440,7 @@ MARKET: dict[str, dict[str, Any]] = {
     "Satış": {"tr": 45000, "src": "eleman.net 46.000, Yenibiriş 49.957, SecretCV 42.107 (prim hariç)"},
     "Support": {"tr": 48000, "de": 3800, "src": "e-ticaret uzmanı: SecretCV 48.801, eleman.net 47.200; DE Kundenservice 2.900–4.800"},
     "Onboarding": {"tr": 48000, "de": 3800, "src": "e-ticaret uzmanı: SecretCV 48.801, eleman.net 47.200; DE Kundenservice 2.900–4.800"},
-    "Mentor-A": {"tr": 100000, "de": 4700, "src": "kıdemli e-ticaret uzmanı / eğitmen 85–120 bin; DE Coach medyan 4.671 (gehalt.de)"},
-    "Mentor-B": {"tr": 65000, "src": "orta seviye e-ticaret uzmanı / eğitmen (junior 35–55, kıdemli 85–120 bin)"},
+    "Mentor": {"tr": 75000, "de": 4700, "src": "e-ticaret uzmanı / eğitmen: junior 35–55, kıdemli 85–120 bin (Mindset), ortalama 47–49 bin; DE Coach medyan 4.671 (gehalt.de)"},
     "Pazarlama": {"tr": 58000, "src": "dijital pazarlama uzmanı: Yenibiriş 61.523, Biis 62.000, eleman.net 55.000"},
     "Operasyon": {"tr": 47400, "src": "e-ticaret operasyon uzmanı: Yenibiriş 47.432"},
 }
