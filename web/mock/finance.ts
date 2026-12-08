@@ -718,6 +718,11 @@ export function mockFinance(method: string, url: string): unknown {
       cost_usd: r2(lines.reduce((s, l) => s + l.cost_usd, 0)), cost27_usd: r2(lines.reduce((s, l) => s + l.cost27_usd, 0)), value_usd: r2(lines.reduce((s, l) => s + l.cost_usd, 0) * 0.8),
       reasons, flags: extra.flags, plan: { pct: null, adj: 0, note: "" }, germany: lines.every((l) => l.company_id === "gmbh"),
       prim_2026_usd: extra.prim ?? null, raise_2026: extra.r26 === undefined ? null : { old: 50_000, new: 50_000 * (1 + extra.r26), rate: extra.r26 },
+      prim_fold: extra.prim ? { currency: lines[lines.length - 1].currency, basis: "net" as const, add: r2(extra.prim * (lines[lines.length - 1].currency === "TRY" ? 56.26 : 1)), pct: 0.2, amount27: r2(lines[lines.length - 1].new_amount * 1.2), rate: rate + 0.2, prim_usd: extra.prim, extra_cost_usd: r2(extra.prim * 1.6), cost27_usd: r2(lines.reduce((s, l) => s + l.cost27_usd, 0) + extra.prim * 1.6) } : null,
+      llc_usd: extra.c_level || lines.some((l) => l.company_id === "gmbh") ? null : lines.some((l) => l.currency !== "TRY") ? { already: true as const } : (() => {
+        const usd_now = r2(lines.reduce((s, l) => s + l.amount, 0) / 50.63), usd27 = r2(usd_now * 1.17);
+        return { already: false as const, bagkur_try: 14169.87, try_now: r2(usd_now * 50.63), try27: r2(usd27 * 56.26), usd_now, usd27, raise: 0.17, usd27_prim: r2(usd27 + (extra.prim ?? 0)), raise_prim: 0.3, saving_usd: lines.some((l) => l.company_id === "tr") ? 1200 : 0 };
+      })(),
     });
     const people = [
       person("Örnek Kurucu", "C-Level", "2022-04-07", "4 yıl 7 ay", 4, [ln(1, "tr", "bordro", "TRY", 28075.5, 0.3, 992, 1161, { asgari: true }), ln(2, "llc", "sozlesme", "USD", 4184, 0.062, 4184, 4443)], 0.089, ["Dövizle ödeniyor: TL karşılığı TÜFE kadar büyür → %8,9", "Asgari ücrete bağlı kısım yasal artışla (%30)"], { c_level: true, prim: 524, r26: 0.45 }),
@@ -738,7 +743,7 @@ export function mockFinance(method: string, url: string): unknown {
     return {
       year: 2027, today: TODAY, fx_date: TODAY, missing_fx: [],
       params: { tr: 0.3, de: 0.04, asgari: null, c_level_usd: null, kidem_step: 0.01, kidem_cap: 3, kur_artis: null }, plan_people: {},
-      derived: { kur_artis: 0.193, kur_artis_observed: 0.193, usdtry_now: 50.63, usdtry_27: 56.26, asgari: 0.3, fx_rule: 0.0894, asgari_net_27: 36498.15 },
+      derived: { kur_artis: 0.193, kur_artis_observed: 0.193, usdtry_now: 50.63, usdtry_27: 56.26, asgari: 0.3, fx_rule: 0.0894, asgari_net_27: 36498.15, bagkur_27: 14169.87, usd_index_raise: 0.1695 },
       people, companies: (["llc", "gmbh", "tr"] as const).map(coRow),
       totals: { cost_usd: total("cost_usd"), cost27_usd: total("cost27_usd"), headcount: people.length, staff_rate_median: 0.3, staff_rate_local: 0.2, kidem_cost27_usd: 210 },
       history: {

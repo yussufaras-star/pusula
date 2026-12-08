@@ -548,6 +548,35 @@ export interface CompassPerson {
   germany: boolean;
   prim_2026_usd: number | null;
   raise_2026: { old: number; new: number; rate: number } | null;
+  /** 2026 aylık ortalama prim maaşa katılırsa */
+  prim_fold: CompassPrimFold | null;
+  /** Türkiye'de yaşayan TL'li LLC'ye alınıp USD'ye bağlanırsa; null: uygulanmaz (C-Level, Almanya) */
+  llc_usd: CompassLlcUsd | { already: true } | null;
+}
+
+export interface CompassPrimFold {
+  currency: string;
+  basis: "net" | "brut" | "fatura";
+  add: number;
+  pct: number | null;
+  amount27: number;
+  rate: number | null;
+  prim_usd: number;
+  extra_cost_usd: number;
+  cost27_usd: number;
+}
+
+export interface CompassLlcUsd {
+  already: false;
+  bagkur_try: number;
+  try_now: number;
+  try27: number;
+  usd_now: number;
+  usd27: number;
+  raise: number | null;
+  usd27_prim: number;
+  raise_prim: number | null;
+  saving_usd: number;
 }
 
 export interface CompassQuarter {
@@ -574,6 +603,8 @@ export interface CompassPayload {
     usdtry_27: number | null;
     asgari: number;
     fx_rule: number;
+    bagkur_27: number;
+    usd_index_raise: number | null;
     asgari_net_27: number;
   };
   people: CompassPerson[];
