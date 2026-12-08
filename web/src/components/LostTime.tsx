@@ -10,6 +10,8 @@ const KIND_LABEL: Record<SegmentKind, string> = {
   kayip: "Kayıp",
   girilmemis: "Sonucu girilmemiş toplantı",
   muaf: "Muaf (eğitim vb.)",
+  kesinti: "Kesinti (kayıp)",
+  telafi: "Telafi edildi",
 };
 
 /** Mesai: hafta içi 09-18, cumartesi 09-15 (pusula.metrics ile aynı). */
@@ -54,7 +56,7 @@ interface Props {
 export function LostLegend({ future }: { future: boolean }) {
   return (
     <div className="legend" style={{ marginBottom: 10 }}>
-      {(["dolu", "toplanti", "mola", "kayip", "girilmemis", "muaf"] as SegmentKind[]).map((k) => (
+      {(["dolu", "toplanti", "mola", "kayip", "girilmemis", "muaf", "kesinti", "telafi"] as SegmentKind[]).map((k) => (
         <span key={k} className="key">
           <span className={`sw tl-${k}`} /> {KIND_LABEL[k]}
         </span>
@@ -100,7 +102,14 @@ export function LostStrip({ rep, day, now, ticks = false }: { rep: RepCard; day:
           ))}
         </div>
       ) : null}
-      <div className="lost-gaps" title="Günün en uzun boşluklarından mola olarak düşülen aralıklar">
+      <div
+        className="lost-gaps"
+        title={
+          rep.time_entries?.some((e) => e.kind === "mola" && e.status === "onayli")
+            ? "Temsilcinin girdiği mola aralıkları (en fazla 1 sa 15 dk)"
+            : "Günün en uzun boşluklarından mola olarak düşülen aralıklar"
+        }
+      >
         {breaks.length ? (
           <>
             <span className="muted">Mola</span>
@@ -155,6 +164,8 @@ export function LostTime({ reps, day, now }: Props) {
                   r.today.toplanti_dk > 0 ? ` · toplantıda geçen: ${minutes(r.today.toplanti_dk)}` : ""
                 }${r.today.girilmemis_dk > 0 ? ` · sonucu girilmemiş toplantı: ${minutes(r.today.girilmemis_dk)}` : ""}${
                   r.today.muaf_dk > 0 ? ` · muaf (doluluğa girmez): ${minutes(r.today.muaf_dk)}` : ""
+                }${r.today.kesinti_dk > 0 ? ` · kesinti (kayıp içinde): ${minutes(r.today.kesinti_dk)}` : ""}${
+                  r.today.telafi_dk > 0 ? ` · telafi ile kapanan: ${minutes(r.today.telafi_dk)}` : ""
                 }`}
               >
                 <b>{minutes(r.today.kayip_dk)}</b>

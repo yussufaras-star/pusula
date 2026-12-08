@@ -92,23 +92,36 @@ class Excused:
 
 
 def load_excused(span: Span) -> dict[tuple[str, date], list[Excused]]:
-    """Aralıktaki muaf süreler, (rep_id, gün) başına başlangıca göre sıralı."""
+    """Aralıktaki muaf süreler, (rep_id, gün) başına başlangıca göre sıralı.
+
+    Temsilcinin girip yöneticinin onayladığı eğitim de muaftır (pusula.time_entries);
+    bunların id'si eksi işaretlidir, muaf süre ekranından silinmez.
+    """
+    from pusula.time_entries import load_entries
+
+    rows: list[tuple] = []
     with connect() as conn:
         exists = conn.execute("SELECT to_regclass('rep_excused')").fetchone()
-        if not exists or exists[0] is None:
-            return {}
-        rows = conn.execute(
-            """
-            SELECT id, rep_id, day, start_at, end_at, reason FROM rep_excused
-            WHERE org_id = %s AND day >= %s AND day < %s
-            ORDER BY start_at
-            """,
-            (get_org_id(), span.start.date(), span.end.date()),
-        ).fetchall()
+        if exists and exists[0] is not None:
+            rows = conn.execute(
+                """
+                SELECT id, rep_id, day, start_at, end_at, reason FROM rep_excused
+                WHERE org_id = %s AND day >= %s AND day < %s
+                ORDER BY start_at
+                """,
+                (get_org_id(), span.start.date(), span.end.date()),
+            ).fetchall()
     out: dict[tuple[str, date], list[Excused]] = defaultdict(list)
     for row_id, rep_id, day, start, end, reason in rows:
         item = Excused(int(row_id), str(rep_id), day, start.astimezone(TZ), end.astimezone(TZ), reason)
         out[(item.rep_id, day)].append(item)
+    for key, entries in load_entries(span).items():
+        for entry in entries:
+            if entry.kind == "egitim":
+                reason = f"Eğitim · {entry.note}" if entry.note else "Eğitim"
+                out[key].append(Excused(-entry.id, entry.rep_id, entry.day, entry.start, entry.end, reason[:80]))
+    for items in out.values():
+        items.sort(key=lambda x: x.start)
     return dict(out)
 
 

@@ -20,7 +20,7 @@ def share_channel() -> str:
     return (os.environ.get("CLIQ_SHARE_CHANNEL") or "").strip() or DEFAULT_CHANNEL
 
 
-def _files_url(channel: str) -> str:
+def _files_url(channel: str, endpoint: str = "files") -> str:
     # Bot webhook'unun zapikey'i kanal dosya adresinde de geçer; bot kanalda üye olmalı.
     webhook = _webhook_url()
     root, _, rest = webhook.partition("/bots/")
@@ -29,7 +29,19 @@ def _files_url(channel: str) -> str:
     if not bot or not key:
         raise RuntimeError("CLIQ_WEBHOOK_URL bot adı/zapikey içermiyor")
     query = urllib.parse.urlencode({"zapikey": key, "bot_unique_name": bot})
-    return f"{root}/channelsbyname/{urllib.parse.quote(channel)}/files?{query}"
+    return f"{root}/channelsbyname/{urllib.parse.quote(channel)}/{endpoint}?{query}"
+
+
+def post_channel_text(text: str, channel: str | None = None) -> None:
+    """Metin mesajını kanala bot adına gönderir."""
+    req = urllib.request.Request(
+        _files_url(channel or share_channel(), "message"),
+        data=json.dumps({"text": text}, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        resp.read()
 
 
 def validate_png(data: bytes) -> None:

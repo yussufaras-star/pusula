@@ -61,3 +61,8 @@ jobs:
             *) cards=prim,temsilciler,tebrik ;;  # akşam ve elle çalıştırma (kayıp zaman Temsilciler'de)
           esac
           python scripts/card_snapshots.py --sync --cards "$cards"
+      # Gün sonu zaman kayıtları (mola, eğitim, kesinti, telafi) özeti: mesai
+      # bittiyse ve o gün gönderilmediyse kanala bir kez gider. Kart hatası onu durdurmaz.
+      - name: Zaman kayıtları özeti
+        if: ${{ !cancelled() }}
+        run: python scripts/time_digest.py --send

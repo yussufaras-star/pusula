@@ -26,6 +26,10 @@ export interface Kpis {
   girilmemis_dk: number;
   toplanti_dk: number;
   muaf_dk: number;
+  /** Onaylı kesinti; kayip_dk içinde. */
+  kesinti_dk: number;
+  /** Onaylı telafinin kapattığı kayıp; dolu_dk içinde. */
+  telafi_dk: number;
   mesai_dk: number;
   doluluk: number | null;
   n_reps: number;
@@ -43,7 +47,27 @@ export type RepStatus =
   | "izinli"
   | "muaf";
 
-export type SegmentKind = "dolu" | "toplanti" | "mola" | "kayip" | "girilmemis" | "muaf";
+export type SegmentKind = "dolu" | "toplanti" | "mola" | "kayip" | "girilmemis" | "muaf" | "kesinti" | "telafi";
+
+export type TimeEntryKind = "mola" | "egitim" | "kesinti" | "telafi";
+export type TimeEntryStatus = "bekliyor" | "onayli" | "reddedildi";
+
+/** Temsilcinin girdiği zaman kaydı (pusula.time_entries). */
+export interface TimeEntry {
+  id: number;
+  kind: TimeEntryKind;
+  start: string;
+  end: string;
+  note: string | null;
+  status: TimeEntryStatus;
+  minutes: number;
+}
+
+export interface PendingTimeEntry extends TimeEntry {
+  rep_id: string;
+  name: string;
+  day: string;
+}
 
 /** Panelden girilen muaf süre (eğitim vb.); doluluğa girmez. */
 export interface Excused {
@@ -78,6 +102,7 @@ export interface RepCard {
   status: RepStatus;
   on_leave: boolean;
   excused: Excused[];
+  time_entries: TimeEntry[];
   hours: HourRow[];
   timeline: Segment[];
   gaps: Gap[];

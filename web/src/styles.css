@@ -2715,6 +2715,17 @@ table.meet-list {
   background: repeating-linear-gradient(135deg, var(--axis) 0 3px, var(--surface-2) 3px 6px);
 }
 
+/* Kesinti kayıptır ama sebebi bellidir: kayıp rengi, uyarı taraması. */
+.legend .sw.tl-kesinti,
+.tl-kesinti {
+  background: repeating-linear-gradient(135deg, var(--critical) 0 3px, var(--warning) 3px 6px);
+}
+
+.legend .sw.tl-telafi,
+.tl-telafi {
+  background: repeating-linear-gradient(135deg, var(--series-1) 0 3px, var(--good) 3px 6px);
+}
+
 .status.muaf {
   background: var(--surface-2);
   color: var(--ink-2);
@@ -5927,4 +5938,121 @@ details.cp-details[open] > summary h2::before {
 .fin-cat-table td:first-child {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* --- zaman kaydı (temsilcinin girdiği mola, eğitim, kesinti, telafi) ------------ */
+
+.te-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.te-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13.5px;
+}
+
+.te-item.reddedildi {
+  opacity: 0.6;
+}
+
+.te-kind {
+  font-weight: 600;
+}
+
+.te-note {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.te-status {
+  font-size: 12px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+.te-status.bekliyor {
+  background: var(--warning-wash);
+  color: var(--ink);
+}
+
+.te-status.onayli {
+  background: var(--good-wash);
+  color: var(--good-ink);
+}
+
+.te-status.reddedildi {
+  background: var(--critical-wash);
+  color: var(--critical-ink);
+}
+
+.te-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.te-empty {
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.te-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.te-chip {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.te-chip.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.te-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 10px;
+}
+
+.te-fields label {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.te-note-field {
+  flex: 1 1 180px;
+}
+
+.te-note-field input {
+  width: 100%;
+}
+
+.te-hint {
+  margin-top: 8px;
+  font-size: 12.5px;
 }

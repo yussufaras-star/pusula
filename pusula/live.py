@@ -25,6 +25,7 @@ from pusula.metrics import (
     shift_bounds,
 )
 from pusula.leaves import Excused, load_excused, load_leaves
+from pusula.time_entries import STATUSES, TimeEntry, load_entries
 from pusula.meetings import meetings_payload
 from pusula.occupancy import (
     DayTimeline,
@@ -180,11 +181,13 @@ def build_live(
     timelines: dict[str, DayTimeline] | None = None,
     on_leave: frozenset[str] | set[str] = frozenset(),
     excused: dict[str, list[Excused]] | None = None,
+    entries: dict[str, list[TimeEntry]] | None = None,
 ) -> dict[str, Any]:
     """Kokpit yükü. today_rows: query_kpis(group='rep_hour') + doluluk dakikaları."""
     span = Span.day(day)
     timelines = timelines or {}
     excused = excused or {}
+    entries = entries or {}
     is_today = now.astimezone(TZ).date() == day
     by_rep_hour: dict[str, dict[int, dict[str, Any]]] = defaultdict(dict)
     for row in today_rows:
@@ -245,6 +248,7 @@ def build_live(
                 "excused": [
                     {"id": x.id, "start": x.start, "end": x.end, "reason": x.reason} for x in windows
                 ],
+                "time_entries": [e.as_json() for e in entries.get(rep_id, [])],
                 "timeline": [
                     {"start": seg.start, "end": seg.end, "kind": seg.kind}
                     for seg in (timeline.segments if timeline else [])
@@ -323,7 +327,14 @@ def load_live(
     rep_ids = [rep_id for rep_id, _ in reps]
     leaves = load_leaves(span)
     excused = load_excused(span)
-    timelines = timelines_for(span, cutoff, rep_ids=rep_ids, leaves=leaves, excused=excused)
+    # Şerit yalnız onaylıları kullanır; kartta temsilcinin tüm kayıtları (bekleyen dahil) görünür.
+    entries = load_entries(span, statuses=tuple(STATUSES))
+    approved = {
+        key: [e for e in items if e.status == "onayli"] for key, items in entries.items()
+    }
+    timelines = timelines_for(
+        span, cutoff, rep_ids=rep_ids, leaves=leaves, excused=excused, entries=approved
+    )
     occ = aggregate(timelines, "rep_hour", running_day=day if is_today else None)
     history = history if history is not None else history_by_rep_hour(day, now)
     payload = build_live(
@@ -334,6 +345,7 @@ def load_live(
         timelines={rep_id: t for (rep_id, _), t in timelines.items()},
         on_leave={rep_id for rep_id, leave_day in leaves if leave_day == day},
         excused={rep_id: items for (rep_id, d), items in excused.items() if d == day},
+        entries={rep_id: items for (rep_id, d), items in entries.items() if d == day},
         history=history,
         activity=last_activity(day, now=now),
         as_of=as_of,

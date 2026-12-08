@@ -34,6 +34,12 @@ faaliyet ya da sonucu girilmemiş toplantı olsa da şeritte tek "muaf" blok gö
 ne dolu ne mola ne kayıp sayılır, doluluk paydasına girmez (yönetici kararı,
 3 Kasım). Arama/toplantı sayıları etkilenmez; yalnız zaman hesabı.
 
+Temsilcinin girdiği zaman kayıtları (pusula.time_entries, 8 Aralık): girilen
+mola otomatik molanın yerine geçer (en fazla 75 dk, saat sırasıyla); onaylı
+kesinti şeritte "kesinti" görünür ve kayıptır; onaylı eğitim muaf süredir;
+onaylı telafi aynı günün kaybını kapatır (önce kesinti, sonra en uzun kayıp),
+kapanan kısım "telafi" görünür ve dolu sayılır.
+
 Panelden izinli işaretlenen temsilci-günü ölçüme girmez. Hiç faaliyeti
 olmayan gün de (işaretlenmemiş izin, rapor) girmez; yalnız süren gün
 (bugün) sayılır, çünkü başlamamış olmak da kayıptır.
@@ -52,6 +58,7 @@ from pusula.ingest.zoho_meeting import busy_interval
 from pusula.leaves import Excused, load_excused, load_leaves
 from pusula.metrics import TZ, Group, Span, shift_bounds
 from pusula.panel_data import MOLA_SAAT, _meeting_duration_min_sql, connect
+from pusula.time_entries import TimeEntry, load_entries
 from pusula.temas import (
     duration_sec,
     is_answered_inbound_sql,
@@ -79,7 +86,7 @@ Tagged = tuple[datetime, datetime, str]
 class Segment:
     start: datetime
     end: datetime
-    kind: str  # "dolu" | "toplanti" | "mola" | "kayip" | "girilmemis" | "muaf"
+    kind: str  # "dolu" | "toplanti" | "mola" | "kayip" | "girilmemis" | "muaf" | "kesinti" | "telafi"
 
     @property
     def minutes(self) -> float:
@@ -153,6 +160,9 @@ def day_timeline(
     pending: Iterable[Interval] = (),
     meetings: Iterable[Interval] = (),
     excused: Iterable[Interval] = (),
+    breaks: Iterable[Interval] = (),
+    outages: Iterable[Interval] = (),
+    makeup_min: float = 0.0,
     mola_dk: float = MOLA_DK,
 ) -> DayTimeline:
     """Günün şeridi: [09:00, min(mesai sonu, cut)) içinde dolu / mola / kayıp.
@@ -161,6 +171,10 @@ def day_timeline(
     meetings: dolu aralıkların toplantı olan kısmı; şeritte "toplanti"
     görünür, toplamda dolu sayılır (intervals içinde de olmalıdır).
     excused: muaf süreler; aralığın tamamı "muaf" (içindeki faaliyet dahil).
+    breaks: temsilcinin girdiği molalar; verilirse otomatik mola yerine yalnız
+    bunların boş kısmı mola olur (saat sırasıyla mola_dk'ya kadar).
+    outages: onaylı kesintiler; boş kısmı "kesinti" (kayıp, moladan düşülmez).
+    makeup_min: onaylı telafi; bu kadar kayıp "telafi" olur (dolu sayılır).
     """
     timeline = DayTimeline(day)
     bounds = shift_bounds(day)
@@ -193,12 +207,22 @@ def day_timeline(
         busy = merge([*busy, *flow])
     pieces = [piece for gap in gaps for piece in _subtract(gap, covers)]
     pieces += [(a, b, "muaf") for a, b in off]
+    cut_off = merge((max(a, lo), min(b, hi)) for a, b in outages if b > lo and a < hi)
+    if cut_off:
+        pieces = _split_free(pieces, cut_off, "kesinti")
+    entered = merge((max(a, lo), min(b, hi)) for a, b in breaks if b > lo and a < hi)
 
-    # Mola serbest boşlukların en uzunlarından; eşitlikte erken olan. Baştan kesilir.
     remaining = mola_dk
     mola_of: dict[datetime, float] = {}
-    free = [p for p in pieces if p[2] == "bos"]
-    for a, b, _ in sorted(free, key=lambda p: (-(p[1] - p[0]).total_seconds(), p[0])):
+    if entered:
+        # Girilen mola otomatik molanın yerine geçer: saat sırasıyla, baştan kesilir.
+        pieces = _split_free(pieces, entered, "girilen")
+        chosen = sorted(p for p in pieces if p[2] == "girilen")
+    else:
+        # Mola serbest boşlukların en uzunlarından; eşitlikte erken olan. Baştan kesilir.
+        free = [p for p in pieces if p[2] == "bos"]
+        chosen = sorted(free, key=lambda p: (-(p[1] - p[0]).total_seconds(), p[0]))
+    for a, b, _ in chosen:
         if remaining <= 0:
             break
         take = min(remaining, (b - a).total_seconds() / 60.0)
@@ -212,7 +236,7 @@ def day_timeline(
         for a, b, kind in _subtract(span, in_meeting, covered="toplanti", free="dolu")
     ]
     for a, b, kind in pieces:
-        if kind in ("girilmemis", "muaf"):
+        if kind in ("girilmemis", "muaf", "kesinti"):
             segments.append(Segment(a, b, kind))
             continue
         take = mola_of.get(a, 0.0)
@@ -221,8 +245,40 @@ def day_timeline(
             segments.append(Segment(a, split, "mola"))
         if split < b:
             segments.append(Segment(split, b, "kayip"))
+    if makeup_min > 0:
+        segments = _make_up(segments, makeup_min)
     timeline.segments = sorted(segments, key=lambda s: s.start)
     return timeline
+
+
+def _split_free(pieces: list[Tagged], covers: list[Interval], covered: str) -> list[Tagged]:
+    """Serbest ("bos") parçaların covers'a düşen kısmını covered yapar."""
+    return [
+        piece
+        for a, b, kind in pieces
+        for piece in (_subtract((a, b), covers, covered=covered) if kind == "bos" else [(a, b, kind)])
+    ]
+
+
+def _make_up(segments: list[Segment], minutes: float) -> list[Segment]:
+    """Telafi: önce kesinti, sonra en uzun kayıp baştan "telafi" olur."""
+    order = sorted(
+        (s for s in segments if s.kind in ("kesinti", "kayip")),
+        key=lambda s: (s.kind != "kesinti", -s.minutes, s.start),
+    )
+    remaining = minutes
+    out = [s for s in segments if s.kind not in ("kesinti", "kayip")]
+    for seg in order:
+        take = min(remaining, seg.minutes)
+        if take <= 0:
+            out.append(seg)
+            continue
+        split = seg.start + timedelta(minutes=take)
+        out.append(Segment(seg.start, split, "telafi"))
+        if split < seg.end:
+            out.append(Segment(split, seg.end, seg.kind))
+        remaining -= take
+    return out
 
 
 def _bucket(group: Group, rep_id: str, day: date, hour: int | None) -> tuple[str | None, str | None]:
@@ -241,6 +297,8 @@ _SUM_INTO = {
     "kayip": ("kayip_dk",),
     "girilmemis": ("kayip_dk", "girilmemis_dk"),
     "muaf": ("muaf_dk",),
+    "kesinti": ("kayip_dk", "kesinti_dk"),
+    "telafi": ("dolu_dk", "telafi_dk"),
 }
 
 
@@ -252,17 +310,18 @@ def aggregate(
 ) -> list[dict[str, Any]]:
     """Şeritleri query_kpis kırılımına toplar: dolu, mola, kayıp dakika.
 
-    kayip_dk sonucu girilmemiş toplantıyı içerir; girilmemis_dk ayrıca verilir.
+    kayip_dk sonucu girilmemiş toplantıyı ve kesintiyi içerir; girilmemis_dk ve
+    kesinti_dk ayrıca verilir. dolu_dk telafiyi içerir (telafi_dk ayrıca).
     Faaliyetsiz temsilci-günü (dolu yok) atlanır; running_day hariç.
     """
     sums: dict[tuple[str | None, str | None], dict[str, float]] = defaultdict(
         lambda: {
             "dolu_dk": 0.0, "toplanti_dk": 0.0, "mola_dk": 0.0, "kayip_dk": 0.0, "girilmemis_dk": 0.0,
-            "muaf_dk": 0.0,
+            "muaf_dk": 0.0, "kesinti_dk": 0.0, "telafi_dk": 0.0,
         }
     )
     for (rep_id, day), timeline in timelines.items():
-        if timeline.total("dolu") + timeline.total("toplanti") <= 0 and day != running_day:
+        if timeline.total("dolu") + timeline.total("toplanti") + timeline.total("telafi") <= 0 and day != running_day:
             continue
         for kind, names in _SUM_INTO.items():
             if group in ("hour", "rep_hour"):
@@ -474,6 +533,7 @@ def timelines_for(
     intervals: dict[tuple[str, date], list[Tagged]] | None = None,
     leaves: set[tuple[str, date]] | None = None,
     excused: dict[tuple[str, date], list[Excused]] | None = None,
+    entries: dict[tuple[str, date], list[TimeEntry]] | None = None,
 ) -> dict[tuple[str, date], DayTimeline]:
     """Aralıktaki her mesai günü × temsilci için şerit; izinli günler yok."""
     if intervals is None:
@@ -482,8 +542,11 @@ def timelines_for(
             leaves = load_leaves(span)
         if excused is None:
             excused = load_excused(span)
+        if entries is None:
+            entries = load_entries(span)
     leaves = leaves or set()
     excused = excused or {}
+    entries = entries or {}
     out: dict[tuple[str, date], DayTimeline] = {}
     day = span.start.astimezone(TZ).date()
     last = (min(span.end, cut) - timedelta(microseconds=1)).astimezone(TZ).date()
@@ -494,6 +557,7 @@ def timelines_for(
                 if (rep_id, day) in leaves:
                     continue
                 rows = intervals.get((rep_id, day), [])
+                own = entries.get((rep_id, day), [])
                 out[(rep_id, day)] = day_timeline(
                     [(a, b) for a, b, kind in rows if kind in ("dolu", "toplanti")],
                     day,
@@ -501,6 +565,9 @@ def timelines_for(
                     pending=[(a, b) for a, b, kind in rows if kind == "girilmemis"],
                     meetings=[(a, b) for a, b, kind in rows if kind == "toplanti"],
                     excused=[(x.start, x.end) for x in excused.get((rep_id, day), [])],
+                    breaks=[(x.start, x.end) for x in own if x.kind == "mola"],
+                    outages=[(x.start, x.end) for x in own if x.kind == "kesinti"],
+                    makeup_min=sum(x.minutes for x in own if x.kind == "telafi"),
                 )
         day += timedelta(days=1)
     return out
@@ -535,7 +602,9 @@ def attach(rows: list[dict[str, Any]], occ: list[dict[str, Any]]) -> list[dict[s
             target = {"rep_id": key[0], "bucket": key[1]}
             index[key] = target
             out.append(target)
-        for name in ("dolu_dk", "toplanti_dk", "mola_dk", "kayip_dk", "girilmemis_dk", "muaf_dk"):
+        for name in (
+            "dolu_dk", "toplanti_dk", "mola_dk", "kayip_dk", "girilmemis_dk", "muaf_dk", "kesinti_dk", "telafi_dk",
+        ):
             target[name] = item[name]
     return out
 
@@ -545,6 +614,6 @@ def gaps_report(timeline: DayTimeline, *, min_minutes: float = 5.0) -> list[dict
     items = [
         {"start": s.start, "end": s.end, "kind": s.kind, "minutes": round(s.minutes, 1)}
         for s in timeline.segments
-        if s.kind not in ("dolu", "toplanti", "muaf") and s.minutes >= min_minutes
+        if s.kind not in ("dolu", "toplanti", "muaf", "telafi") and s.minutes >= min_minutes
     ]
     return sorted(items, key=lambda x: -x["minutes"])
