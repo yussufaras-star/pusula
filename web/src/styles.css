@@ -5252,6 +5252,22 @@ tr.muted td {
   max-width: 340px;
   white-space: normal !important;
 }
+.cp-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.cp-filters .f-input {
+  width: auto;
+  min-width: 160px;
+}
+
+.cp-list .badge {
+  margin-left: 6px;
+}
+
 .cp-flag {
   color: var(--ink);
   background: var(--warning-wash);
