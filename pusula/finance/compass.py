@@ -439,6 +439,7 @@ MARKET: dict[str, dict[str, Any]] = {
     "Yazılım": {"tr": 95000, "src": "yazilimcimaaslari.org 2026 anketi, 1.223 kişi, net medyan"},
     "Satış": {"tr": 45000, "src": "eleman.net 46.000, Yenibiriş 49.957, SecretCV 42.107 (prim hariç)"},
     "Support": {"tr": 48000, "de": 3800, "src": "e-ticaret uzmanı: SecretCV 48.801, eleman.net 47.200; DE Kundenservice 2.900–4.800"},
+    "Support Manager": {"tr": 80000, "src": "müşteri hizmetleri müdürü: eleman.net 81.800 (61.200–128.700), kariyer.net 55.100"},
     "Onboarding": {"tr": 48000, "de": 3800, "src": "e-ticaret uzmanı: SecretCV 48.801, eleman.net 47.200; DE Kundenservice 2.900–4.800"},
     "Mentor": {"tr": 75000, "de": 4700, "src": "e-ticaret uzmanı / eğitmen: junior 35–55, kıdemli 85–120 bin (Mindset), ortalama 47–49 bin; DE Coach medyan 4.671 (gehalt.de)"},
     "Pazarlama": {"tr": 58000, "src": "dijital pazarlama uzmanı: Yenibiriş 61.523, Biis 62.000, eleman.net 55.000"},
