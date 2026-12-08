@@ -136,7 +136,7 @@ export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
                   </tr>
                   <tr>
                     <td>
-                      Kendi mağazalar <span className="muted">· Trendyol neti − üretim</span>
+                      Rexven Trendyol Mağazası kârı <span className="muted">· hakediş − üretim</span>
                     </td>
                     <td className={`num ${p.magaza < 0 ? "neg" : ""}`}>{money(p.magaza)}</td>
                   </tr>

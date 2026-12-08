@@ -654,7 +654,7 @@ def screen(
             total_native += v
         adjustments.append(
             {
-                "id": 0, "platform": "trendyol", "kanal": "magaza", "label": "Kendi mağaza: Trendyol hakedişi (banka)",
+                "id": 0, "platform": "trendyol", "kanal": "magaza", "label": "Rexven Trendyol Mağazası: hakediş (banka)",
                 "start": first, "end": None, "amount": total_native, "currency": NATIVE["trendyol"], "monthly": False,
                 "note": "Garanti'ye gelen Trendyol ödemeleri; her senkronda otomatik", "in_range": total_native,
             }
