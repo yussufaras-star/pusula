@@ -11,7 +11,7 @@
 #
 # Sağlayıcı anahtarları yalnız repo secrets'tan, tek tek verilir:
 # MERCURY_API_TOKEN, WISE_API_TOKEN, STRIPE_RESTRICTED_KEY, KUVEYT_TURK_*,
-# GARANTI_*, GOOGLE_SERVICE_ACCOUNT_JSON (Drive ekstre klasörü), REVOLUT_*_GMBH (scripts/revolut_setup.py yazar), KONTOFLUX_*_GMBH. Bir şirketin
+# GARANTI_*, GOOGLE_SERVICE_ACCOUNT_JSON (Drive ekstre klasörü), REVOLUT_*_GMBH (scripts/revolut_setup.py yazar), KONTOFLUX_*_GMBH, STRIPE_KEY_GMBH. Bir şirketin
 # ayrı token'ı olursa (ör. WISE_TOKEN_GMBH) buraya bir satır eklenir.
 # Tanımsız secret boş gelir; o hesap "Eksik ortam değişkeni" hatası verir.
 name: finance-sync
@@ -69,6 +69,7 @@ jobs:
           MERCURY_API_TOKEN: ${{ secrets.MERCURY_API_TOKEN }}
           WISE_API_TOKEN: ${{ secrets.WISE_API_TOKEN }}
           STRIPE_RESTRICTED_KEY: ${{ secrets.STRIPE_RESTRICTED_KEY }}
+          STRIPE_KEY_GMBH: ${{ secrets.STRIPE_KEY_GMBH }}
           KUVEYT_TURK_IDENTITY_URL: ${{ secrets.KUVEYT_TURK_IDENTITY_URL }}
           KUVEYT_TURK_GATEWAY_URL: ${{ secrets.KUVEYT_TURK_GATEWAY_URL }}
           KUVEYT_TURK_CLIENT_ID: ${{ secrets.KUVEYT_TURK_CLIENT_ID }}
