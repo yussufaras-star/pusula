@@ -194,14 +194,26 @@ function LoanForm({
   const [busy, setBusy] = useState(false);
   // Listede olan bir girişimci seçilirse Rexven kaydıyla aynı satıra düşsün diye kimliği gönderilir
   const match = known.find((s) => s.name.trim().toLowerCase() === name.trim().toLowerCase() && s.company_id === company);
+  // Ödemede girişimcinin bu para birimindeki açık borcu: "Tamamı ödendi" tutarı elle yazdırmadan kapatır
+  const dueOpen =
+    kind === "odeme" && match ? known.find((s) => s.key === match.key && s.company_id === company && s.currency === currency && s.acik > 0) : undefined;
 
-  async function save() {
+  async function save(full?: LoanSeller) {
     setBusy(true);
     setErr(null);
     try {
       await api("/api/finance/loans", {
         method: "POST",
-        body: JSON.stringify({ company_id: company, name: name.trim(), seller_id: match?.seller_id ?? null, kind, amount, currency, day: when, note }),
+        body: JSON.stringify({
+          company_id: company,
+          name: name.trim(),
+          seller_id: match?.seller_id ?? null,
+          kind,
+          amount: full ? full.acik : amount,
+          currency,
+          day: when,
+          note: full && !note.trim() ? "tamamı ödendi" : note,
+        }),
       });
       onSaved();
     } catch (e) {
@@ -261,7 +273,12 @@ function LoanForm({
         <button className="btn" onClick={onClose}>
           Vazgeç
         </button>
-        <button className="btn primary" disabled={busy || !name.trim() || !(Number(amount) > 0) || !when} onClick={save}>
+        {dueOpen ? (
+          <button className="btn" disabled={busy || !when} onClick={() => save(dueOpen)} title="Açık borcun tamamı düşülür">
+            Tamamı ödendi · {money(dueOpen.acik, dueOpen.currency, 2)}
+          </button>
+        ) : null}
+        <button className="btn primary" disabled={busy || !name.trim() || !(Number(amount) > 0) || !when} onClick={() => save()}>
           Kaydet
         </button>
       </div>

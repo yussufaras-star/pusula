@@ -57,6 +57,9 @@ def test_open_balance_never_negative_per_seller_and_by_day() -> None:
     ]
     assert loans.open_usd(entries, "llc", FX) == (D("700"), 2)
     assert loans.open_usd(entries, "llc", FX, date(2026, 11, 5)) == (D("1000"), 1)
+    # ödeme yuvarlanınca kalan kuruş borç sayılmaz (2.440,08 TL borç, 2.440 TL ödeme)
+    rounded = [LoanEntry("tr", "id:4", date(2026, 9, 28), D("2440.08"), "TRY"), LoanEntry("tr", "id:4", date(2026, 12, 8), D("-2440"), "TRY")]
+    assert loans.open_usd(rounded, "tr", FX) == (D("0"), 0)
 
 
 def test_oldest_open_loan_after_fifo_repayment() -> None:
