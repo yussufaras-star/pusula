@@ -40,7 +40,8 @@ WALLET_CATEGORY = "cuzdan"
 # Satıcıya cüzdan parasının geri gönderilmesi (yüklemenin tersi)
 WALLET_REFUND_CATEGORY = "cuzdan_iade"
 # 'REX-158115', 'Rex 49980', 'REX64976'; 'Rexven' eşleşmez (harften sonra rakam gerekir).
-_REF = re.compile(r"(?<![a-z0-9])rex[^a-z0-9]{0,3}(\d+)", re.I)
+# Mercury notu isme yapışık yazar: 'via mercury.comREX-159943', 'MSZE LLCREX-177509'.
+_REF = re.compile(r"(?:(?<![a-z0-9])|(?<=\.com)|(?<=llc))rex[^a-z0-9]{0,3}(\d+)", re.I)
 # 'Rex-' ile başlayan açıklama her zaman cüzdan yüklemesi ('REX-Müşteri No136984')
 _PREFIX = re.compile(r"^\s*rex\s*-", re.I)
 _DIGITS = re.compile(r"\d+")

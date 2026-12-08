@@ -51,6 +51,8 @@ def wallet(kind, name, balance, company="llc", active=True, as_of=TODAY):
         ("BRIDGE ARX; REX 198445; Rexven LLC", "REX-198445"),
         ("Received money from Nalan Gezen with reference REX64976", "REX-64976"),
         ("REX-0923", "REX-923"),
+        ("From MIRNOVA LLC via mercury.comREX-159943", "REX-159943"),
+        ("From MSZE LLCREX-177509", "REX-177509"),
         ("REX-Müşteri No136984", "REX-136984"),
         ("ALVEAY GLOBAL LL; MERCURYACH; Rexven LLC", None),
         ("CAREX-12 payment", None),
