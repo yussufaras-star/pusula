@@ -684,7 +684,7 @@ export function mockFinance(method: string, url: string): unknown {
     const people = [
       [line(1, "Örnek Kurucu", "C-Level", "tr", "bordro", "TRY", 28075.5, 28075.5, 33030, 7184, 7260, 2753, TRY, { c_level: true }), line(2, "Örnek Kurucu", "C-Level", "llc", "sozlesme", "USD", 4184, 4184, 4184, 0, 0, 0, 1, { c_level: true })],
       [line(3, "Örnek Yazılımcı", "Yazılım", "tr", "bordro", "TRY", 102740, 102740, 153800, 33452, 7260, 6144, TRY)],
-      [line(4, "Örnek Mentor", "Mentor-B", "llc", "sozlesme", "TRY", 84000, 84000, 84000, 0, 0, 0, TRY)],
+      [line(4, "Örnek Mentor", "Mentor", "llc", "sozlesme", "TRY", 84000, 84000, 84000, 0, 0, 0, TRY)],
       [line(5, "Örnek Destek", "Support", "gmbh", "bordro", "EUR", 4100, 2654, 4100, 867, 0, 0, EUR, { basis: "brut" })],
     ].map((lines) => {
       const sum = (k: "net" | "employee" | "employer" | "benefits" | "severance" | "total") => r2(lines.reduce((s, l) => s + l[k] * (l.total_usd / l.total), 0));
@@ -718,15 +718,15 @@ export function mockFinance(method: string, url: string): unknown {
       cost_usd: r2(lines.reduce((s, l) => s + l.cost_usd, 0)), cost27_usd: r2(lines.reduce((s, l) => s + l.cost27_usd, 0)), value_usd: r2(lines.reduce((s, l) => s + l.cost_usd, 0) * 0.8),
       reasons, flags: extra.flags, plan: { pct: null, adj: 0, note: "" }, germany: lines.every((l) => l.company_id === "gmbh"),
       prim_2026_usd: extra.prim ?? null, raise_2026: extra.r26 === undefined ? null : { old: 50_000, new: 50_000 * (1 + extra.r26), rate: extra.r26 },
-      prim_policy: extra.c_level ? ("yil_sonu" as const) : ["Satış", "Mentor-A", "Mentor-B"].includes(unit) ? ("kpi" as const) : ("maas" as const),
-      prim_fold: !extra.c_level && extra.prim && !["Satış", "Mentor-A", "Mentor-B"].includes(unit) ? { prim_usd: extra.prim, share: 0.12, rule: rate, extra: rate - 0.12, floored: false } : null,
+      prim_policy: extra.c_level ? ("yil_sonu" as const) : ["Satış", "Mentor"].includes(unit) ? ("kpi" as const) : ("maas" as const),
+      prim_fold: !extra.c_level && extra.prim && !["Satış", "Mentor"].includes(unit) ? { prim_usd: extra.prim, share: 0.12, rule: rate, extra: rate - 0.12, floored: false } : null,
       converted: false,
       market: extra.c_level ? null : { country: lines.every((l) => l.company_id === "gmbh") ? ("de" as const) : ("tr" as const), currency: "TRY", median: 60_000, own: 60_000, ratio: 1, label: "denk" as const, src: "örnek" },
     });
     const people = [
       person("Örnek Kurucu", "C-Level", "2022-04-07", "4 yıl 7 ay", 4, [ln(1, "tr", "bordro", "TRY", 28075.5, 0.3, 992, 1161, { asgari: true }), ln(2, "llc", "sozlesme", "USD", 4184, 0.062, 4184, 4443)], 0.089, ["Dövizle ödeniyor: TL karşılığı TÜFE kadar büyür → %8,9", "Asgari ücrete bağlı kısım yasal artışla (%30)"], { c_level: true, prim: 524, r26: 0.45 }),
-      person("Örnek Mentor", "Mentor-B", "2024-08-05", "2 yıl 3 ay", 2, [ln(3, "llc", "sozlesme", "TRY", 84000, 0.31, 1659, 1956)], 0.31, ["Türkiye tabanı %30 (TÜFE)", "Kıdem 2 yıl: +1 puan"], { bonus: 0.01, prim: 294, r26: 0.65 }),
-      person("Örnek Yeni Mentor", "Mentor-B", "2025-07-25", "1 yıl 3 ay", 1, [ln(4, "llc", "sozlesme", "TRY", 84000, 0.3, 1659, 1941)], 0.3, ["Türkiye tabanı %30 (TÜFE)"], { prim: 280, r26: 0.56 }),
+      person("Örnek Mentor", "Mentor", "2024-08-05", "2 yıl 3 ay", 2, [ln(3, "llc", "sozlesme", "TRY", 84000, 0.31, 1659, 1956)], 0.31, ["Türkiye tabanı %30 (TÜFE)", "Kıdem 2 yıl: +1 puan"], { bonus: 0.01, prim: 294, r26: 0.65 }),
+      person("Örnek Yeni Mentor", "Mentor", "2025-07-25", "1 yıl 3 ay", 1, [ln(4, "llc", "sozlesme", "TRY", 84000, 0.3, 1659, 1941)], 0.3, ["Türkiye tabanı %30 (TÜFE)"], { prim: 280, r26: 0.56 }),
       person("Örnek Destek", "Support", "2022-04-10", "4 yıl 7 ay", 4, [ln(5, "gmbh", "bordro", "EUR", 4100, 0.07, 5535, 5923, { basis: "brut" })], 0.07, ["Almanya tabanı %4", "Kıdem 4 yıl: +3 puan"], { bonus: 0.03, prim: 362, r26: 0.4 }),
       person("Örnek Yazılımcı", "Yazılım", "2025-02-03", "1 yıl 9 ay", 1, [ln(6, "tr", "bordro", "TRY", 102740, 0.3, 3996, 4675)], 0.3, ["Türkiye tabanı %30 (TÜFE)"], { prim: 280, r26: 0.23, flags: ["Daha kıdemsiz Örnek (1 yıl 4 ay) %29 daha fazla alıyor"] }),
       person("Örnek Satış", "Satış", "2026-07-09", "4 ay", 0, [ln(7, "llc", "sozlesme", "TRY", 48000, 0.15, 948, 981)], 0.15, ["Türkiye tabanı %30 (TÜFE)", "07.2026'de girdi: taban 6/12 oranında"], { prim: 185 }),
@@ -741,7 +741,7 @@ export function mockFinance(method: string, url: string): unknown {
     };
     return {
       year: 2027, today: TODAY, fx_date: TODAY, missing_fx: [],
-      params: { tr: 0.3, de: 0.04, asgari: null, c_level_usd: null, kidem_step: 0.01, kidem_cap: 3, kur_artis: null, kpi_units: ["Satış", "Mentor-A", "Mentor-B"], prim_floor: true, llc_usd: true, bagkur_end: true }, plan_people: {},
+      params: { tr: 0.3, de: 0.04, asgari: null, c_level_usd: null, kidem_step: 0.01, kidem_cap: 3, kur_artis: null, kpi_units: ["Satış", "Mentor"], prim_floor: true, llc_usd: true, bagkur_end: true }, plan_people: {},
       derived: { kur_artis: 0.193, kur_artis_observed: 0.193, usdtry_now: 50.63, usdtry_27: 56.26, asgari: 0.3, fx_rule: 0.0894, asgari_net_27: 36498.15, usd_index_raise: 0.1695 },
       people, companies: (["llc", "gmbh", "tr"] as const).map(coRow),
       totals: { cost26_avg_usd: r2(total("cost_usd") * 1.05), cost26_by_company: {}, cost_usd: total("cost_usd"), cost27_usd: total("cost27_usd"), headcount: people.length, staff_rate_median: 0.3, staff_rate_local: 0.2, kidem_cost27_usd: 210 },

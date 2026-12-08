@@ -158,7 +158,7 @@ def test_prim_policy_fold_usd_and_market() -> None:
     lines = [
         _line(person="Destek", unit="Support", amount=Decimal("50000")),  # LLC TL → USD
         _line(person="Yazılımcı", unit="Yazılım", company_id="tr", kind="bordro", amount=Decimal("100000")),
-        _line(person="Mentor", unit="Mentor-B", amount=Decimal("84000")),
+        _line(person="Mentor", unit="Mentor", amount=Decimal("84000")),
         _line(person="Kurucu", unit="C-Level", c_level=True, currency="USD", amount=Decimal("4000")),
         _line(person="Alman", unit="Support", company_id="gmbh", kind="bordro", currency="EUR", amount=Decimal("4100"), basis="brut"),
     ]

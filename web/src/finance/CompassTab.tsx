@@ -649,7 +649,7 @@ function Seniority({ data }: { data: CompassPayload }) {
             <b>Yeni girenler oranlı alır:</b> 2026'da girenin maaşı giriş ayının fiyatıyla kuruldu; tam enflasyon farkı ona iki kez ödemek olur.
           </li>
           <li>
-            <b>Kıdem rolün önüne geçmez:</b> Mentor-A ile Mentor-B, yazılımda kıdemli ile yeni farkı seviye farkıdır. Seviye atlama (terfi) zamdan ayrı bir
+            <b>Kıdem rolün önüne geçmez:</b> yazılımda kıdemli ile yeni farkı seviye farkıdır; mentorlukta 2027 itibarıyla tek seviye var. Seviye atlama (terfi) zamdan ayrı bir
             karar; yılda bir, gerekçesiyle.
           </li>
           <li>
