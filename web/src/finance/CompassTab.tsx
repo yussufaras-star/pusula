@@ -448,7 +448,7 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
                   Zam
                 </th>
                 <th>2027</th>
-                <th title="Bugünkü maaş, pozisyonun yaşadığı ülkedeki ortalamasına göre (prim ve yan hak hariç)">Piyasa</th>
+                <th title="Bugünkü maaş + multinet, pozisyonun yaşadığı ülkedeki ortalamasına göre (prim hariç)">Piyasa</th>
                 <th className="num">Maliyet / ay</th>
                 <th>Gerekçe</th>
                 <th />
@@ -474,7 +474,10 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
                     <td>{p.kidem}</td>
                     <td>
                       {p.lines.map((l) => (
-                        <div key={l.id}>{payText(l, l.amount)}</div>
+                        <div key={l.id}>
+                          {payText(l, l.amount)}
+                          {l.meal ? <div className="sub">+ {money(l.meal, "TRY")} multinet</div> : null}
+                        </div>
                       ))}
                     </td>
                     <td className="num">{p.prim_2026_usd ? usd(p.prim_2026_usd) : "—"}</td>
@@ -490,6 +493,7 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
                         <div key={l.id}>
                           {l.new_amount === 0 && l.amount ? <span className="muted">{l.label ?? "ödeme"} biter</span> : payText(l, l.new_amount, l.new_currency)}
                           {l.new_currency !== l.currency ? <span className="badge neutral">USD'ye bağlandı</span> : null}
+                          {l.new_meal ? <div className="sub">+ {money(l.new_meal, "TRY")} multinet</div> : null}
                         </div>
                       ))}
                     </td>
@@ -532,7 +536,7 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
         </div>
         <p className="muted fin-note">
           Bugün: ödenen tutar (bordroda net ya da brüt, sözleşmede fatura). 2027: önerilen tutar; LLC'den TL alanlar USD'ye bağlandı. Zam: kişinin ödeme para
-          biriminde, USD'ye bağlananlarda bugünkü dolar karşılığına göre. Piyasa: bugünkü maaş (multinet ve prim hariç), Türkiye'de yaşayan için Türkiye net
+          biriminde, USD'ye bağlananlarda bugünkü dolar karşılığına göre. Piyasa: bugünkü maaş + multinet (prim hariç), Türkiye'de yaşayan için Türkiye net
           ortalamasına, Almanya'da yaşayan için Almanya brüt ortalamasına göre; %85 altı düşük, %85–115 denk, %115–150 yüksek, üstü çok yüksek. Rozetin
           altında piyasada denk düşülen ünvan; kaynak için rozetin üstüne gelin. Maliyet: işverene aylık toplam, USD.
         </p>
@@ -555,7 +559,7 @@ function MarketExample({ people }: { people: CompassPerson[] }) {
           return (
             <li key={p.person}>
               {p.person} ({p.unit}) piyasada <b>{m.title}</b> ünvanına denk düşer. {m.country === "de" ? "Almanya brüt" : "Türkiye net"} ortalaması{" "}
-              {money(m.median, m.currency)}; bugünkü maaşı {money(m.own, m.currency)}{m.country === "de" ? " brüt" : " net"}, ortalamanın {pct(m.ratio, 0)}'i →{" "}
+              {money(m.median, m.currency)}; bugünkü maaşı {money(m.own, m.currency)}{m.country === "de" ? " brüt" : " net (multinet dahil)"}, ortalamanın {pct(m.ratio, 0)}'i →{" "}
               <span className={`badge ${MARKET_TONE[m.label]}`}>{m.label}</span>
             </li>
           );
@@ -978,7 +982,7 @@ function SalesPrim({ data }: { data: CompassPayload }) {
                 <tr key={p.person}>
                   <td className="fin-desc">
                     <b>{p.person}</b>
-                    {p.salary ? <div className="sub">maaş {tl(p.salary)} net</div> : null}
+                    {p.salary ? <div className="sub">maaş {tl(p.salary)} net, multinet dahil</div> : null}
                   </td>
                   <td className="num">{p.months}</td>
                   <td className="num">
@@ -1006,7 +1010,7 @@ function SalesPrim({ data }: { data: CompassPayload }) {
           </table>
         </div>
         <p className="muted fin-note">
-          Satışlar Zoho Deals'tan (Kapandı Kazanıldı, kapanış ayı), ödenen prim 2026 prim tablosundan. Maaşa oran bugünkü net maaşla; {data.year} zammıyla
+          Satışlar Zoho Deals'tan (Kapandı Kazanıldı, kapanış ayı), ödenen prim 2026 prim tablosundan. Maaşa oran bugünkü net maaş + multinet ile; {data.year} zammıyla
           oran düşer. Ayrılan temsilciler (ör. Mehmet Para) bugünkü ekipte olmadığı için listede yok.
         </p>
       </div>

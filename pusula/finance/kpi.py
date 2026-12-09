@@ -214,7 +214,7 @@ def kpi_view(conn: psycopg.Connection, lines: list[Any], history: list[dict[str,
     salary: dict[str, float] = defaultdict(float)
     for x in active:
         if x.unit == "Satış" and x.currency == "TRY":
-            salary[x.person] += float(x.amount)
+            salary[x.person] += float(x.amount) + float(x.meal)  # multinet dahil
     paid = {
         (r["person"], r["month"]): r["amount"]
         for r in history

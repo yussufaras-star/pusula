@@ -238,3 +238,9 @@ def test_api_view_and_plan_validation(client) -> None:
     assert client.put("/api/finance/compass/plan", json=ok).json() == {"ok": True}
     assert client.saved[0].people["A"].pct == 0
     assert client.put("/api/finance/compass/plan", json={"params": {"tr": 5}}).status_code == 422
+
+
+def test_market_includes_multinet() -> None:
+    line = _line(unit="Satış", company_id="tr", kind="bordro", amount=Decimal("32740"), meal=Decimal("7260"))
+    m = compass.market_view("Satış", False, [line], FX)
+    assert m["own"] == 40000 and m["title"] == "Satış temsilcisi (telesatış)"

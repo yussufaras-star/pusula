@@ -710,7 +710,7 @@ export function mockFinance(method: string, url: string): unknown {
   if (path === "/api/finance/compass") {
     // Örnek kişiler; gerçek maaş verisi yalnız veritabanında.
     const ln = (id: number, company_id: "llc" | "gmbh" | "tr", kind: "bordro" | "sozlesme", currency: string, amount: number, rate: number, cost_usd: number, cost27_usd: number, extra: Partial<{ basis: "net" | "brut"; asgari: boolean; label: string }> = {}) => ({
-      id, company_id, kind, currency, basis: extra.basis ?? "net", label: extra.label ?? null, amount, new_currency: currency, new_amount: r2(amount * (1 + rate)), rate, asgari: !!extra.asgari, net: amount, cost_usd, cost27_usd,
+      id, company_id, kind, currency, basis: extra.basis ?? "net", label: extra.label ?? null, amount, meal: 0, new_meal: 0, new_currency: currency, new_amount: r2(amount * (1 + rate)), rate, asgari: !!extra.asgari, net: amount, cost_usd, cost27_usd,
     });
     const person = (name: string, unit: string, start: string, kidem: string, years: number, lines: ReturnType<typeof ln>[], rate: number, reasons: string[], extra: Partial<{ c_level: boolean; bonus: number; flags: string[]; prim: number; r26: number }> = {}) => ({
       person: name, unit, c_level: !!extra.c_level, start_date: start, kidem, kidem_years: years, kidem_bonus: extra.bonus ?? 0,

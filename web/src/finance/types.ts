@@ -524,6 +524,9 @@ export interface CompassLine {
   basis: PayBasis;
   label: string | null;
   amount: number;
+  /** multinet (TL), 2027'de TÜFE ile */
+  meal: number;
+  new_meal: number;
   /** 2027 ödeme para birimi (LLC'den TL alan USD'ye bağlanır) */
   new_currency: string;
   new_amount: number;
