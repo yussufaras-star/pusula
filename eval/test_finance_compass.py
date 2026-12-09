@@ -257,3 +257,20 @@ def test_market_c_level_germany() -> None:
     line = FinPayroll(person="C", unit="C-Level", c_level=True, company_id="gmbh", kind="bordro", currency="EUR", amount=Decimal("6583"), basis="brut")
     m = market_view("C-Level", True, [line], {})
     assert m["country"] == "de" and m["label"] == "denk" and m["title"].startswith("Geschäftsführer")
+
+
+def test_germany_shows_gross_and_tl_raise_is_comparable() -> None:
+    view = _view(
+        [
+            _line(person="DE", company_id="gmbh", kind="bordro", currency="EUR", amount=Decimal("4000"), basis="net"),
+            _line(person="TL", start_date=date(2022, 3, 1)),
+            _line(person="USD", currency="USD", amount=Decimal("2000"), start_date=date(2022, 3, 1)),
+        ],
+        CompPlan(params=TL),
+    )
+    de = _person(view, "DE")
+    assert de["lines"][0]["brut"] > 4000 and de["lines"][0]["new_brut"] == pytest.approx(de["lines"][0]["brut"] * 1.04, rel=0.02)
+    assert de["rate_tl"] is None
+    # TL alan: TL artışı = kural; dövizle alan: TL karşılığı 2026 ortalamasından 2027 ortalamasına
+    assert _person(view, "TL")["rate_tl"] == pytest.approx(0.33)
+    assert _person(view, "USD")["rate_tl"] is not None

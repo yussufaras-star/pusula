@@ -374,6 +374,11 @@ function Companies({ data }: { data: CompassPayload }) {
 // --- 2027 maaş listesi: tek liste, şirket / pozisyon / kişi filtresi -----------------------
 
 function payText(l: CompassPerson["lines"][number], amount: number, currency = l.currency): string {
+  if (l.company_id === "gmbh" && l.kind === "bordro") {
+    // Almanya brüt yazılır
+    const brut = amount === l.amount ? l.brut : amount === l.new_amount ? l.new_brut : null;
+    if (brut != null) return `${money(brut, currency)} brüt${l.label ? ` ${l.label}` : ""}`;
+  }
   const tag = l.label ? ` ${l.label}` : l.kind === "bordro" ? (l.basis === "brut" ? " brüt" : " net") : "";
   return `${money(amount, currency)}${tag}`;
 }
@@ -438,13 +443,12 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
             <thead>
               <tr>
                 <th>Kişi</th>
-                <th>Kıdem</th>
                 <th>Bugün</th>
                 <th className="num" title="2026 aylık ortalama prim (havuz + satış), USD">
                   2026 prim / ay
                 </th>
                 <th>2027 prim</th>
-                <th className="num" title="Ödeme para biriminde; USD'ye bağlananlarda bugünkü dolar karşılığına göre">
+                <th className="num" title="Türkiye'de yaşayan: eline geçenin TL karşılığı, 2026 ortalamasından 2027 ortalamasına (dövizle alan da TL alan da aynı ölçü). Almanya: euro, brüt.">
                   Zam
                 </th>
                 <th>2027</th>
@@ -462,16 +466,10 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
                   <tr key={p.person}>
                     <td className="fin-desc">
                       <b>{p.person}</b>
-                      {p.flags?.length ? (
-                        <span className="badge warning" title={p.flags.join("\n")}>
-                          kıdem
-                        </span>
-                      ) : null}
                       <div className="sub">
                         {p.unit || "Birimsiz"} · {p.companies.map((c) => COMPANY_SHORT[c]).join(" + ")}
                       </div>
                     </td>
-                    <td>{p.kidem}</td>
                     <td>
                       {p.package ? (
                         <div>
@@ -493,7 +491,14 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
                       {pr.sub ? <div className="sub">{pr.sub}</div> : null}
                     </td>
                     <td className="num">
-                      <b>{pct(p.rate)}</b>
+                      <b>{pct(p.rate_tl ?? p.rate)}</b>
+                      {p.rate_tl != null && Math.abs(p.rate_tl - p.rate) > 0.0005 ? (
+                        <div className="sub">
+                          {p.lines.some((l) => l.new_currency === "USD") ? "USD" : "EUR"} {pct(p.rate)}
+                        </div>
+                      ) : p.germany ? (
+                        <div className="sub">EUR</div>
+                      ) : null}
                     </td>
                     <td>
                       {p.package ? (
@@ -548,8 +553,9 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
           </table>
         </div>
         <p className="muted fin-note">
-          Bugün: ödenen tutar (bordroda net ya da brüt, sözleşmede fatura). 2027: önerilen tutar; LLC'den TL alanlar USD'ye bağlandı. Zam: kişinin ödeme para
-          biriminde, USD'ye bağlananlarda bugünkü dolar karşılığına göre. Piyasa: bugünkü maaş + multinet (prim hariç), Türkiye'de yaşayan için Türkiye net
+          Bugün: ödenen tutar (Türkiye'de net, Almanya'da brüt, sözleşmede fatura). 2027: önerilen tutar; LLC'den TL alanlar USD'ye bağlandı. Zam: Türkiye'de
+          yaşayanlarda eline geçenin TL karşılığı, 2026 ortalamasından 2027 ortalamasına; dövizle alan da TL alan da aynı ölçüyle (altında döviz cinsinden
+          artış). Almanya'da euro. Piyasa: bugünkü maaş + multinet (prim hariç), Türkiye'de yaşayan için Türkiye net
           ortalamasına, Almanya'da yaşayan için Almanya brüt ortalamasına göre; %85 altı düşük, %85–115 denk, %115–150 yüksek, üstü çok yüksek. Rozetin
           altında piyasada denk düşülen ünvan; kaynak için rozetin üstüne gelin. Maliyet: işverene aylık toplam, USD.
         </p>
@@ -788,7 +794,7 @@ function RaiseSummary({ data }: { data: CompassPayload }) {
   const map = new Map<string, RaiseGroup>();
   const add = (name: string, p: CompassPerson, now: number, next: number) => {
     const g = map.get(name) ?? { name, people: new Set<string>(), now: 0, next: 0, rates: [] };
-    if (!g.people.has(p.person)) g.rates.push(p.rate);
+    if (!g.people.has(p.person)) g.rates.push(p.rate_tl ?? p.rate);
     g.people.add(p.person);
     g.now += now;
     g.next += next;

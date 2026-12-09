@@ -203,6 +203,20 @@ def _prim_local(line: FinPayroll, prim_usd: float, fx: FxTable) -> float:
     return local
 
 
+def _try_avg_2026(fx: FxTable, currency: str, start: date | None, today: date) -> float:
+    """1 birim paranın 2026'daki aylık ortalama TL karşılığı (girişten bugüne)."""
+    if currency == "TRY":
+        return 1.0
+    first = max(date(PLAN_YEAR - 1, 1, 1), date(start.year, start.month, 1) if start else date.min)
+    vals = []
+    for m in range(first.month if first.year == PLAN_YEAR - 1 else 1, min(today.month, 12) + 1 if today.year == PLAN_YEAR - 1 else 13):
+        day = date(PLAN_YEAR - 1, m, 15)
+        cur, tr = fx.rate(currency, day), fx.rate("TRY", day)
+        if cur and tr:
+            vals.append(float(cur) / float(tr))
+    return sum(vals) / len(vals) if vals else 0.0
+
+
 def plan_person(
     person: str,
     lines: list[FinPayroll],
@@ -334,11 +348,24 @@ def plan_person(
                 "rate": round((1 + r) * usd_step - 1 if conv else r, 4),
                 "asgari": _is_asgari(line),
                 "net": round(cost.net, 2),
+                # Almanya brüt gösterilir (sözleşme brüt konuşulur)
+                "brut": round(cost.brut, 2) if line.company_id == "gmbh" else None,
+                "new_brut": round(line_cost(line.model_copy(update={"amount": new_amount})).brut, 2) if line.company_id == "gmbh" else None,
                 "cost_usd": round(line_now, 2),
                 "cost27_usd": round(line_27, 2),
             }
         )
     rate = value_27 / value_now - 1 if value_now else 0.0
+    # Türkiye'de yaşayan: eline geçenin TL karşılığı, 2026 ortalamasından 2027 ortalamasına.
+    # Dövizle alanla TL alanı aynı ölçüyle karşılaştırır (doların 2026'daki yükselişi dahil).
+    rate_tl = None
+    if not all(x.company_id == "gmbh" for x in lines) and try_usd_27:
+        tl_26 = sum(float(x.amount) * _try_avg_2026(fx, x.currency, start, today) for x in lines)
+        tl_27 = 0.0
+        for x, o in zip(lines, out_lines):
+            per = 1.0 if o["new_currency"] == "TRY" else _usd(fx, o["new_currency"]) / try_usd_27
+            tl_27 += o["new_amount"] * per
+        rate_tl = round(tl_27 / tl_26 - 1, 4) if tl_26 else None
     if package:
         rate = target / total0 - 1  # paket döviz cinsinden büyür
     converted = any(x["new_currency"] != x["currency"] for x in out_lines)
@@ -404,6 +431,7 @@ def plan_person(
         "companies": sorted({x.company_id for x in lines}),
         "lines": out_lines,
         "rate": round(rate, 4),
+        "rate_tl": rate_tl,
         "cost_usd": round(cost_now, 2),
         "cost27_usd": round(cost_27, 2),
         "value_usd": round(value_now, 2),

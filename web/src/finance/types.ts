@@ -533,6 +533,9 @@ export interface CompassLine {
   rate: number;
   asgari: boolean;
   net: number;
+  /** GmbH: brüt (bugün / 2027) */
+  brut?: number | null;
+  new_brut?: number | null;
   cost_usd: number;
   cost27_usd: number;
 }
@@ -548,6 +551,8 @@ export interface CompassPerson {
   companies: CompanyId[];
   lines: CompassLine[];
   rate: number;
+  /** Türkiye'de yaşayan: eline geçenin TL karşılığı, 2026 ortalamasından 2027 ortalamasına */
+  rate_tl?: number | null;
   cost_usd: number;
   cost27_usd: number;
   value_usd: number;
