@@ -6056,3 +6056,466 @@ details.cp-details[open] > summary h2::before {
   margin-top: 8px;
   font-size: 12.5px;
 }
+
+/* --- aylık satış yarışması (arena) -----------------------------------------
+   Kart her temada koyu arena; Cliq görseli de aynı görünür. Takım rengi
+   .ct-team-<key> ile gelir (pusula/contest.py Team.key). */
+
+section.card.ct-card {
+  --ct-bg: #0e0f1a;
+  --ct-ink: #f4f3ee;
+  --ct-ink-2: #b9b8c9;
+  --ct-muted: #8a89a0;
+  --ct-line: rgba(255, 255, 255, 0.09);
+  --ct-gold: #f5b324;
+  position: relative;
+  overflow: hidden;
+  padding: 20px 22px 18px;
+  background: radial-gradient(120% 90% at 0% 0%, #1d1a2e 0%, var(--ct-bg) 55%), var(--ct-bg);
+  color: var(--ct-ink);
+  border: 1px solid rgba(245, 179, 36, 0.28);
+}
+
+.ct-team-kartal {
+  --team: #f5b324;
+  --team-soft: rgba(245, 179, 36, 0.16);
+}
+
+.ct-team-rexven {
+  --team: #8b7cff;
+  --team-soft: rgba(139, 124, 255, 0.18);
+}
+
+.ct-glow {
+  position: absolute;
+  inset: -40% -10% auto;
+  height: 120%;
+  background:
+    radial-gradient(40% 50% at 18% 40%, rgba(245, 179, 36, 0.14), transparent 70%),
+    radial-gradient(40% 50% at 82% 40%, rgba(139, 124, 255, 0.16), transparent 70%);
+  pointer-events: none;
+}
+
+.ct-card > *:not(.ct-glow) {
+  position: relative;
+}
+
+.ct-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.ct-kicker {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ct-gold);
+}
+
+.ct-card h2 {
+  margin: 2px 0;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--ct-ink);
+}
+
+.ct-rule {
+  font-size: 12px;
+  color: var(--ct-muted);
+}
+
+.ct-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.ct-prize,
+.ct-clock {
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ct-prize {
+  color: #1a1204;
+  background: linear-gradient(100deg, #f5b324 0%, #ffe39a 45%, #f5b324 60%, #d98e0b 100%);
+  background-size: 220% 100%;
+  animation: ct-shine 4s linear infinite;
+  box-shadow: 0 0 18px rgba(245, 179, 36, 0.35);
+}
+
+.ct-clock {
+  color: var(--ct-ink-2);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--ct-line);
+}
+
+section.ct-card .share-btn {
+  color: var(--ct-ink);
+  background: rgba(255, 255, 255, 0.06);
+  border-color: var(--ct-line);
+}
+
+.ct-arena {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 14px;
+  align-items: stretch;
+  margin-top: 22px;
+}
+
+.ct-team {
+  position: relative;
+  padding: 18px 16px 14px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, var(--team-soft), rgba(255, 255, 255, 0.02));
+  border: 1px solid var(--ct-line);
+  text-align: center;
+  transition: border-color 0.3s, box-shadow 0.3s;
+}
+
+.ct-leads {
+  border-color: var(--team);
+  box-shadow: 0 0 0 1px var(--team), 0 0 32px var(--team-soft);
+}
+
+.ct-crown {
+  position: absolute;
+  top: -16px;
+  left: 50%;
+  font-size: 24px;
+  transform: translateX(-50%);
+  animation: ct-float 2.4s ease-in-out infinite;
+}
+
+.ct-champ .ct-crown {
+  font-size: 30px;
+}
+
+.ct-badge {
+  font-size: 34px;
+  line-height: 1;
+}
+
+.ct-name {
+  margin-top: 6px;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--team);
+}
+
+.ct-slogan {
+  font-size: 11.5px;
+  font-style: italic;
+  color: var(--ct-muted);
+}
+
+.ct-score {
+  margin: 6px 0 2px;
+  font-size: 64px;
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--ct-ink);
+  text-shadow: 0 0 24px var(--team-soft);
+  animation: ct-pop 0.6s ease-out;
+}
+
+.ct-sub {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  min-height: 20px;
+  font-size: 12px;
+}
+
+.ct-today {
+  font-weight: 700;
+  color: #ffb36b;
+}
+
+.ct-proj-text {
+  color: var(--ct-muted);
+}
+
+.ct-members {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--ct-line);
+  text-align: left;
+}
+
+.ct-members li {
+  display: grid;
+  grid-template-columns: 96px 1fr 44px;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 0;
+  font-size: 13px;
+}
+
+.ct-m-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ct-ink-2);
+}
+
+.ct-m-bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.ct-m-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--team);
+}
+
+.ct-m-n {
+  text-align: right;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ct-m-n small {
+  font-weight: 600;
+  color: #ffb36b;
+}
+
+.ct-vs {
+  align-self: center;
+  font-size: 22px;
+  font-weight: 900;
+  font-style: italic;
+  color: var(--ct-gold);
+  text-shadow: 0 0 16px rgba(245, 179, 36, 0.5);
+}
+
+.ct-tug {
+  position: relative;
+  display: flex;
+  height: 10px;
+  margin-top: 16px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.ct-tug-a,
+.ct-tug-b {
+  transition: width 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.ct-tug-a {
+  background: linear-gradient(90deg, transparent, var(--team));
+}
+
+.ct-tug-b {
+  background: linear-gradient(90deg, var(--team), transparent);
+}
+
+.ct-tug-mid {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  background: var(--ct-ink);
+  opacity: 0.5;
+}
+
+.ct-headline {
+  margin-top: 12px;
+  font-size: 16px;
+  font-weight: 700;
+  text-align: center;
+  color: var(--ct-ink);
+}
+
+.ct-over .ct-headline {
+  font-size: 19px;
+  color: var(--ct-gold);
+}
+
+.ct-bottom {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 18px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ct-line);
+}
+
+.ct-label {
+  margin-bottom: 6px;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ct-muted);
+}
+
+.ct-label span {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.ct-race {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.ct-grid {
+  stroke: var(--ct-line);
+}
+
+.ct-axis {
+  font-size: 10px;
+  fill: var(--ct-muted);
+}
+
+.ct-line polyline {
+  stroke: var(--team);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+
+.ct-line circle {
+  fill: var(--team);
+  stroke: var(--ct-bg);
+  stroke-width: 2;
+}
+
+.ct-proj {
+  stroke: var(--team);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+  opacity: 0.6;
+}
+
+.ct-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--ct-ink-2);
+}
+
+.ct-legend i {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  margin-right: 4px;
+  vertical-align: middle;
+  border-radius: 2px;
+  background: var(--team);
+}
+
+.ct-legend-proj {
+  color: var(--ct-muted);
+}
+
+.ct-feed ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ct-feed li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 5px 0;
+  font-size: 13px;
+  border-bottom: 1px dashed var(--ct-line);
+}
+
+.ct-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--team);
+  box-shadow: 0 0 8px var(--team);
+}
+
+.ct-feed-day {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--ct-muted);
+}
+
+.ct-empty {
+  font-size: 13px;
+  color: var(--ct-muted);
+}
+
+.ct-mvp {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--ct-ink);
+  background: rgba(245, 179, 36, 0.1);
+  border: 1px solid rgba(245, 179, 36, 0.3);
+}
+
+@keyframes ct-shine {
+  to {
+    background-position: -220% 0;
+  }
+}
+
+@keyframes ct-float {
+  50% {
+    transform: translate(-50%, -4px);
+  }
+}
+
+@keyframes ct-pop {
+  0% {
+    transform: scale(0.7);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ct-prize,
+  .ct-crown,
+  .ct-score {
+    animation: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .ct-arena,
+  .ct-bottom {
+    grid-template-columns: 1fr;
+  }
+  .ct-vs {
+    justify-self: center;
+  }
+  .ct-score {
+    font-size: 52px;
+  }
+}

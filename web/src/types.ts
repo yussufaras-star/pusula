@@ -1165,3 +1165,46 @@ export interface SalesOverview {
   };
   uyarilar: OverviewAlert[];
 }
+
+// pusula/contest.py load_contest.
+export interface ContestMember {
+  rep_id: string;
+  ad: string;
+  puan: number;
+  bugun: number;
+}
+
+export interface ContestTeam {
+  key: string;
+  ad: string;
+  ikon: string;
+  slogan: string;
+  puan: number;
+  bugun: number;
+  tahmin: number;
+  uyeler: ContestMember[];
+  /** Ay başından skor gününe kümülatif takım puanı. */
+  seri: number[];
+}
+
+export interface ContestPayload {
+  month: string;
+  /** Ay için yarışma tanımı yoksa null; kart görünmez. */
+  contest: { ad: string; odul: string } | null;
+  asof?: string | null;
+  available?: boolean;
+  lider?: string | null;
+  fark?: number;
+  kazanan?: string | null;
+  bitti?: boolean;
+  kalan_is_gunu?: number;
+  yetisme?: number | null;
+  takipci?: string | null;
+  el_degisti?: number;
+  mvp?: string[];
+  mvp_puan?: number;
+  takimlar?: ContestTeam[];
+  akis?: { ad: string; takim: string; ikon: string; gun: string }[];
+  ilk_gun?: string;
+  son_gun?: string;
+}

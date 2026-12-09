@@ -665,6 +665,28 @@ export function mockApi(method: string, url: string): unknown {
       ],
     };
   }
+  if (path === "/api/contest") {
+    const cum = (daily: number[]) => daily.map((_, i) => daily.slice(0, i + 1).reduce((a, b) => a + b, 0));
+    const a = cum([0, 1, 0, 1, 2, 0, 0, 1, 1]);
+    const b = cum([1, 0, 1, 0, 0, 0, 1, 0, 0]);
+    return {
+      month: "2026-12-01", contest: { ad: "Aralık Düellosu", odul: "Büyük Ödül" }, asof: null, available: true,
+      lider: "kartal", fark: 3, kazanan: null, bitti: false, kalan_is_gunu: 17.4, yetisme: 0.23, takipci: "rexven",
+      el_degisti: 1, mvp: ["Abdullah"], mvp_puan: 4, ilk_gun: "2026-12-01", son_gun: "2026-12-31",
+      takimlar: [
+        { key: "kartal", ad: "Kartallar", ikon: "🦅", slogan: "Yüksekten bakar, ilk vuran olur", puan: 6, bugun: 1, tahmin: 18.6, seri: a,
+          uyeler: [{ rep_id: "r1", ad: "Abdullah", puan: 4, bugun: 1 }, { rep_id: "r2", ad: "Serkan", puan: 2, bugun: 0 }] },
+        { key: "rexven", ad: "Rexvenistler", ikon: "🚀", slogan: "Rexven ruhu, durmak yok", puan: 3, bugun: 0, tahmin: 9.3, seri: b,
+          uyeler: [{ rep_id: "r3", ad: "Ayşe Miray", puan: 2, bugun: 0 }, { rep_id: "r4", ad: "Beytullah", puan: 1, bugun: 0 }] },
+      ],
+      akis: [
+        { ad: "Abdullah", takim: "kartal", ikon: "🦅", gun: "2026-12-09" },
+        { ad: "Serkan", takim: "kartal", ikon: "🦅", gun: "2026-12-08" },
+        { ad: "Ayşe Miray", takim: "rexven", ikon: "🚀", gun: "2026-12-07" },
+        { ad: "Abdullah", takim: "kartal", ikon: "🦅", gun: "2026-12-05" },
+      ],
+    };
+  }
   if (path === "/api/commission") {
     const rows: [string, string, number, number, number][] = [
       ["r1", "Ayşe Yılmaz", 18, 22, 812000],
