@@ -553,6 +553,10 @@ export interface CompassPerson {
   rate: number;
   /** Türkiye'de yaşayan: eline geçenin TL karşılığı, 2026 ortalamasından 2027 ortalamasına */
   rate_tl?: number | null;
+  /** C-Level: kural önerisi yok, zam elle girilir */
+  open?: boolean;
+  /** son 12 ay ortalama aylık prim (USD) */
+  prim_12m_usd?: number | null;
   cost_usd: number;
   cost27_usd: number;
   value_usd: number;

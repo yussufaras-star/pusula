@@ -71,29 +71,30 @@ def test_germany_uses_german_base() -> None:
 
 
 def test_fx_paid_tr_resident_keeps_tl_purchasing_power() -> None:
+    # Eline geçenin TL karşılığı 2026 ortalamasından 2027 ortalamasına TÜFE kadar
     view = _view([_line(currency="EUR", amount=Decimal("4000"))])
-    assert _person(view)["rate"] == pytest.approx(1.30 / 1.25 - 1, abs=1e-4)
+    assert _person(view)["rate_tl"] == pytest.approx(0.30, abs=1e-4)
 
 
 def test_minimum_wage_plus_usd_package() -> None:
     lines = [
-        _line(c_level=True, company_id="tr", kind="bordro", amount=Decimal("28075.50"), meal=Decimal("7260")),
-        _line(c_level=True, currency="USD", amount=Decimal("4000")),
+        _line(company_id="tr", kind="bordro", amount=Decimal("28075.50"), meal=Decimal("7260")),
+        _line(currency="USD", amount=Decimal("4000")),
     ]
     p = _person(_view(lines))
     asg, usd_line = p["lines"]
     assert asg["asgari"] and asg["rate"] == pytest.approx(0.30)
-    fx_rule = 1.30 / 1.25 - 1
-    assert p["rate"] == pytest.approx(fx_rule, abs=1e-4)  # paket döviz cinsinden büyür
-    assert p["kidem_bonus"] == 0  # C-Level kıdem payı almaz
-    # Sözleşmeli USD paketi: AŞ payı paketten düşülür, asgari ücret gerekçesi yok
-    assert p["package"]["usd_27"] == pytest.approx(p["package"]["usd_now"] * (1 + fx_rule), abs=0.01)
+    # Paket: TL alanla aynı ölçü (TL karşılığı TÜFE kadar); AŞ payı paketten düşülür
+    assert p["rate_tl"] == pytest.approx(0.30, abs=1e-4)
+    assert p["rate"] == pytest.approx(p["package"]["usd_27"] / p["package"]["usd_now"] - 1, abs=1e-4)
     assert any(r.startswith("Sözleşmeli, USD paketi") for r in p["reasons"]), p["reasons"]
     assert not any(r.startswith("Asgari ücrete bağlı") for r in p["reasons"])
     assert p["market"]["currency"] == "USD" and p["market"]["own"] == p["package"]["usd_now"]
-    # C-Level kararı paketi geçersiz kılar
-    plan = CompPlan(params=PlanParams(c_level_usd=0.0))
-    assert _person(_view(lines, plan))["rate"] == pytest.approx(0.0, abs=1e-4)
+    # C-Level: öneri yok; elle girilen yüzde paketin tamamına uygulanır
+    founder = [x.model_copy(update={"c_level": True}) for x in lines]
+    assert _person(_view(founder))["open"] and _person(_view(founder))["rate"] == pytest.approx(0.0, abs=1e-4)
+    decided = _person(_view(founder, CompPlan(people={"A": PersonPlan(pct=0.10)})))
+    assert not decided["open"] and decided["rate"] == pytest.approx(0.10, abs=1e-4)
 
 
 def test_person_decision_overrides_rule() -> None:
@@ -182,8 +183,10 @@ def test_prim_policy_fold_usd_and_market() -> None:
     # Mentor KPI primi alır, C-Level yıl sonu; ikisine de katılmaz
     assert m["prim_policy"] == "kpi" and m["prim_fold"] is None and m["lines"][0]["new_currency"] == "USD"
     assert k["prim_policy"] == "yil_sonu" and k["prim_fold"] is None and k["market"]["title"] == "Genel müdür / yönetici ortak"
-    # Almanya: brüt artış, net artış prim kadar olacak şekilde
-    assert a["prim_fold"]["share"] > 300 / 1.1 / 4100 and a["lines"][0]["new_currency"] == "EUR"
+    # C-Level: öneri yok, zam elle; son 12 ay prim ortalaması referans
+    assert k["open"] and k["rate"] == 0 and k["prim_12m_usd"] == 500 and k["reasons"][0].startswith("Zam elle")
+    # Almanya: yalnız Almanya tabanı, prim maaşa katılmaz
+    assert a["prim_fold"] is None and a["rate"] == pytest.approx(0.04) and a["lines"][0]["new_currency"] == "EUR"
     # Piyasa: ülkesinin ortalamasına göre
     assert y["market"]["label"] == "denk" and y["market"]["country"] == "tr"
     assert a["market"]["country"] == "de" and d["market"]["ratio"] == pytest.approx(50000 / 48000, abs=1e-3)
