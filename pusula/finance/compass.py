@@ -446,14 +446,15 @@ MARKET: dict[str, dict[str, Any]] = {
     "Mentor": {"title": "E-ticaret danışmanı / eğitmen (kıdemli)", "title_de": "Business Coach", "tr": 75000, "de": 4700, "src": "e-ticaret uzmanı / eğitmen: junior 35–55, kıdemli 85–120 bin (Mindset), ortalama 47–49 bin; DE Coach medyan 4.671 (gehalt.de)"},
     "Pazarlama": {"title": "Dijital pazarlama uzmanı", "tr": 58000, "src": "dijital pazarlama uzmanı: Yenibiriş 61.523, Biis 62.000, eleman.net 55.000"},
     "Operasyon": {"title": "E-ticaret operasyon uzmanı", "tr": 47400, "src": "e-ticaret operasyon uzmanı: Yenibiriş 47.432"},
+    "C-Level": {"title": "Genel müdür / yönetici ortak", "title_de": "Geschäftsführer (1–50 çalışan)", "tr": 175000, "de": 6583, "src": "genel müdür 2026: eleman.net 130.300, Yenibiriş 224.680 (ortası); DE Geschäftsführer 1–50 çalışan medyan 79.000 €/yıl (StepStone)"},
 }
 MARKET_BANDS = ((0.85, "düşük"), (1.15, "denk"), (1.5, "yüksek"), (float("inf"), "çok yüksek"))
 
 
 def market_view(unit: str, c_level: bool, lines: list[FinPayroll], fx: FxTable) -> dict[str, Any] | None:
     """Bugünkü maaş + multinet, pozisyonun yaşadığı ülkedeki ortalamasına göre (prim hariç)."""
-    ref = MARKET.get(unit)
-    if c_level or not ref:
+    ref = MARKET.get("C-Level" if c_level else unit)
+    if not ref:
         return None
     pay = [x for x in lines if not (x.label or "").lower().startswith("bağ-kur")]
     if all(x.company_id == "gmbh" for x in pay):

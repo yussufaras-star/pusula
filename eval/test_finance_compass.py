@@ -176,7 +176,7 @@ def test_prim_policy_fold_usd_and_market() -> None:
     assert y["prim_fold"]["extra"] == pytest.approx(0.20) and not y["lines"][0]["new_currency"] != "TRY"
     # Mentor KPI primi alır, C-Level yıl sonu; ikisine de katılmaz
     assert m["prim_policy"] == "kpi" and m["prim_fold"] is None and m["lines"][0]["new_currency"] == "USD"
-    assert k["prim_policy"] == "yil_sonu" and k["prim_fold"] is None and k["market"] is None
+    assert k["prim_policy"] == "yil_sonu" and k["prim_fold"] is None and k["market"]["title"] == "Genel müdür / yönetici ortak"
     # Almanya: brüt artış, net artış prim kadar olacak şekilde
     assert a["prim_fold"]["share"] > 300 / 1.1 / 4100 and a["lines"][0]["new_currency"] == "EUR"
     # Piyasa: ülkesinin ortalamasına göre
@@ -244,3 +244,11 @@ def test_market_includes_multinet() -> None:
     line = _line(unit="Satış", company_id="tr", kind="bordro", amount=Decimal("32740"), meal=Decimal("7260"))
     m = compass.market_view("Satış", False, [line], FX)
     assert m["own"] == 40000 and m["title"] == "Satış temsilcisi (telesatış)"
+
+
+def test_market_c_level_germany() -> None:
+    from pusula.finance.compass import market_view
+
+    line = FinPayroll(person="C", unit="C-Level", c_level=True, company_id="gmbh", kind="bordro", currency="EUR", amount=Decimal("6583"), basis="brut")
+    m = market_view("C-Level", True, [line], {})
+    assert m["country"] == "de" and m["label"] == "denk" and m["title"].startswith("Geschäftsführer")
