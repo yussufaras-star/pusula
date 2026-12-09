@@ -39,7 +39,7 @@
   --heat-2: #b6b8c3;
   --heat-3: #858896;
   --heat-4: #4b4e5c;
-  --tl-dolu: #c9cbd4;
+  --tl-dolu: var(--good);
   --tl-mola: #ececf1;
   --row-hover: rgba(28, 29, 36, 0.025);
   --co-llc: #5b7cfa;
@@ -88,7 +88,7 @@
   --heat-2: #44474a;
   --heat-3: #6f7274;
   --heat-4: #b9bbb6;
-  --tl-dolu: #4b4e48;
+  --tl-dolu: var(--good);
   --tl-mola: #222325;
   --row-hover: rgba(255, 255, 255, 0.02);
   --co-llc: #8fa6ff;
@@ -765,7 +765,7 @@
   letter-spacing: 0;
 }
 
-/* Renk = sinyal. Normal olan (dolu süre, arama yoğunluğu, doluluk) nötr gri; renk yalnız
+/* Renk = sinyal. Dolu süre yeşil (gri boş gün gibi okunuyordu, destek #16); arama yoğunluğu ve doluluk nötr; renk yalnız
    dikkat isteyende: kayıp kırmızı, toplantı mavi. İndigo vurgu eylem ve seçim içindir. */
 [data-area] .legend .sw.tl-dolu,
 [data-area] .tl-dolu {
