@@ -234,11 +234,14 @@ def load_rep_deals(month: date, rep_id: str | None, asof: date | None = None) ->
 
 
 def deals_sync_state() -> tuple[datetime | None, datetime | None]:
-    """(son değişen deal'in zamanı, son kontrol). Önbellek anahtarı ve kart notu."""
-    from pusula.db import client
+    """(son değişen deal'in zamanı, son kontrol). Önbellek anahtarı ve kart notu.
+    Panelin havuzlu bağlantısıyla okunur: db.client havuzu oturum modunda (5432) ve
+    Vercel örnekleri onu doldurunca prim/yarışma kartı bağlantı bekler."""
     from pusula.ingest.deal_packages import SOURCE
 
-    state = client.get_sync_state(SOURCE)
-    if state is None:
-        return None, None
-    return state.last_synced_at, state.updated_at
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT last_synced_at, updated_at FROM sync_state WHERE org_id = %s AND source_name = %s",
+            (get_org_id(), SOURCE),
+        ).fetchone()
+    return (row[0], row[1]) if row else (None, None)

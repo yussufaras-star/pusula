@@ -6519,3 +6519,8 @@ section.ct-card .share-btn {
     font-size: 52px;
   }
 }
+
+.ct-skeleton {
+  height: 420px;
+  border-radius: var(--radius);
+}
