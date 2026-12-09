@@ -122,7 +122,9 @@ export function ContestCard({ isAdmin, syncTick = 0, day = null }: { isAdmin: bo
     if (syncTick > 0) refresh();
   }, [syncTick, refresh]);
 
-  if (!data?.contest || !data.takimlar || data.takimlar.length < 2) return null;
+  // Veri gelene kadar yer tutucu: kart sonradan belirip sayfayı kaydırmasın.
+  if (!data) return <div className="skeleton ct-skeleton" />;
+  if (!data.contest || !data.takimlar || data.takimlar.length < 2) return null;
   const teams = data.takimlar;
   const [a, b] = teams;
   const total = a.puan + b.puan;
