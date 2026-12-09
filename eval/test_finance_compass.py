@@ -86,6 +86,11 @@ def test_minimum_wage_plus_usd_package() -> None:
     fx_rule = 1.30 / 1.25 - 1
     assert p["rate"] == pytest.approx(fx_rule, abs=1e-4)  # paket döviz cinsinden büyür
     assert p["kidem_bonus"] == 0  # C-Level kıdem payı almaz
+    # Sözleşmeli USD paketi: AŞ payı paketten düşülür, asgari ücret gerekçesi yok
+    assert p["package"]["usd_27"] == pytest.approx(p["package"]["usd_now"] * (1 + fx_rule), abs=0.01)
+    assert any(r.startswith("Sözleşmeli, USD paketi") for r in p["reasons"]), p["reasons"]
+    assert not any(r.startswith("Asgari ücrete bağlı") for r in p["reasons"])
+    assert p["market"]["currency"] == "USD" and p["market"]["own"] == p["package"]["usd_now"]
     # C-Level kararı paketi geçersiz kılar
     plan = CompPlan(params=PlanParams(c_level_usd=0.0))
     assert _person(_view(lines, plan))["rate"] == pytest.approx(0.0, abs=1e-4)

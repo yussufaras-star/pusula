@@ -562,6 +562,8 @@ export interface CompassPerson {
   prim_fold: CompassPrimFold | null;
   converted: boolean;
   market: CompassMarket | null;
+  /** AŞ asgari + döviz: sözleşmeli USD paketi (AŞ payı paketten düşülür) */
+  package?: { usd_now: number; usd_27: number } | null;
 }
 
 export interface CompassPrimFold {
