@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pusula.db.models import FinFxRate
-from pusula.finance import compass, payroll
+from pusula.finance import compass, kpi, payroll
 from pusula.finance.compass import CompPlan, PersonPlan, PlanParams, compass_view, history_view
 from pusula.finance.fx import FxTable
 from pusula.finance.payroll import FinPayroll
@@ -222,6 +222,8 @@ def client(monkeypatch):
     monkeypatch.setattr(compass, "load_history", lambda conn: [])
     monkeypatch.setattr(compass, "load_plan", lambda conn: CompPlan())
     monkeypatch.setattr(web_finance, "load_fx", lambda conn, since=None: FX)
+    monkeypatch.setattr(kpi, "load_sales", lambda conn, people, since, until: [])
+    monkeypatch.setattr(kpi, "mentor_baseline", lambda conn, mentors: {"mentors": mentors})
     c = TestClient(app)
     c.cookies.set("pusula_session", encode_session(ADMIN))
     c.saved = saved
@@ -231,6 +233,7 @@ def client(monkeypatch):
 def test_api_view_and_plan_validation(client) -> None:
     body = client.get("/api/finance/compass").json()
     assert body["year"] == 2027 and body["people"][0]["person"] == "A"
+    assert body["kpi"]["mentor"] == {"mentors": ["A"]} and body["people"][0]["market"]["title"]
     ok = {"params": {"tr": 0.3, "de": 0.04, "kidem_step": 0.01, "kidem_cap": 3}, "people": {"A": {"pct": 0, "note": "x"}}}
     assert client.put("/api/finance/compass/plan", json=ok).json() == {"ok": True}
     assert client.saved[0].people["A"].pct == 0

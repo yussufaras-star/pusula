@@ -67,9 +67,12 @@ export function CompassTab(props: TabProps) {
       <Rules data={data} onSave={savePlan} />
       <Companies data={data} />
       <PlanList data={data} onEdit={setEditing} />
+      <RaiseSummary data={data} />
       <Notes data={data} />
       <Seniority data={data} />
       <Bonus data={data} />
+      <SalesPrim data={data} />
+      <MentorKpi data={data} />
 
       <details className="card cp-details">
         <summary className="card-head">
@@ -494,6 +497,7 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
                       {m ? (
                         <span title={`${m.country === "de" ? "Almanya brüt" : "Türkiye net"} ortalama ${money(m.median, m.currency)} · ${m.src}`}>
                           <span className={`badge ${MARKET_TONE[m.label]}`}>{m.label}</span>
+                          <div className="sub">{m.title}</div>
                           <div className="sub">
                             ortalamanın {pct(m.ratio, 0)}'i{m.country === "de" ? " (DE)" : ""}
                           </div>
@@ -529,11 +533,35 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
         <p className="muted fin-note">
           Bugün: ödenen tutar (bordroda net ya da brüt, sözleşmede fatura). 2027: önerilen tutar; LLC'den TL alanlar USD'ye bağlandı. Zam: kişinin ödeme para
           biriminde, USD'ye bağlananlarda bugünkü dolar karşılığına göre. Piyasa: bugünkü maaş (multinet ve prim hariç), Türkiye'de yaşayan için Türkiye net
-          ortalamasına, Almanya'da yaşayan için Almanya brüt ortalamasına göre; %85 altı düşük, %85–115 denk, %115–150 yüksek, üstü çok yüksek. Kaynak
-          için rozetin üstüne gelin. Maliyet: işverene aylık toplam, USD.
+          ortalamasına, Almanya'da yaşayan için Almanya brüt ortalamasına göre; %85 altı düşük, %85–115 denk, %115–150 yüksek, üstü çok yüksek. Rozetin
+          altında piyasada denk düşülen ünvan; kaynak için rozetin üstüne gelin. Maliyet: işverene aylık toplam, USD.
         </p>
+        <MarketExample people={data.people} />
       </div>
     </section>
+  );
+}
+
+function MarketExample({ people }: { people: CompassPerson[] }) {
+  const pick = (unit: string) => people.find((p) => p.unit === unit && p.market);
+  const xs = [pick("Satış"), pick("Mentor"), people.find((p) => p.market?.country === "de")].filter((p): p is CompassPerson => !!p);
+  if (!xs.length) return null;
+  return (
+    <div className="fin-note">
+      <b>Piyasa sütunu nasıl okunur:</b>
+      <ul className="cp-points">
+        {xs.map((p) => {
+          const m = p.market!;
+          return (
+            <li key={p.person}>
+              {p.person} ({p.unit}) piyasada <b>{m.title}</b> ünvanına denk düşer. {m.country === "de" ? "Almanya brüt" : "Türkiye net"} ortalaması{" "}
+              {money(m.median, m.currency)}; bugünkü maaşı {money(m.own, m.currency)}{m.country === "de" ? " brüt" : " net"}, ortalamanın {pct(m.ratio, 0)}'i →{" "}
+              <span className={`badge ${MARKET_TONE[m.label]}`}>{m.label}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
@@ -715,6 +743,370 @@ function Bonus({ data }: { data: CompassPayload }) {
             <b>Donation</b> primden bağımsız kalır (kârın %6'sı); prim bütçesinden düşülmez.
           </li>
         </ol>
+      </div>
+    </section>
+  );
+}
+
+// --- zam özeti: kişi / pozisyon / şirket / lokasyon --------------------------------------
+
+type GroupBy = "unit" | "company" | "country" | "person";
+const GROUPS: { key: GroupBy; label: string }[] = [
+  { key: "unit", label: "Pozisyon" },
+  { key: "company", label: "Şirket" },
+  { key: "country", label: "Lokasyon" },
+  { key: "person", label: "Kişi" },
+];
+
+interface RaiseGroup {
+  name: string;
+  people: Set<string>;
+  now: number;
+  next: number;
+  rates: number[];
+}
+
+function RaiseSummary({ data }: { data: CompassPayload }) {
+  const [by, setBy] = useState<GroupBy>("unit");
+  const map = new Map<string, RaiseGroup>();
+  const add = (name: string, p: CompassPerson, now: number, next: number) => {
+    const g = map.get(name) ?? { name, people: new Set<string>(), now: 0, next: 0, rates: [] };
+    if (!g.people.has(p.person)) g.rates.push(p.rate);
+    g.people.add(p.person);
+    g.now += now;
+    g.next += next;
+    map.set(name, g);
+  };
+  for (const p of data.people) {
+    if (by === "company") for (const l of p.lines) add(COMPANY_SHORT[l.company_id], p, l.cost_usd, l.cost27_usd);
+    else {
+      const name = by === "unit" ? (p.c_level ? "C-Level" : p.unit || "Birimsiz") : by === "country" ? (p.germany ? "Almanya" : "Türkiye") : p.person;
+      add(name, p, p.cost_usd, p.cost27_usd);
+    }
+  }
+  const rows = [...map.values()].sort((a, b) => b.next - a.next);
+  const now = data.totals.cost_usd;
+  const next = data.totals.cost27_usd;
+  const mid = (xs: number[]) => {
+    const s = [...xs].sort((a, b) => a - b);
+    return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+  };
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Zam özeti</h2>
+        <div className="seg small" role="tablist" aria-label="Gruplama">
+          {GROUPS.map((g) => (
+            <button key={g.key} role="tab" aria-selected={by === g.key} onClick={() => setBy(g.key)}>
+              {g.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="card-body">
+        <div className="table-wrap">
+          <table className="board fin-table">
+            <thead>
+              <tr>
+                <th>{GROUPS.find((g) => g.key === by)!.label}</th>
+                <th className="num">Kişi</th>
+                <th className="num">Bugün / ay</th>
+                <th className="num">{data.year} / ay</th>
+                <th className="num" title="İşveren maliyetinin USD artışı">
+                  Maliyet artışı
+                </th>
+                <th className="num" title="Kişilerin zammı (ödeme para biriminde); grupta ortanca ve aralık">
+                  Zam
+                </th>
+                <th className="num">Yılda ek</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((g) => {
+                const lo = Math.min(...g.rates);
+                const hi = Math.max(...g.rates);
+                return (
+                  <tr key={g.name}>
+                    <td className="fin-desc">
+                      <b>{g.name}</b>
+                    </td>
+                    <td className="num">{g.people.size}</td>
+                    <td className="num">{usd(g.now)}</td>
+                    <td className="num">{usd(g.next)}</td>
+                    <td className="num">
+                      <b>{pct(change(g.now, g.next))}</b>
+                    </td>
+                    <td className="num">
+                      {pct(mid(g.rates))}
+                      {g.rates.length > 1 && hi - lo > 0.0005 ? (
+                        <div className="sub">
+                          {pct(lo)} – {pct(hi)}
+                        </div>
+                      ) : null}
+                    </td>
+                    <td className="num">{short((g.next - g.now) * 12)}</td>
+                  </tr>
+                );
+              })}
+              <tr className="pay-total">
+                <td>Toplam</td>
+                <td className="num">{data.totals.headcount}</td>
+                <td className="num">{usd(now)}</td>
+                <td className="num">{usd(next)}</td>
+                <td className="num">
+                  <b>{pct(change(now, next))}</b>
+                </td>
+                <td className="num">{pct(data.totals.staff_rate_median)}</td>
+                <td className="num">{short((next - now) * 12)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p className="muted fin-note">
+          Listede bir kişide “Ayarla” ile zammı ya da düzeltmeyi değiştirince bu tablo, toplamlar ve kişinin satırı hemen yeniden hesaplanır; kuralı
+          (TÜFE, Almanya, kıdem) değiştirince herkes için. Lokasyon: kişinin yaşadığı ülke (GmbH = Almanya). Şirket gruplamasında iki şirketten alan kişi
+          iki grupta da sayılır, maliyeti şirketine göre bölünür. Toplam satırındaki zam C-Level hariç ortancadır.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+// --- satış primi: 2026 kontrolü ve 2027 kademe önerisi -----------------------------------
+
+const MONTH_TR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+const monthName = (iso: string) => MONTH_TR[Number(iso.slice(5, 7)) - 1];
+const tl = (v: number | null | undefined) => money(v, "TRY");
+
+function tierText(tiers: { from: number; rate: number }[]): string {
+  const asc = [...tiers].sort((a, b) => a.from - b.from);
+  return asc
+    .map((t, i) => {
+      const next = asc[i + 1]?.from;
+      const range = next === undefined ? `${t.from}+` : t.from === 0 ? `${next} altı` : `${t.from}–${next - 1}`;
+      return `${range} %${nf(2).format(t.rate)}`;
+    })
+    .join(" · ");
+}
+
+function SalesPrim({ data }: { data: CompassPayload }) {
+  const k = data.kpi?.sales;
+  if (!k || !k.people.length) return null;
+  const t = k.totals;
+  const diffs = k.months.filter((m) => m.diff !== null && Math.abs(m.diff) > 100);
+  const span = `${monthName(k.since)}–${monthName(k.until)} ${k.until.slice(0, 4)}`;
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Satış primi: 2026 kontrolü ve {data.year} önerisi</h2>
+        <span className="muted">
+          {span} · {k.months.length} temsilci-ay · TL
+        </span>
+      </div>
+      <div className="card-body">
+        <h3 className="cp-sub">Hak edilmiş mi?</h3>
+        <ol className="cp-points">
+          <li>
+            <b>Ödenen prim kurala uyuyor.</b> Kural: ayın Premium / Plus adedine göre oran ({tierText(k.rule_tiers)}) × o ayın tüm cirosu. Ödeme kaydı olan{" "}
+            {t.paid_months} temsilci-ayda ödenen {tl(t.paid_total)}, kurala göre {tl(t.paid_rule_total)} (fark {tl(t.paid_total - t.paid_rule_total)}).
+            {diffs.length ? (
+              <>
+                {" "}
+                100 TL'yi aşan farklar:{" "}
+                {diffs.map((m) => `${m.person.split(" ")[0]} ${monthName(m.month)} ${m.diff! > 0 ? "+" : ""}${tl(m.diff)}`).join(", ")}. Küçükler
+                büyük olasılıkla kapanış tarihi farkı; büyük fark ayrıca kontrol edilmeli.
+              </>
+            ) : null}
+          </li>
+          <li>
+            <b>Kademe hiç çalışmadı.</b> Aylık Premium / Plus adedi ortanca {t.counted_median}, en yüksek {t.counted_max}; 25 eşiğine {t.top_tier_months} kez
+            ulaşıldı. Prim fiilen düz %2,5 komisyon oldu: çok satanla az satan aynı oranı aldı, kademe kimseyi zorlamadı.
+          </li>
+          <li>
+            <b>Prim yalnız ciroya bakıyor.</b> Ödenen her lira bir satışa karşılık geliyor, bu anlamda hak edilmiş; ama iade, yenilememe (churn) ve görüşme
+            kalitesi (SONAR-41) hesapta yok. Düşük ayda da aynı oran ödeniyor.
+          </li>
+          {t.unpaid_months ? (
+            <li>
+              <b>{t.unpaid_months} temsilci-ayın ödemesi prim tablosunda yok</b> (2026 prim kaydı Mart–Eylül arası): kurala göre tutar aşağıdaki ortalamalara
+              dahil, ödenenle karşılaştırması tablo güncellenince tamamlanır.
+            </li>
+          ) : null}
+        </ol>
+
+        <h3 className="cp-sub">{data.year} önerisi</h3>
+        <ol className="cp-points">
+          <li>
+            <b>Ulaşılabilir kademe:</b> {tierText(k.new_tiers)} (Premium / Plus adedi, oran yine o ayın tüm cirosuna). Ortanca ay bugünkü %2,5'te kalır; zayıf
+            ay daha az, çok satılan ay daha çok kazanır. 2026 satışlarıyla toplam prim {pct(t.new_change)} ({tl(t.new_total - t.rule_total)}, {k.months.length}{" "}
+            temsilci-ay); artışın tamamı 15+ satılan aylardan gelir.
+          </li>
+          <li>
+            <b>İade düşülür:</b> 30 gün içinde iade edilen satışın primi sonraki aydan düşülür.
+          </li>
+          <li>
+            <b>Kalite kapısı:</b> ayın SONAR-41 ortalaması ekip ortancasının 10 puan altındaysa oran bir alt kademeden ödenir.
+          </li>
+          <li>
+            <b>Hedef ve tavan:</b> hedef prim maaşın %50'si, tavan %75'i. Bugün ortalama prim maaşın %{nf(0).format(avgShare(k.people, "rule_share") * 100)}'i,
+            öneriyle %{nf(0).format(avgShare(k.people, "new_share") * 100)}'i.
+          </li>
+        </ol>
+        <div className="table-wrap">
+          <table className="board fin-table">
+            <thead>
+              <tr>
+                <th>Temsilci</th>
+                <th className="num">Ay</th>
+                <th className="num" title="Aylık kazanılan Premium / Plus adedi">
+                  Premium / Plus
+                </th>
+                <th className="num">Ciro / ay</th>
+                <th className="num" title="2026 kuralına göre aylık ortalama prim; altında bugünkü maaşa oranı">
+                  2026 kuralı / ay
+                </th>
+                <th className="num" title="Ödeme kaydı olan aylarda ödenen − kural">
+                  Ödenen farkı
+                </th>
+                <th className="num" title="Önerilen kademelerle aynı satışların primi">
+                  Öneri / ay
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {k.people.map((p) => (
+                <tr key={p.person}>
+                  <td className="fin-desc">
+                    <b>{p.person}</b>
+                    {p.salary ? <div className="sub">maaş {tl(p.salary)} net</div> : null}
+                  </td>
+                  <td className="num">{p.months}</td>
+                  <td className="num">
+                    {nf(1).format(p.counted_avg)}
+                    <div className="sub">en çok {p.counted_max}</div>
+                  </td>
+                  <td className="num">{tl(p.ciro_avg)}</td>
+                  <td className="num">
+                    {tl(p.rule_avg)}
+                    <div className="sub">maaşın {pct(p.rule_share, 0)}'i</div>
+                  </td>
+                  <td className="num">
+                    {p.paid_months ? (Math.abs(p.paid_diff) < 1 ? "yok" : `${p.paid_diff > 0 ? "+" : ""}${tl(p.paid_diff)}`) : "—"}
+                    <div className="sub">{p.paid_months} ay kayıt</div>
+                  </td>
+                  <td className="num">
+                    <b>{tl(p.new_avg)}</b>
+                    <div className="sub">
+                      {pct(change(p.rule_avg, p.new_avg))} · maaşın {pct(p.new_share, 0)}'i
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="muted fin-note">
+          Satışlar Zoho Deals'tan (Kapandı Kazanıldı, kapanış ayı), ödenen prim 2026 prim tablosundan. Maaşa oran bugünkü net maaşla; {data.year} zammıyla
+          oran düşer. Ayrılan temsilciler (ör. Mehmet Para) bugünkü ekipte olmadığı için listede yok.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function avgShare(people: { rule_share: number | null; new_share: number | null }[], key: "rule_share" | "new_share"): number {
+  const xs = people.map((p) => p[key]).filter((v): v is number => v !== null);
+  return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0;
+}
+
+// --- mentor KPI önerisi ---------------------------------------------------------------
+
+function MentorKpi({ data }: { data: CompassPayload }) {
+  const m = data.kpi?.mentor;
+  if (!m) return null;
+  const empty = m.mentors.filter((x) => x.customers < 5);
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Mentor KPI önerisi</h2>
+        <span className="muted">
+          çeyreklik · hedef prim maaşın {pct(m.target_share, 0)}'i, tavan {pct(m.cap_share, 0)}
+        </span>
+      </div>
+      <div className="card-body">
+        <div className="table-wrap">
+          <table className="board fin-table">
+            <thead>
+              <tr>
+                <th>KPI</th>
+                <th className="num">Ağırlık</th>
+                <th>Ölçü</th>
+                <th>Hedef</th>
+                <th>Kaynak</th>
+              </tr>
+            </thead>
+            <tbody>
+              {m.kpis.map((x) => (
+                <tr key={x.key}>
+                  <td className="fin-desc">
+                    <b>{x.name}</b>
+                  </td>
+                  <td className="num">{pct(x.weight, 0)}</td>
+                  <td>{x.measure}</td>
+                  <td>{x.target}</td>
+                  <td className="muted">{x.source}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <ol className="cp-points">
+          <li>
+            <b>Hesap:</b> her KPI hedefin %70'inin altındaysa 0, hedefte tam, hedefin %150'sinde tavan; ağırlıklarla toplanır. Hedef prim = maaşın{" "}
+            {pct(m.target_share, 0)}'i, en çok {pct(m.cap_share, 0)}'i.
+          </li>
+          <li>
+            <b>Neden bu KPI'lar:</b> mentorun işi müşterinin satış yapması ve kalması; ikisi ağırlığın %70'i. Görüşme düzeni ve memnuniyet sonucu
+            besleyen davranışlar.
+          </li>
+          <li>
+            <b>Önce ölçüm:</b> müşterilerin yalnız {m.customers_mentor} / {m.customers_total}'i CRM'de bir mentora atanmış.
+            {empty.length ? <> {empty.map((x) => x.person.split(" ")[0]).join(", ")} adına neredeyse hiç müşteri yok.</> : null} Her müşteriye “Mentor”
+            alanı girilmeden KPI ölçülemez; Ocak'ın ilk haftası bu iş bitmeli, ilk çeyrek deneme olarak ölçülüp Q2'den ödenmeli. Memnuniyet anketi de kurulmalı.
+          </li>
+        </ol>
+        <div className="table-wrap">
+          <table className="board fin-table">
+            <thead>
+              <tr>
+                <th>Mentor (bugünkü CRM sahipliği)</th>
+                <th className="num">Müşteri</th>
+                <th className="num" title="Son 12 ayda mağazasında satışı olan müşteri payı">
+                  Satış yapan
+                </th>
+                <th className="num" title="En az bir Re-Co yenilemesi olan müşteri payı (churn ekranındaki oranın yaklaşığı)">
+                  Re-Co yapan
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {m.mentors.map((x) => (
+                <tr key={x.person}>
+                  <td className="fin-desc">
+                    <b>{x.person}</b>
+                  </td>
+                  <td className="num">{x.customers}</td>
+                  <td className="num">{x.customers >= 5 ? pct(x.satiyor, 0) : "—"}</td>
+                  <td className="num">{x.customers >= 5 ? pct(x.yeniledi, 0) : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="muted fin-note">
+          Bugünkü değerler başlangıç noktası, prim değil: 5'ten az müşterisi olanda oran gösterilmez. Re-Co payı tüm müşteri geçmişine bakar; KPI'da
+          dönem içinde aboneliği dolanlarla ölçülür (churn ekranı).
+        </p>
       </div>
     </section>
   );

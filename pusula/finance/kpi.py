@@ -1,0 +1,226 @@
+"""2027 KPI primi: satışta 2026 prim kontrolü ve kademe önerisi, mentorlarda KPI önerisi.
+
+Satış 2026 kuralı (pusula.commission): ay içinde kazanılan Premium / Plus adedine
+göre oran (25 altı %2,5 · 25–29 %3 · 30+ %5) × o ay kazanılan tüm satışların cirosu.
+Ödenen prim fin_comp_history (satis_prim, TL) ile ay ay karşılaştırılır.
+
+Öneri (9 Aralık 2026): 2026'da kimse 25 adede ulaşmadı (aylık medyan 10, en yüksek
+22), kademe hiç çalışmadı ve prim düz %2,5 komisyona döndü. Önerilen kademeler
+ulaşılabilir eşiklerle düşük ayı az, çok satan ayı çok öder; taban ciro aynı.
+
+Mentor: müşteri sahibi (Zoho contact owner) mentor olan müşterilerden satış yapan
+ve Re-Co ile yenileyen payı bugünkü değer olarak gösterilir.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import date, timedelta
+from statistics import median
+from typing import Any
+
+import psycopg
+
+from pusula.commission import COUNTED_PACKAGES, rate_for
+from pusula.config import get_org_id
+from pusula.sifir_satis import WON_STAGE
+
+# (en az adet, oran %) büyükten küçüğe
+PROPOSED_TIERS: tuple[tuple[int, float], ...] = ((20, 4.5), (15, 3.5), (8, 2.5), (0, 1.5))
+RECO_PACKAGE = "Re-Co-Premium"
+
+# Mentor KPI önerisi: çeyreklik ödeme, hedef prim maaşın %15'i, tavan %25
+MENTOR_KPIS: list[dict[str, Any]] = [
+    {
+        "key": "satiyor",
+        "name": "Müşterisi satış yapıyor",
+        "weight": 0.4,
+        "measure": "Mentorun müşterilerinden son 12 ayda mağazasında satışı olanların payı",
+        "target": "%85",
+        "source": "Zoho müşteri kaydı “Son 1 Yıllık Satış”",
+    },
+    {
+        "key": "yeniledi",
+        "name": "Müşterisi yeniliyor",
+        "weight": 0.3,
+        "measure": "Aboneliği dolan müşterilerinden Re-Co ile yenileyenlerin payı (ücretli churn'ün tersi)",
+        "target": "ekip ortalaması + 5 puan",
+        "source": "Deals: Re-Co-Premium, churn ekranı",
+    },
+    {
+        "key": "gorusme",
+        "name": "Görüşme düzeni",
+        "weight": 0.15,
+        "measure": "Aktif müşteri başına ayda en az bir mentorluk görüşmesi yapılmış olması",
+        "target": "müşterilerin %90'ı",
+        "source": "Bookings / Zoho Meeting “Mentörlük Görüşmesi”",
+    },
+    {
+        "key": "memnuniyet",
+        "name": "Memnuniyet",
+        "weight": 0.15,
+        "measure": "Görüşme sonrası 1–5 puan ortalaması; iade / şikâyet varsa o müşteri sayılmaz",
+        "target": "4,5",
+        "source": "görüşme sonrası anket (kurulacak)",
+    },
+]
+
+
+def tier_rate(tiers: tuple[tuple[int, float], ...], count: float) -> float:
+    n = int(count)
+    return next(rate for floor, rate in tiers if n >= floor)
+
+
+def sales_audit(
+    sales: list[dict[str, Any]],
+    paid: dict[tuple[str, date], float],
+    salary: dict[str, float],
+) -> dict[str, Any]:
+    """Saf: temsilci-ay satışları (person, month, counted, ciro) → kural, ödenen ve öneri."""
+    months = []
+    for s in sorted(sales, key=lambda r: (r["person"], r["month"])):
+        rule_rate = rate_for(s["counted"])
+        new_rate = tier_rate(PROPOSED_TIERS, s["counted"])
+        rule = rule_rate / 100 * s["ciro"]
+        got = paid.get((s["person"], s["month"]))
+        months.append(
+            {
+                **s,
+                "rule_rate": rule_rate,
+                "rule": round(rule, 2),
+                "paid": got,
+                "diff": round(got - rule, 2) if got is not None else None,
+                "new_rate": new_rate,
+                "new": round(new_rate / 100 * s["ciro"], 2),
+            }
+        )
+    by: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for m in months:
+        by[m["person"]].append(m)
+    people = []
+    for person, rows in by.items():
+        n = len(rows)
+        paid_rows = [r for r in rows if r["paid"] is not None]
+        rule_avg = sum(r["rule"] for r in rows) / n
+        new_avg = sum(r["new"] for r in rows) / n
+        pay = salary.get(person)
+        people.append(
+            {
+                "person": person,
+                "months": n,
+                "counted_avg": round(sum(r["counted"] for r in rows) / n, 1),
+                "counted_max": max(r["counted"] for r in rows),
+                "ciro_avg": round(sum(r["ciro"] for r in rows) / n, 2),
+                "rule_avg": round(rule_avg, 2),
+                "new_avg": round(new_avg, 2),
+                "paid_months": len(paid_rows),
+                "paid_diff": round(sum(r["diff"] for r in paid_rows), 2),
+                "salary": pay,
+                "rule_share": round(rule_avg / pay, 4) if pay else None,
+                "new_share": round(new_avg / pay, 4) if pay else None,
+            }
+        )
+    people.sort(key=lambda r: -r["ciro_avg"])
+    counts = [m["counted"] for m in months]
+    paid_rows = [m for m in months if m["paid"] is not None]
+    rule_total = sum(m["rule"] for m in months)
+    return {
+        "months": months,
+        "people": people,
+        "rule_tiers": [{"from": 30, "rate": 5.0}, {"from": 25, "rate": 3.0}, {"from": 0, "rate": 2.5}],
+        "new_tiers": [{"from": f, "rate": r} for f, r in PROPOSED_TIERS],
+        "totals": {
+            "counted_median": median(counts) if counts else None,
+            "counted_max": max(counts) if counts else None,
+            "top_tier_months": sum(1 for c in counts if c >= 25),
+            "rule_total": round(rule_total, 2),
+            "new_total": round(sum(m["new"] for m in months), 2),
+            "new_change": round(sum(m["new"] for m in months) / rule_total - 1, 4) if rule_total else None,
+            "paid_total": round(sum(m["paid"] for m in paid_rows), 2),
+            "paid_rule_total": round(sum(m["rule"] for m in paid_rows), 2),
+            "paid_months": len(paid_rows),
+            "unpaid_months": len(months) - len(paid_rows),
+        },
+    }
+
+
+def load_sales(conn: psycopg.Connection, people: list[str], since: date, until: date) -> list[dict[str, Any]]:
+    """Kişi-ay: kazanılan Premium / Plus adedi ve tüm ciro (TL)."""
+    if not people:
+        return []
+    rows = conn.execute(
+        """
+        SELECT r.full_name,
+               date_trunc('month', coalesce(d.closing_date, (d.created_at AT TIME ZONE 'Europe/Istanbul')::date))::date,
+               count(*) FILTER (WHERE d.package = ANY(%s))::int,
+               coalesce(sum(d.amount), 0)::float
+        FROM deal_packages d
+        JOIN reps r ON r.rep_id = d.owner_rep_id AND r.org_id = d.org_id
+        WHERE d.org_id = %s AND d.stage = %s AND r.full_name = ANY(%s)
+          AND coalesce(d.closing_date, (d.created_at AT TIME ZONE 'Europe/Istanbul')::date) BETWEEN %s AND %s
+        GROUP BY 1, 2
+        """,
+        (list(COUNTED_PACKAGES), get_org_id(), WON_STAGE, people, since, until),
+    ).fetchall()
+    return [{"person": str(r[0]), "month": r[1], "counted": int(r[2]), "ciro": float(r[3])} for r in rows]
+
+
+def mentor_baseline(conn: psycopg.Connection, mentors: list[str]) -> dict[str, Any]:
+    """Mentorun sahibi olduğu müşteriler: satış yapan ve Re-Co ile yenileyen payı."""
+    rows = conn.execute(
+        """
+        WITH cust AS (
+            SELECT c.contact_id, c.owner_name, coalesce(c.son1_satis, 0) > 0 AS satiyor,
+                   bool_or(d.package = %s) AS yeniledi
+            FROM contact_profiles c
+            JOIN deal_packages d ON d.contact_id = c.contact_id AND d.org_id = c.org_id AND d.stage = %s
+            WHERE c.org_id = %s
+            GROUP BY 1, 2, 3
+        )
+        SELECT owner_name, count(*)::int, count(*) FILTER (WHERE satiyor)::int, count(*) FILTER (WHERE yeniledi)::int
+        FROM cust GROUP BY 1
+        """,
+        (RECO_PACKAGE, WON_STAGE, get_org_id()),
+    ).fetchall()
+    by = {str(r[0]): r for r in rows if r[0]}
+    total = sum(r[1] for r in rows)
+    out = []
+    for m in mentors:
+        _, n, sat, ren = by.get(m, (m, 0, 0, 0))
+        out.append(
+            {
+                "person": m,
+                "customers": n,
+                "satiyor": round(sat / n, 4) if n else None,
+                "yeniledi": round(ren / n, 4) if n else None,
+            }
+        )
+    out.sort(key=lambda r: -r["customers"])
+    return {
+        "kpis": MENTOR_KPIS,
+        "mentors": out,
+        "customers_total": total,
+        "customers_mentor": sum(r["customers"] for r in out),
+        "target_share": 0.15,
+        "cap_share": 0.25,
+    }
+
+
+def kpi_view(conn: psycopg.Connection, lines: list[Any], history: list[dict[str, Any]], today: date) -> dict[str, Any]:
+    """Pusula için: satış ekibinin geçen yıl başından geçen ay sonuna kadarki primi + mentor KPI'ları."""
+    active = [x for x in lines if x.active]
+    sellers = sorted({x.person for x in active if x.unit == "Satış"})
+    mentors = sorted({x.person for x in active if x.unit == "Mentor"})
+    salary: dict[str, float] = defaultdict(float)
+    for x in active:
+        if x.unit == "Satış" and x.currency == "TRY":
+            salary[x.person] += float(x.amount)
+    paid = {
+        (r["person"], r["month"]): r["amount"]
+        for r in history
+        if r["kind"] == "satis_prim" and r["currency"] == "TRY"
+    }
+    since = date(today.year, 1, 1)
+    until = date(today.year, today.month, 1) - timedelta(days=1)
+    audit = sales_audit(load_sales(conn, sellers, since, until), paid, dict(salary))
+    return {"sales": {**audit, "since": since, "until": until}, "mentor": mentor_baseline(conn, mentors)}

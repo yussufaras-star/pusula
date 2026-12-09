@@ -39,7 +39,7 @@ from pusula.db.models import (
     Money,
     SnapshotSection,
 )
-from pusula.finance import alerts, analytics, compass, drive, loans, payroll, platforms, store, tr_bills, views, weekly
+from pusula.finance import alerts, analytics, compass, drive, kpi, loans, payroll, platforms, store, tr_bills, views, weekly
 from pusula.finance.fx import load_fx
 from pusula.finance.snapshot import (
     SECTION_BY_KEY,
@@ -820,8 +820,9 @@ def compass_screen(company: str = views.ALL) -> Any:
         history = compass.load_history(conn)
         plan = compass.load_plan(conn)
         fx = load_fx(conn, COMPASS_FX_SINCE)
+        kpis = kpi.kpi_view(conn, lines, history, _now().date())
     view = compass.compass_view(lines, history, plan, fx, _scope(company, companies), _now().date())
-    return jsonable_encoder({**view, "fx_date": fx.latest_date(), "missing_fx": sorted(fx.missing)})
+    return jsonable_encoder({**view, "kpi": kpis, "fx_date": fx.latest_date(), "missing_fx": sorted(fx.missing)})
 
 
 @router.put("/compass/plan")

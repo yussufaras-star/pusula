@@ -721,7 +721,7 @@ export function mockFinance(method: string, url: string): unknown {
       prim_policy: extra.c_level ? ("yil_sonu" as const) : ["Satış", "Mentor"].includes(unit) ? ("kpi" as const) : ("maas" as const),
       prim_fold: !extra.c_level && extra.prim && !["Satış", "Mentor"].includes(unit) ? { prim_usd: extra.prim, share: 0.12, rule: rate, extra: rate - 0.12, floored: false } : null,
       converted: false,
-      market: extra.c_level ? null : { country: lines.every((l) => l.company_id === "gmbh") ? ("de" as const) : ("tr" as const), currency: "TRY", median: 60_000, own: 60_000, ratio: 1, label: "denk" as const, src: "örnek" },
+      market: extra.c_level ? null : { country: lines.every((l) => l.company_id === "gmbh") ? ("de" as const) : ("tr" as const), currency: "TRY", median: 60_000, own: 60_000, ratio: 1, label: "denk" as const, title: "Örnek ünvan", src: "örnek" },
     });
     const people = [
       person("Örnek Kurucu", "C-Level", "2022-04-07", "4 yıl 7 ay", 4, [ln(1, "tr", "bordro", "TRY", 28075.5, 0.3, 992, 1161, { asgari: true }), ln(2, "llc", "sozlesme", "USD", 4184, 0.062, 4184, 4443)], 0.089, ["Dövizle ödeniyor: TL karşılığı TÜFE kadar büyür → %8,9", "Asgari ücrete bağlı kısım yasal artışla (%30)"], { c_level: true, prim: 524, r26: 0.45 }),
