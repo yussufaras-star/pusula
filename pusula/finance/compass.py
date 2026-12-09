@@ -436,14 +436,14 @@ def cost_2026(lines: list[FinPayroll], fx: FxTable) -> dict[str, float]:
 # Pozisyon ortalaması, aylık. Türkiye: net TL (Kasım–Aralık 2026 maaş anketleri ve ilan
 # ortalamaları); Almanya: brüt EUR. Yıl değişince güncellenir.
 MARKET: dict[str, dict[str, Any]] = {
-    "Yazılım": {"tr": 95000, "src": "yazilimcimaaslari.org 2026 anketi, 1.223 kişi, net medyan"},
-    "Satış": {"tr": 45000, "src": "eleman.net 46.000, Yenibiriş 49.957, SecretCV 42.107 (prim hariç)"},
-    "Support": {"tr": 48000, "de": 3800, "src": "e-ticaret uzmanı: SecretCV 48.801, eleman.net 47.200; DE Kundenservice 2.900–4.800"},
-    "Support Manager": {"tr": 80000, "src": "müşteri hizmetleri müdürü: eleman.net 81.800 (61.200–128.700), kariyer.net 55.100"},
-    "Onboarding": {"tr": 48000, "de": 3800, "src": "e-ticaret uzmanı: SecretCV 48.801, eleman.net 47.200; DE Kundenservice 2.900–4.800"},
-    "Mentor": {"tr": 75000, "de": 4700, "src": "e-ticaret uzmanı / eğitmen: junior 35–55, kıdemli 85–120 bin (Mindset), ortalama 47–49 bin; DE Coach medyan 4.671 (gehalt.de)"},
-    "Pazarlama": {"tr": 58000, "src": "dijital pazarlama uzmanı: Yenibiriş 61.523, Biis 62.000, eleman.net 55.000"},
-    "Operasyon": {"tr": 47400, "src": "e-ticaret operasyon uzmanı: Yenibiriş 47.432"},
+    "Yazılım": {"title": "Yazılım geliştirici (tüm kıdemler)", "tr": 95000, "src": "yazilimcimaaslari.org 2026 anketi, 1.223 kişi, net medyan"},
+    "Satış": {"title": "Satış temsilcisi (telesatış)", "tr": 45000, "src": "eleman.net 46.000, Yenibiriş 49.957, SecretCV 42.107 (prim hariç)"},
+    "Support": {"title": "E-ticaret / müşteri destek uzmanı", "title_de": "Kundenservice-Mitarbeiter", "tr": 48000, "de": 3800, "src": "e-ticaret uzmanı: SecretCV 48.801, eleman.net 47.200; DE Kundenservice 2.900–4.800"},
+    "Support Manager": {"title": "Müşteri hizmetleri müdürü", "tr": 80000, "src": "müşteri hizmetleri müdürü: eleman.net 81.800 (61.200–128.700), kariyer.net 55.100"},
+    "Onboarding": {"title": "E-ticaret uzmanı (müşteri kurulum)", "title_de": "Kundenservice-Mitarbeiter", "tr": 48000, "de": 3800, "src": "e-ticaret uzmanı: SecretCV 48.801, eleman.net 47.200; DE Kundenservice 2.900–4.800"},
+    "Mentor": {"title": "E-ticaret danışmanı / eğitmen (kıdemli)", "title_de": "Business Coach", "tr": 75000, "de": 4700, "src": "e-ticaret uzmanı / eğitmen: junior 35–55, kıdemli 85–120 bin (Mindset), ortalama 47–49 bin; DE Coach medyan 4.671 (gehalt.de)"},
+    "Pazarlama": {"title": "Dijital pazarlama uzmanı", "tr": 58000, "src": "dijital pazarlama uzmanı: Yenibiriş 61.523, Biis 62.000, eleman.net 55.000"},
+    "Operasyon": {"title": "E-ticaret operasyon uzmanı", "tr": 47400, "src": "e-ticaret operasyon uzmanı: Yenibiriş 47.432"},
 }
 MARKET_BANDS = ((0.85, "düşük"), (1.15, "denk"), (1.5, "yüksek"), (float("inf"), "çok yüksek"))
 
@@ -458,14 +458,16 @@ def market_view(unit: str, c_level: bool, lines: list[FinPayroll], fx: FxTable) 
         if "de" not in ref:
             return None
         country, currency, median = "de", "EUR", float(ref["de"])
+        title = ref.get("title_de", ref["title"])
         own = sum(float(x.amount) if x.basis == "brut" else line_cost(x).brut for x in pay)
     else:
         country, currency, median = "tr", "TRY", float(ref["tr"])
+        title = ref["title"]
         try_usd = _usd(fx, "TRY")
         own = sum(float(x.amount) * _usd(fx, x.currency) / try_usd for x in pay) if try_usd else 0.0
     ratio = own / median
     label = next(name for limit, name in MARKET_BANDS if ratio < limit)
-    return {"country": country, "currency": currency, "median": median, "own": round(own, 2), "ratio": round(ratio, 3), "label": label, "src": ref["src"]}
+    return {"country": country, "currency": currency, "median": median, "own": round(own, 2), "ratio": round(ratio, 3), "label": label, "title": title, "src": ref["src"]}
 
 
 # --- geçmiş ----------------------------------------------------------------------------

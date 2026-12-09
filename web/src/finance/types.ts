@@ -580,7 +580,70 @@ export interface CompassMarket {
   own: number;
   ratio: number;
   label: "düşük" | "denk" | "yüksek" | "çok yüksek";
+  /** Piyasada denk düşen ünvan */
+  title: string;
   src: string;
+}
+
+export interface KpiSalesMonth {
+  person: string;
+  month: string;
+  /** Premium / Plus adedi */
+  counted: number;
+  /** o ay kazanılan tüm satışların cirosu, TL */
+  ciro: number;
+  rule_rate: number;
+  rule: number;
+  paid: number | null;
+  diff: number | null;
+  new_rate: number;
+  new: number;
+}
+
+export interface KpiSalesPerson {
+  person: string;
+  months: number;
+  counted_avg: number;
+  counted_max: number;
+  ciro_avg: number;
+  rule_avg: number;
+  new_avg: number;
+  paid_months: number;
+  paid_diff: number;
+  salary: number | null;
+  rule_share: number | null;
+  new_share: number | null;
+}
+
+export interface KpiPayload {
+  sales: {
+    since: string;
+    until: string;
+    months: KpiSalesMonth[];
+    people: KpiSalesPerson[];
+    rule_tiers: { from: number; rate: number }[];
+    new_tiers: { from: number; rate: number }[];
+    totals: {
+      counted_median: number | null;
+      counted_max: number | null;
+      top_tier_months: number;
+      rule_total: number;
+      new_total: number;
+      new_change: number | null;
+      paid_total: number;
+      paid_rule_total: number;
+      paid_months: number;
+      unpaid_months: number;
+    };
+  };
+  mentor: {
+    kpis: { key: string; name: string; weight: number; measure: string; target: string; source: string }[];
+    mentors: { person: string; customers: number; satiyor: number | null; yeniledi: number | null }[];
+    customers_total: number;
+    customers_mentor: number;
+    target_share: number;
+    cap_share: number;
+  };
 }
 
 export interface CompassQuarter {
@@ -611,6 +674,7 @@ export interface CompassPayload {
     asgari_net_27: number;
   };
   people: CompassPerson[];
+  kpi?: KpiPayload;
   companies: { company_id: CompanyId; headcount: number; staff: number; cost_usd: number; cost27_usd: number; rate_local: number; median_rate: number | null }[];
   totals: {
     /** 2026 aylık ortalama işveren maliyeti, her ay o ayın kuruyla */
