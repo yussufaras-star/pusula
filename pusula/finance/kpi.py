@@ -5,8 +5,8 @@ göre oran (25 altı %2,5 · 25–29 %3 · 30+ %5) × o ay kazanılan tüm satı
 Ödenen prim fin_comp_history (satis_prim, TL) ile ay ay karşılaştırılır.
 
 Öneri (9 Aralık 2026): 2026'da kimse 25 adede ulaşmadı (aylık medyan 10, en yüksek
-22), kademe hiç çalışmadı ve prim düz %2,5 komisyona döndü. Önerilen kademeler
-ulaşılabilir eşiklerle düşük ayı az, çok satan ayı çok öder; taban ciro aynı.
+22), kademe hiç çalışmadı ve prim düz %2,5 komisyona döndü. Amaç ekibi yukarı çekmek:
+üç kademe, ortanca ay (10) eşiği, ekibin bildiği %5 18 adette geri gelir.
 
 Mentor: atama mağaza bazında (Zoho Stores, pusula.ingest.crm_stores). Mentor başına
 mağaza, ücretli paket, siparişli mağaza ve sipariş artışı bugünkü değer olarak gösterilir.
@@ -26,7 +26,7 @@ from pusula.config import get_org_id
 from pusula.sifir_satis import WON_STAGE
 
 # (en az adet, oran %) büyükten küçüğe
-PROPOSED_TIERS: tuple[tuple[int, float], ...] = ((20, 4.5), (15, 3.5), (8, 2.5), (0, 1.5))
+PROPOSED_TIERS: tuple[tuple[int, float], ...] = ((18, 5.0), (10, 3.5), (0, 2.0))
 
 # Mentor KPI önerisi: çeyreklik ödeme, hedef prim maaşın %15'i, tavan %25.
 # Ölçü birimi mağaza: Zoho Stores'ta her mağazanın mentoru "Store Growth Owner".

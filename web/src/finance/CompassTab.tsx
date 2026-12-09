@@ -941,9 +941,9 @@ function SalesPrim({ data }: { data: CompassPayload }) {
         <h3 className="cp-sub">{data.year} önerisi</h3>
         <ol className="cp-points">
           <li>
-            <b>Ulaşılabilir kademe:</b> {tierText(k.new_tiers)} (Premium / Plus adedi, oran yine o ayın tüm cirosuna). Ortanca ay bugünkü %2,5'te kalır; zayıf
-            ay daha az, çok satılan ay daha çok kazanır. 2026 satışlarıyla toplam prim {pct(t.new_change)} ({tl(t.new_total - t.rule_total)}, {k.months.length}{" "}
-            temsilci-ay); artışın tamamı 15+ satılan aylardan gelir.
+            <b>Üç kademe, amaç ekibi yukarı çekmek:</b> {tierText(k.new_tiers)} (Premium / Plus adedi, oran yine o ayın tüm cirosuna). Eşik ortanca ay (10):
+            altında kalan ay bugünkünden az, üstündeki her ay daha çok kazanır; ekibin bildiği %5 ulaşılabilir bir hedefe (18) döner. 2026 satışlarıyla
+            toplam prim {pct(t.new_change)} ({tl(t.new_total - t.rule_total)}, {k.months.length} temsilci-ay); ekip yukarı çıktıkça ciro da birlikte artar.
           </li>
           <li>
             <b>İade düşülür:</b> 30 gün içinde iade edilen satışın primi sonraki aydan düşülür.
