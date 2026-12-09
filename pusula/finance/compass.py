@@ -8,8 +8,9 @@ Kurallar (yıl bazlı, 1 Ocak'ta yürürlüğe girer):
 - Türkiye'de yaşayıp döviz alanın artışı TL karşılığı TÜFE kadar büyüyecek
   şekilde: (1 + TÜFE) / (1 + TL'nin değer kaybı) − 1.
 - Asgari ücrete bağlı satırlar (asgari ücretli bordro, Bağ-Kur) yasal artışı alır.
-  Asgari ücret + döviz paketi olanların toplamı döviz
-  kuralıyla büyür; AŞ payı yasal artışı alır, döviz payı kalanı tamamlar.
+- AŞ asgari ücret + döviz paketi (kurucular, Erkam): sözleşmeli gibi, USD paketi
+  olarak değerlendirilir. Paket döviz kuralıyla büyür; AŞ'den yatan kısım paketten
+  düşülür, LLC'den kalanı ödenir.
 - Kıdem: ilk yıldan sonraki her tam yıl için ek puan (tavanlı); 2026'da girenlerin
   taban artışı çalışılan aya oranlanır (maaşları giriş ayının fiyatlarıyla kuruldu).
 - Kişiye özel karar (zam yok, eşitlik düzeltmesi) kuralı geçersiz kılar.
@@ -342,6 +343,11 @@ def plan_person(
         rate = target / total0 - 1  # paket döviz cinsinden büyür
     converted = any(x["new_currency"] != x["currency"] for x in out_lines)
 
+    market = market_view(unit, c_level, lines, fx)
+    if package and market and try_usd_now:
+        # Paket USD sözleşme gibi: piyasa da USD karşılığıyla
+        market = {**market, "currency": "USD", "median": round(market["median"] * try_usd_now, 2), "own": round(total0, 2)}
+
     # Gerekçe
     if own.pct is not None:
         reasons.append(f"Karar: {_pct(own.pct)}" + (f" — {own.note}" if own.note else ""))
@@ -353,7 +359,12 @@ def plan_person(
             reasons.append(f"Türkiye tabanı {_pct(p.tr)} (TÜFE)")
         if converted:
             reasons.append(f"LLC'den USD'ye bağlandı: bugünkü dolar karşılığına {_pct(usd_step * (1 + p.tr) - 1)} = yıl ortalamasında TL'de TÜFE")
-        if fx_lines:
+        if package:
+            pct_txt = _pct(p.c_level_usd) + " (kurucu kararı)" if c_level and p.c_level_usd is not None else _pct(target / total0 - 1)
+            usd_txt = lambda v: f"${v:,.0f}".replace(",", ".")  # noqa: E731
+            reasons.append(f"Sözleşmeli, USD paketi {usd_txt(total0)} → {usd_txt(target)}: {pct_txt}")
+            reasons.append("AŞ'den yatan asgari ücret paketin içinde: dolar tutarından düşülür, kalanı LLC'den")
+        elif fx_lines:
             if c_level and p.c_level_usd is not None:
                 reasons.append(f"C-Level döviz paketi {_pct(p.c_level_usd)} (kurucu kararı)")
             else:
@@ -375,7 +386,7 @@ def plan_person(
             reasons.append(own.note)
     if bagkur_end:
         reasons.append("Şirketin ödediği Bağ-Kur 2027'de biter; kişi kendisi öder")
-    if has_asgari and not all(_is_bagkur(x) for x in lines if _is_asgari(x)):
+    if has_asgari and not package and not all(_is_bagkur(x) for x in lines if _is_asgari(x)):
         reasons.append(f"Asgari ücrete bağlı kısım yasal artışla ({_pct(asgari)})")
     if policy == "kpi":
         reasons.append("Prim ayrı: 2027'de KPI'ya bağlı")
@@ -403,7 +414,8 @@ def plan_person(
         "prim_policy": policy,
         "prim_fold": fold,
         "converted": converted,
-        "market": market_view(unit, c_level, lines, fx),
+        "market": market,
+        "package": {"usd_now": round(total0, 2), "usd_27": round(target, 2)} if package else None,
     }
 
 

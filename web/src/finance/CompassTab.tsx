@@ -473,12 +473,19 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
                     </td>
                     <td>{p.kidem}</td>
                     <td>
-                      {p.lines.map((l) => (
-                        <div key={l.id}>
-                          {payText(l, l.amount)}
-                          {l.meal ? <div className="sub">+ {money(l.meal, "TRY")} multinet</div> : null}
+                      {p.package ? (
+                        <div>
+                          <b>{usd(p.package.usd_now)}</b> paket
+                          <div className="sub">AŞ {p.lines.map((l) => payText(l, l.amount)).join(" + LLC ")}</div>
                         </div>
-                      ))}
+                      ) : (
+                        p.lines.map((l) => (
+                          <div key={l.id}>
+                            {payText(l, l.amount)}
+                            {l.meal ? <div className="sub">+ {money(l.meal, "TRY")} multinet</div> : null}
+                          </div>
+                        ))
+                      )}
                     </td>
                     <td className="num">{p.prim_2026_usd ? usd(p.prim_2026_usd) : "—"}</td>
                     <td>
@@ -489,8 +496,14 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
                       <b>{pct(p.rate)}</b>
                     </td>
                     <td>
+                      {p.package ? (
+                        <div>
+                          <b>{usd(p.package.usd_27)}</b> paket
+                          <div className="sub">AŞ payı asgari ücretle, kalanı LLC</div>
+                        </div>
+                      ) : null}
                       {p.lines.map((l) => (
-                        <div key={l.id}>
+                        <div key={l.id} className={p.package ? "sub" : undefined}>
                           {l.new_amount === 0 && l.amount ? <span className="muted">{l.label ?? "ödeme"} biter</span> : payText(l, l.new_amount, l.new_currency)}
                           {l.new_currency !== l.currency ? <span className="badge neutral">USD'ye bağlandı</span> : null}
                           {l.new_meal ? <div className="sub">+ {money(l.new_meal, "TRY")} multinet</div> : null}
@@ -609,7 +622,7 @@ function Notes({ data }: { data: CompassPayload }) {
               <b>Kurucular ve C-Level: yerellik.</b>{" "}
               {founders.length ? (
                 <>
-                  Türkiye'deki kurucular ({founders.map((x) => x.person.split(" ")[0]).join(", ")}): AŞ asgari payı yasal artışla, USD paketi TL alım gücünü korur;
+                  Türkiye'deki kurucular ({founders.map((x) => x.person.split(" ")[0]).join(", ")}): sözleşmeli gibi USD paketiyle değerlendirilir, AŞ'den yatan asgari ücret paketten düşülür;
                   paket toplamda {pct(founders[0].rate)}.{" "}
                 </>
               ) : null}
