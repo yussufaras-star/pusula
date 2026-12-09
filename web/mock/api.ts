@@ -677,12 +677,12 @@ export function mockApi(method: string, url: string): unknown {
         { key: "kartal", ad: "Kartallar", ikon: "🦅", slogan: "Yüksekten bakar, ilk vuran olur", puan: 6, bugun: 1, tahmin: 18.6, seri: a,
           uyeler: [{ rep_id: "r1", ad: "Abdullah", puan: 4, bugun: 1 }, { rep_id: "r2", ad: "Serkan", puan: 2, bugun: 0 }] },
         { key: "rexven", ad: "Rexvenistler", ikon: "🚀", slogan: "Rexven ruhu, durmak yok", puan: 3, bugun: 0, tahmin: 9.3, seri: b,
-          uyeler: [{ rep_id: "r3", ad: "Ayşe Miray", puan: 2, bugun: 0 }, { rep_id: "r4", ad: "Beytullah", puan: 1, bugun: 0 }] },
+          uyeler: [{ rep_id: "r5", ad: "Ayşe", puan: 1, bugun: 0 }, { rep_id: "r3", ad: "Miray", puan: 1, bugun: 0 }, { rep_id: "r4", ad: "Beytullah", puan: 1, bugun: 0 }] },
       ],
       akis: [
         { ad: "Abdullah", takim: "kartal", ikon: "🦅", gun: "2026-12-09" },
         { ad: "Serkan", takim: "kartal", ikon: "🦅", gun: "2026-12-08" },
-        { ad: "Ayşe Miray", takim: "rexven", ikon: "🚀", gun: "2026-12-07" },
+        { ad: "Miray", takim: "rexven", ikon: "🚀", gun: "2026-12-07" },
         { ad: "Abdullah", takim: "kartal", ikon: "🦅", gun: "2026-12-05" },
       ],
     };

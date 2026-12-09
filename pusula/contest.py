@@ -58,7 +58,11 @@ CONTESTS: dict[str, Contest] = {
                 ad="Rexvenistler",
                 ikon="🚀",
                 slogan="Rexven ruhu, durmak yok",
-                uyeler=(("6847331000013182011", "Ayşe Miray"), ("6847331000057509001", "Beytullah")),
+                uyeler=(
+                    ("6847331000013140001", "Ayşe"),
+                    ("6847331000013182011", "Miray"),
+                    ("6847331000057509001", "Beytullah"),
+                ),
             ),
         ),
     ),
