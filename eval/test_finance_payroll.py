@@ -122,3 +122,10 @@ def test_create_validates_and_whitelists(client) -> None:
     assert client.post("/api/finance/payroll", json={**ok, "company_id": "llc"}).status_code == 400
     assert client.post("/api/finance/payroll", json={**ok, "salary": 1}).status_code == 400
     assert client.post("/api/finance/payroll", json={**ok, "amount": -1}).status_code == 400
+
+
+def test_gmbh_minijob() -> None:
+    # 560 € brüt minijob: çalışan %3,6 emeklilik payı (539,84 net), işveren götürü
+    cost = line_cost(_line(company_id="gmbh", currency="EUR", amount=Decimal("539.84"), basis="net", label="Minijob"))
+    assert round(cost.brut, 2) == 560 and round(cost.net, 2) == 539.84
+    assert round(cost.employer, 2) == round(560 * 0.3147, 2)
