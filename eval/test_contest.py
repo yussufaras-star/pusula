@@ -10,7 +10,7 @@ GAME = Contest(
     odul="Büyük Ödül",
     takimlar=(
         Team("a", "Kartallar", "🦅", "", (("r1", "Abdullah"), ("r2", "Serkan"))),
-        Team("b", "Rexvenistler", "🚀", "", (("r3", "Ayşe Miray"), ("r4", "Beytullah"))),
+        Team("b", "Rexvenistler", "🚀", "", (("r3", "Miray"), ("r4", "Beytullah"), ("r5", "Ayşe"))),
     ),
 )
 
@@ -19,10 +19,10 @@ def test_december_2026_teams() -> None:
     game = contest_for(DEC)
     assert game is not None and game.odul == "Büyük Ödül"
     teams = {t.ad: [name for _, name in t.uyeler] for t in game.takimlar}
-    assert teams == {"Kartallar": ["Abdullah", "Serkan"], "Rexvenistler": ["Ayşe Miray", "Beytullah"]}
+    assert teams == {"Kartallar": ["Abdullah", "Serkan"], "Rexvenistler": ["Ayşe", "Miray", "Beytullah"]}
     # Takım üyeleri farklı kişiler.
     ids = [rid for t in game.takimlar for rid, _ in t.uyeler]
-    assert len(set(ids)) == 4
+    assert len(set(ids)) == 5
     assert contest_for(date(2026, 11, 1)) is None and "2026-12" in CONTESTS
 
 
@@ -47,7 +47,7 @@ def test_team_score_is_member_sum_and_outsiders_ignored() -> None:
     assert a["tahmin"] == round(3 / 8 * 26, 1)
     # Kümülatif eğri 1 Aralık'tan bugüne.
     assert len(a["seri"]) == 9 and a["seri"][-1] == 3 and a["seri"][2] == 1
-    assert [f["ad"] for f in b["akis"]][:2] == ["Abdullah", "Ayşe Miray"]
+    assert [f["ad"] for f in b["akis"]][:2] == ["Abdullah", "Miray"]
 
 
 def test_tie_has_no_leader() -> None:
