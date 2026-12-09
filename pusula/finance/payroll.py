@@ -12,6 +12,8 @@ Satırlar (fin_payroll) ödeme kanalıdır; bir kişinin birden çok satırı ol
                   yayılır). Kıdem karşılığı brüt/12, kıdem tavanıyla sınırlı.
 - bordro / gmbh : Almanya bordrosu. Vergi sınıfı I, kilise vergisi yok, çocuksuz;
                   §32a tarifesi, 2026 sigorta tavanları, U1/U2/BG ek yükü.
+                  Brüt minijob sınırındaysa (2026: 603 €) minijob: çalışan yalnız
+                  %3,6 emeklilik payı öder, işveren götürü ~%31,5.
 - sozlesme      : fatura / sözleşme / freelancer. Maliyet ödenen tutardır.
 
 Parametreler tek yerde (TR, DE); yıl değişince burası güncellenir.
@@ -168,6 +170,9 @@ class DeParams:
     an: dict[str, float] = field(default_factory=lambda: {"rv": 0.093, "av": 0.013, "kv": 0.0875, "pv": 0.024})
     ag: dict[str, float] = field(default_factory=lambda: {"rv": 0.093, "av": 0.013, "kv": 0.0875, "pv": 0.018})
     umlagen: float = 0.02  # U1/U2/Insolvenz/BG
+    minijob: float = 603.0  # minijob sınırı (aylık brüt)
+    minijob_an: float = 0.036  # çalışanın emeklilik payı
+    minijob_ag: float = 0.3147  # RV 15 + KV 13 + götürü vergi 2 + U1/U2/Insolvenz
 
 
 DE = DeParams()
@@ -190,6 +195,8 @@ def _de_gelir_vergisi(zve: float) -> float:
 
 
 def de_brut_to_net(brut: float, p: DeParams = DE) -> float:
+    if brut <= p.minijob:
+        return brut * (1 - p.minijob_an)
     rv, kv = min(brut, p.bbg_rv), min(brut, p.bbg_kv)
     sosyal = rv * (p.an["rv"] + p.an["av"]) + kv * (p.an["kv"] + p.an["pv"])
     vorsorge = 12 * (rv * p.an["rv"] + kv * (p.an["kv"] + p.an["pv"]))
@@ -207,6 +214,13 @@ def _net_to_brut(net: float, to_net: Any) -> float:
         else:
             hi = mid
     return (lo + hi) / 2
+
+
+def de_net_to_brut(net: float, p: DeParams = DE) -> float:
+    # minijob ile normal bordro arasında net sıçrar; önce minijob aralığı
+    if net <= p.minijob * (1 - p.minijob_an):
+        return net / (1 - p.minijob_an)
+    return _net_to_brut(net, lambda b: de_brut_to_net(b, p))
 
 
 # --- satır maliyeti --------------------------------------------------------------------
@@ -231,10 +245,12 @@ def line_cost(line: FinPayroll, tr: TrParams = TR, de: DeParams = DE) -> LineCos
     if line.kind == "sozlesme":
         return LineCost(amount, amount, 0.0, 0.0, meal, 0.0, amount + meal)
     if line.company_id == "gmbh":
-        brut = amount if line.basis == "brut" else _net_to_brut(amount, lambda b: de_brut_to_net(b, de))
+        brut = amount if line.basis == "brut" else de_net_to_brut(amount, de)
         net = de_brut_to_net(brut, de)
         rv, kv = min(brut, de.bbg_rv), min(brut, de.bbg_kv)
         employer = rv * (de.ag["rv"] + de.ag["av"]) + kv * (de.ag["kv"] + de.ag["pv"]) + brut * de.umlagen
+        if brut <= de.minijob:
+            employer = brut * de.minijob_ag
         return LineCost(net, brut, brut - net, employer, meal, 0.0, brut + employer + meal)
     brut = amount if line.basis == "brut" else _net_to_brut(amount, lambda b: tr_brut_to_net(b, tr))
     net = tr_brut_to_net(brut, tr)
