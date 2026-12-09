@@ -51,3 +51,16 @@ def test_kpi_view_picks_sales_and_mentors(monkeypatch) -> None:
     assert out["mentor"] == {"mentors": ["M"]}
     s = out["sales"]["people"][0]
     assert s["salary"] == 30000 and s["paid_diff"] == 0
+
+
+def test_store_row_mentor_is_growth_owner() -> None:
+    from pusula.ingest.crm_stores import row_from_record
+
+    row = row_from_record(
+        {
+            "id": "1", "Name": "Shop", "Owner": {"id": "9", "name": "Okan Tıraş"}, "Owner1": {"id": "5", "name": "Ali"},
+            "Paket": "Premium", "Orders": 12, "Tamamlanan_Meet": None, "Abonelik_Biti": "2027-07-16", "Created_Time": "2026-12-08T16:21:20+03:00",
+        }
+    )
+    assert row[:6] == ("1", "Shop", "9", "Okan Tıraş", "5", "Ali")
+    assert row[9] == "Premium" and row[10] == 12 and row[12] is None and row[14] == date(2027, 7, 16)

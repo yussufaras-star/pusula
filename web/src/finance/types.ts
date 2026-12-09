@@ -641,9 +641,19 @@ export interface KpiPayload {
   };
   mentor: {
     kpis: { key: string; name: string; weight: number; measure: string; target: string; source: string }[];
-    mentors: { person: string; customers: number; satiyor: number | null; yeniledi: number | null }[];
-    customers_total: number;
-    customers_mentor: number;
+    /** Zoho Stores: mağazanın mentoru (Store Growth Owner) başına */
+    mentors: {
+      person: string;
+      /** fin_payroll'da Mentor biriminde mi */
+      mentor: boolean;
+      stores: number;
+      paid: number | null;
+      ordered: number | null;
+      orders_median: number;
+      meet: number;
+      grew_30d: number | null;
+    }[];
+    stores_total: number;
     target_share: number;
     cap_share: number;
   };
