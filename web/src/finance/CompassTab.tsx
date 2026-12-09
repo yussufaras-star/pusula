@@ -69,7 +69,7 @@ export function CompassTab(props: TabProps) {
       <PlanList data={data} onEdit={setEditing} />
       <RaiseSummary data={data} />
       <Notes data={data} />
-      <Seniority data={data} />
+      {data.params.kidem_step ? <Seniority data={data} /> : null}
       <Bonus data={data} />
       <SalesPrim data={data} />
       <MentorKpi data={data} />
@@ -485,14 +485,32 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
                         ))
                       )}
                     </td>
-                    <td className="num">{p.prim_2026_usd ? usd(p.prim_2026_usd) : "—"}</td>
+                    <td className="num">
+                      {p.c_level ? (
+                        <>
+                          {p.prim_12m_usd ? usd(p.prim_12m_usd) : "—"}
+                          <div className="sub">son 12 ay</div>
+                        </>
+                      ) : p.prim_2026_usd ? (
+                        usd(p.prim_2026_usd)
+                      ) : (
+                        "—"
+                      )}
+                    </td>
                     <td>
                       {pr.main}
                       {pr.sub ? <div className="sub">{pr.sub}</div> : null}
                     </td>
                     <td className="num">
-                      <b>{pct(p.rate_tl ?? p.rate)}</b>
-                      {p.rate_tl != null && Math.abs(p.rate_tl - p.rate) > 0.0005 ? (
+                      {p.open ? (
+                        <>
+                          <b>—</b>
+                          <div className="sub">elle girilir</div>
+                        </>
+                      ) : (
+                        <b>{pct(p.rate_tl ?? p.rate)}</b>
+                      )}
+                      {p.open ? null : p.rate_tl != null && Math.abs(p.rate_tl - p.rate) > 0.0005 ? (
                         <div className="sub">
                           {p.lines.some((l) => l.new_currency === "USD") ? "USD" : "EUR"} {pct(p.rate)}
                         </div>
@@ -501,13 +519,15 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
                       ) : null}
                     </td>
                     <td>
-                      {p.package ? (
+                      {p.open ? (
+                        <span className="muted">“Ayarla”dan zam yüzdesi girin</span>
+                      ) : p.package ? (
                         <div>
                           <b>{usd(p.package.usd_27)}</b> paket
                           <div className="sub">AŞ payı asgari ücretle, kalanı LLC</div>
                         </div>
                       ) : null}
-                      {p.lines.map((l) => (
+                      {p.open ? null : p.lines.map((l) => (
                         <div key={l.id} className={p.package ? "sub" : undefined}>
                           {l.new_amount === 0 && l.amount ? <span className="muted">{l.label ?? "ödeme"} biter</span> : payText(l, l.new_amount, l.new_currency)}
                           {l.new_currency !== l.currency ? <span className="badge neutral">USD'ye bağlandı</span> : null}
@@ -625,15 +645,10 @@ function Notes({ data }: { data: CompassPayload }) {
           </li>
           {founders.length || de.length ? (
             <li>
-              <b>Kurucular ve C-Level: yerellik.</b>{" "}
-              {founders.length ? (
-                <>
-                  Türkiye'deki kurucular ({founders.map((x) => x.person.split(" ")[0]).join(", ")}): sözleşmeli gibi USD paketiyle değerlendirilir, AŞ'den yatan asgari ücret paketten düşülür;
-                  paket toplamda {pct(founders[0].rate)}.{" "}
-                </>
-              ) : null}
-              {de.length ? <>Almanya'dakiler ({de.map((x) => x.person.split(" ")[0]).join(", ")}): Almanya tabanı {pct(p.de, 0)}. </> : null}
-              Aylık prim yok; yıl sonunda kârdan toplu prim.
+              <b>C-Level: zam elle girilir.</b> Kural önerisi yok; listede son 12 ayın aylık prim ortalaması referans olarak durur, zam “Ayarla”dan
+              yazılır. Türkiye'deki kurucular ({founders.map((x) => x.person.split(" ")[0]).join(", ")}) sözleşmeli USD paketiyle değerlendirilir; AŞ'den yatan
+              asgari ücret paketten düşülür, girilen yüzde paketin tamamına uygulanır.
+              {de.length ? <> Almanya'dakiler: {de.map((x) => x.person.split(" ")[0]).join(", ")}.</> : null} Aylık prim yok; yıl sonunda kârdan toplu prim.
             </li>
           ) : null}
           <li>

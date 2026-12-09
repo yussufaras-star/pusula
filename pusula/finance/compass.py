@@ -5,8 +5,10 @@ Maaşları takip etmez; 2027 zammını kurallarla önerir ve gerekçesini yazar.
 Kurallar (yıl bazlı, 1 Ocak'ta yürürlüğe girer):
 - Ülke tabanı: Türkiye'de yaşayan (AŞ bordrosu, LLC TL sözleşmesi) beklenen
   TÜFE kadar; Almanya'da yaşayan (GmbH) Almanya artışı kadar.
-- Türkiye'de yaşayıp döviz alanın artışı TL karşılığı TÜFE kadar büyüyecek
-  şekilde: (1 + TÜFE) / (1 + TL'nin değer kaybı) − 1.
+- Türkiye'de yaşayıp döviz alanın artışı, eline geçenin TL karşılığı 2026
+  ortalamasından 2027 ortalamasına TÜFE kadar büyüyecek şekilde (TL alanla aynı ölçü).
+- Almanya'da yaşayan: yalnız Almanya tabanı; oranlama ve prim katma yok.
+- C-Level: kural önerisi yok, zam elle girilir; son 12 ay prim ortalaması referans.
 - Asgari ücrete bağlı satırlar (asgari ücretli bordro, Bağ-Kur) yasal artışı alır.
 - AŞ asgari ücret + döviz paketi (kurucular, Erkam): sözleşmeli gibi, USD paketi
   olarak değerlendirilir. Paket döviz kuralıyla büyür; AŞ'den yatan kısım paketten
@@ -239,11 +241,14 @@ def plan_person(
     try_usd_now = _usd(fx, "TRY")
     usd_step = try_usd_27 / try_usd_now if try_usd_now else 1.0  # TL → USD bağlanınca 2027 kuru
     policy = prim_policy(unit, c_level, p)
+    germany = all(x.company_id == "gmbh" for x in lines if not _is_asgari(x))
+    # C-Level: kural önerisi yok, zam elle girilir (Ayarla)
+    open_ = c_level and own.pct is None
     reasons: list[str] = []
 
     # Kişiye ait çarpanlar (asgari satırlara uygulanmaz)
     prorate = 1.0
-    if start and start >= date(PLAN_YEAR - 1, 1, 1):
+    if start and start >= date(PLAN_YEAR - 1, 1, 1) and not germany:
         prorate = min(1.0, _months_between(start, on) / 12)
     bonus = 0.0 if c_level else p.kidem_step * min(max(years - 1, 0), p.kidem_cap)
 
@@ -267,7 +272,8 @@ def plan_person(
     # (2026 maaş + prim toplamı korunur). Kişiye özel düzeltme bunun üstüne.
     fold: dict[str, Any] | None = None
     usd_floor = False
-    if policy == "maas" and prim_usd and own.pct is None and not package:
+    # Almanya: yalnız Almanya tabanı, 2026 primi maaşa katılmaz
+    if policy == "maas" and prim_usd and own.pct is None and not package and not germany:
         i = _main_index(lines, fx)
         line = lines[i]
         amount = float(line.amount)
@@ -300,6 +306,8 @@ def plan_person(
     for idx, line in enumerate(lines):
         if bagkur_end and _is_bagkur(line):
             rates[idx] = -1.0
+    if open_:
+        rates = {idx: 0.0 for idx in rates}
     if package:
         # Toplam döviz paketi büyür; AŞ asgari payı yasal artışla, döviz payı kalanla
         fx_line = fx_lines[0]
@@ -307,8 +315,24 @@ def plan_person(
         as_line = next(x for x in lines if _is_asgari(x))
         total0 = float(fx_line.amount) + float(as_line.amount) * try_usd_now / rate_fx
         target = total0 * (1 + rates[lines.index(fx_line)])
-        new_as = float(as_line.amount) * (1 + asgari) * try_usd_27 / rate_fx
-        rates[lines.index(fx_line)] = (target - new_as) / float(fx_line.amount) - 1 if float(fx_line.amount) else 0.0
+        if not open_:
+            new_as = float(as_line.amount) * (1 + asgari) * try_usd_27 / rate_fx
+            rates[lines.index(fx_line)] = (target - new_as) / float(fx_line.amount) - 1 if float(fx_line.amount) else 0.0
+
+    # Türkiye'de yaşayıp dövizle alan: eline geçenin TL karşılığı 2026 ortalamasından 2027
+    # ortalamasına TL alanla aynı oranda büyür (döviz satırı bunu tamamlar)
+    if fx_lines and not germany and not open_ and own.pct is None and fold is None and try_usd_27:
+        tl_26 = sum(float(x.amount) * _try_avg_2026(fx, x.currency, start, today) for x in lines)
+        goal = tl_26 * (1 + p.tr * prorate + bonus) * (1 + own.adj)
+        tl_try = sum(float(x.amount) * (1 + rates[i]) for i, x in enumerate(lines) if x not in fx_lines)
+        tl_fx = sum(float(x.amount) * _usd(fx, x.currency) / try_usd_27 for x in fx_lines)
+        if tl_fx:
+            k = (goal - tl_try) / tl_fx
+            for x in fx_lines:
+                rates[lines.index(x)] = k - 1
+            if package:
+                fx_line = fx_lines[0]
+                target = float(fx_line.amount) * k + float(as_line.amount) * (1 + rates[lines.index(as_line)]) * try_usd_27 / _usd(fx, fx_line.currency)
 
     out_lines = []
     cost_now = cost_27 = value_now = value_27 = 0.0
@@ -376,12 +400,14 @@ def plan_person(
         market = {**market, "currency": "USD", "median": round(market["median"] * try_usd_now, 2), "own": round(total0, 2)}
 
     # Gerekçe
-    if own.pct is not None:
+    if open_:
+        reasons.append("Zam elle girilir: “Ayarla”dan yüzde yazın (kural önerisi yok)")
+    elif own.pct is not None:
         reasons.append(f"Karar: {_pct(own.pct)}" + (f" — {own.note}" if own.note else ""))
     else:
         countries = {"gmbh" if x.company_id == "gmbh" else "tr" for x in lines if not _is_asgari(x)}
         if "gmbh" in countries:
-            reasons.append(f"Almanya tabanı {_pct(p.de)}")
+            reasons.append(f"Almanya tabanı {_pct(p.de)}" + (" (2026 primi maaşa katılmaz)" if germany and prim_usd and policy == "maas" else ""))
         if any(x.company_id != "gmbh" and x.currency == "TRY" and not _is_asgari(x) for x in lines):
             reasons.append(f"Türkiye tabanı {_pct(p.tr)} (TÜFE)")
         if converted:
@@ -413,7 +439,7 @@ def plan_person(
             reasons.append(own.note)
     if bagkur_end:
         reasons.append("Şirketin ödediği Bağ-Kur 2027'de biter; kişi kendisi öder")
-    if has_asgari and not package and not all(_is_bagkur(x) for x in lines if _is_asgari(x)):
+    if has_asgari and not package and not open_ and not all(_is_bagkur(x) for x in lines if _is_asgari(x)):
         reasons.append(f"Asgari ücrete bağlı kısım yasal artışla ({_pct(asgari)})")
     if policy == "kpi":
         reasons.append("Prim ayrı: 2027'de KPI'ya bağlı")
@@ -431,13 +457,14 @@ def plan_person(
         "companies": sorted({x.company_id for x in lines}),
         "lines": out_lines,
         "rate": round(rate, 4),
-        "rate_tl": rate_tl,
+        "rate_tl": None if open_ else rate_tl,
+        "open": open_,
         "cost_usd": round(cost_now, 2),
         "cost27_usd": round(cost_27, 2),
         "value_usd": round(value_now, 2),
         "reasons": reasons,
         "plan": own.model_dump(),
-        "germany": all(x.company_id == "gmbh" for x in lines if not _is_asgari(x)),
+        "germany": germany,
         "kinds": "+".join(sorted({x.kind for x in lines if not _is_asgari(x)})),
         "prim_policy": policy,
         "prim_fold": fold,
@@ -563,13 +590,21 @@ def history_view(rows: list[dict[str, Any]], fx: FxTable) -> dict[str, Any]:
         for person, by in prim_by_person.items()
         if any(m.year == PLAN_YEAR - 1 for m in by)
     }
+    # Son 12 ay (prim kaydının son ayına kadar) ortalama aylık prim: C-Level'a referans
+    last = max((m for by in prim_by_person.values() for m in by), default=None)
+    first12 = date(last.year - 1, last.month, 1) if last else None
+    prim_12m = {}
+    for person, by in prim_by_person.items():
+        ms = [m for m in by if first12 and first12 < m <= last]
+        if ms:
+            prim_12m[person] = round(sum(by[m] for m in ms) / len(ms), 2)
     dec, jan = date(PLAN_YEAR - 2, 12, 1), date(PLAN_YEAR - 1, 1, 1)
     raise_2026 = {
         person: {"old": by[dec], "new": by[jan], "rate": round(by[jan] / by[dec] - 1, 4)}
         for person, by in paket.items()
         if by.get(dec) and by.get(jan)
     }
-    return {"months": month_rows, "quarters": quarter_rows, "prim_2026": prim_2026, "raise_2026": raise_2026}
+    return {"months": month_rows, "quarters": quarter_rows, "prim_2026": prim_2026, "prim_12m": prim_12m, "raise_2026": raise_2026}
 
 
 def _norm(name: str) -> str:
@@ -607,6 +642,7 @@ def compass_view(
     cost26 = cost_2026(lines, fx)
     norm_prim = {_norm(k): v for k, v in hist["prim_2026"].items()}
     norm_raise = {_norm(k): v for k, v in hist["raise_2026"].items()}
+    norm_12m = {_norm(k): v for k, v in hist["prim_12m"].items()}
 
     people = []
     for person, plines in by_person.items():
@@ -615,6 +651,7 @@ def compass_view(
         prim = norm_prim.get(_norm(person))
         row = plan_person(person, plines, plan, fx, kur_artis, try_usd_27, today, prim or 0.0)
         row["prim_2026_usd"] = prim
+        row["prim_12m_usd"] = norm_12m.get(_norm(person))
         row["raise_2026"] = norm_raise.get(_norm(person))
         people.append(row)
 
