@@ -326,6 +326,8 @@ def plan_person(
                 "basis": line.basis,
                 "label": line.label,
                 "amount": round(amount, 2),
+                "meal": round(float(line.meal), 2),
+                "new_meal": round(float(line.meal) * (1 + p.tr), 2),
                 "new_currency": "USD" if conv else line.currency,
                 "new_amount": round(new_amount * try_usd_27 if conv else new_amount, 2),
                 "rate": round((1 + r) * usd_step - 1 if conv else r, 4),
@@ -449,7 +451,7 @@ MARKET_BANDS = ((0.85, "düşük"), (1.15, "denk"), (1.5, "yüksek"), (float("in
 
 
 def market_view(unit: str, c_level: bool, lines: list[FinPayroll], fx: FxTable) -> dict[str, Any] | None:
-    """Bugünkü maaş pozisyonun yaşadığı ülkedeki ortalamasına göre (prim ve yan hak hariç)."""
+    """Bugünkü maaş + multinet, pozisyonun yaşadığı ülkedeki ortalamasına göre (prim hariç)."""
     ref = MARKET.get(unit)
     if c_level or not ref:
         return None
@@ -464,7 +466,7 @@ def market_view(unit: str, c_level: bool, lines: list[FinPayroll], fx: FxTable) 
         country, currency, median = "tr", "TRY", float(ref["tr"])
         title = ref["title"]
         try_usd = _usd(fx, "TRY")
-        own = sum(float(x.amount) * _usd(fx, x.currency) / try_usd for x in pay) if try_usd else 0.0
+        own = sum((float(x.amount) * _usd(fx, x.currency) + float(x.meal) * try_usd) / try_usd for x in pay) if try_usd else 0.0
     ratio = own / median
     label = next(name for limit, name in MARKET_BANDS if ratio < limit)
     return {"country": country, "currency": currency, "median": median, "own": round(own, 2), "ratio": round(ratio, 3), "label": label, "title": title, "src": ref["src"]}
