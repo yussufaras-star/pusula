@@ -31,6 +31,7 @@ from pusula.commentary import commentary
 from pusula import praise
 from pusula.card_share import post_channel_image, validate_png
 from pusula.commission import deals_sync_state, load_commission, load_rep_deals
+from pusula.contest import load_contest
 from pusula.churn import load_churn
 from pusula.config import get_org_id
 from pusula.paket import load_paket
@@ -995,6 +996,22 @@ def commission_deals(
     if asof:
         chosen = asof.replace(day=1)
     return jsonable_encoder(load_rep_deals(chosen, rep_id or None, asof))
+
+
+@app.get("/api/contest")
+def contest(day: str | None = None, user: AuthUser = Depends(sales_user)) -> Any:
+    """Aylık satış yarışması: takım skorları, fark, yarış eğrisi. Herkes tüm takımları görür.
+    day: paneldeki geçmiş gün; skor o güne kadar."""
+    require_database()
+    now = _now()
+    asof = commission_asof(day, now.date())
+    chosen = (asof or now.date()).replace(day=1)
+    changed, _ = deals_sync_state()
+    return cache.cached(
+        ("contest", chosen.isoformat(), asof, now.strftime("%Y-%m-%d %H"), changed),
+        REPORT_TTL,
+        lambda: jsonable_encoder(load_contest(chosen, now, asof)),
+    )
 
 
 @app.get("/api/reco")

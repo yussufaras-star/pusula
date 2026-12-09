@@ -4,6 +4,7 @@ import { api, usePolling } from "../api";
 import { Attention } from "../components/Attention";
 import { Commentary } from "../components/Commentary";
 import { CommissionCard } from "../components/CommissionCard";
+import { ContestCard } from "../components/ContestCard";
 import { HourChart } from "../components/HourChart";
 import { LostTime } from "../components/LostTime";
 import { MeetingBoard } from "../components/MeetingBoard";
@@ -263,6 +264,8 @@ function LiveBody({
           </div>
         </section>
       ) : null}
+
+      <ContestCard isAdmin={me.role === "admin"} syncTick={syncTick} day={data.is_today ? null : data.day} />
 
       <CommissionCard isAdmin={me.role === "admin"} syncTick={syncTick} day={data.is_today ? null : data.day} />
 
