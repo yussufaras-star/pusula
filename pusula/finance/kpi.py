@@ -8,8 +8,8 @@ göre oran (25 altı %2,5 · 25–29 %3 · 30+ %5) × o ay kazanılan tüm satı
 22), kademe hiç çalışmadı ve prim düz %2,5 komisyona döndü. Önerilen kademeler
 ulaşılabilir eşiklerle düşük ayı az, çok satan ayı çok öder; taban ciro aynı.
 
-Mentor: müşteri sahibi (Zoho contact owner) mentor olan müşterilerden satış yapan
-ve Re-Co ile yenileyen payı bugünkü değer olarak gösterilir.
+Mentor: atama mağaza bazında (Zoho Stores, pusula.ingest.crm_stores). Mentor başına
+mağaza, ücretli paket, siparişli mağaza ve sipariş artışı bugünkü değer olarak gösterilir.
 """
 
 from __future__ import annotations
@@ -27,43 +27,44 @@ from pusula.sifir_satis import WON_STAGE
 
 # (en az adet, oran %) büyükten küçüğe
 PROPOSED_TIERS: tuple[tuple[int, float], ...] = ((20, 4.5), (15, 3.5), (8, 2.5), (0, 1.5))
-RECO_PACKAGE = "Re-Co-Premium"
 
-# Mentor KPI önerisi: çeyreklik ödeme, hedef prim maaşın %15'i, tavan %25
+# Mentor KPI önerisi: çeyreklik ödeme, hedef prim maaşın %15'i, tavan %25.
+# Ölçü birimi mağaza: Zoho Stores'ta her mağazanın mentoru "Store Growth Owner".
 MENTOR_KPIS: list[dict[str, Any]] = [
     {
-        "key": "satiyor",
-        "name": "Müşterisi satış yapıyor",
+        "key": "buyume",
+        "name": "Mağazası büyüyor",
         "weight": 0.4,
-        "measure": "Mentorun müşterilerinden son 12 ayda mağazasında satışı olanların payı",
-        "target": "%85",
-        "source": "Zoho müşteri kaydı “Son 1 Yıllık Satış”",
+        "measure": "Mentorun mağazalarından çeyrekte sipariş sayısı artanların payı",
+        "target": "%80",
+        "source": "Zoho Stores “Orders”, günlük kayıt (9 Aralık 2026'dan beri)",
     },
     {
-        "key": "yeniledi",
-        "name": "Müşterisi yeniliyor",
+        "key": "ucretli",
+        "name": "Mağazası ücretli pakette kalıyor",
         "weight": 0.3,
-        "measure": "Aboneliği dolan müşterilerinden Re-Co ile yenileyenlerin payı (ücretli churn'ün tersi)",
+        "measure": "Aboneliği çeyrekte dolan mağazalardan paketi Premium / Plus / Elite kalanların payı",
         "target": "ekip ortalaması + 5 puan",
-        "source": "Deals: Re-Co-Premium, churn ekranı",
+        "source": "Zoho Stores “Paket” ve “Abonelik Bitiş”",
     },
     {
         "key": "gorusme",
         "name": "Görüşme düzeni",
         "weight": 0.15,
-        "measure": "Aktif müşteri başına ayda en az bir mentorluk görüşmesi yapılmış olması",
-        "target": "müşterilerin %90'ı",
-        "source": "Bookings / Zoho Meeting “Mentörlük Görüşmesi”",
+        "measure": "Ücretli mağaza başına ayda en az bir mentor görüşmesi",
+        "target": "mağazaların %90'ı",
+        "source": "Zoho Stores “Tamamlanan Meet” (mentor doldurur) / Bookings",
     },
     {
         "key": "memnuniyet",
         "name": "Memnuniyet",
         "weight": 0.15,
-        "measure": "Görüşme sonrası 1–5 puan ortalaması; iade / şikâyet varsa o müşteri sayılmaz",
+        "measure": "Görüşme sonrası 1–5 puan ortalaması; iade / şikâyet varsa o mağaza sayılmaz",
         "target": "4,5",
         "source": "görüşme sonrası anket (kurulacak)",
     },
 ]
+ACTIVE_PACKAGES = ("premium", "plus", "elite")
 
 
 def tier_rate(tiers: tuple[tuple[int, float], ...], count: float) -> float:
@@ -166,41 +167,61 @@ def load_sales(conn: psycopg.Connection, people: list[str], since: date, until: 
 
 
 def mentor_baseline(conn: psycopg.Connection, mentors: list[str]) -> dict[str, Any]:
-    """Mentorun sahibi olduğu müşteriler: satış yapan ve Re-Co ile yenileyen payı."""
+    """Zoho Stores: mentor (Store Growth Owner) başına mağaza, ücretli paket, siparişli
+    mağaza, ortanca sipariş, görüşme kaydı ve (günlük kayıt yeterince eskiyse) 30 günlük
+    sipariş artışı. Mentor biriminde olmayan sahipler de gösterilir."""
+    exists = conn.execute("SELECT to_regclass('crm_stores')").fetchone()
+    if not exists or not exists[0]:
+        return {"kpis": MENTOR_KPIS, "mentors": [], "stores_total": 0, "target_share": 0.15, "cap_share": 0.25}
+    org = get_org_id()
     rows = conn.execute(
         """
-        WITH cust AS (
-            SELECT c.contact_id, c.owner_name, coalesce(c.son1_satis, 0) > 0 AS satiyor,
-                   bool_or(d.package = %s) AS yeniledi
-            FROM contact_profiles c
-            JOIN deal_packages d ON d.contact_id = c.contact_id AND d.org_id = c.org_id AND d.stage = %s
-            WHERE c.org_id = %s
-            GROUP BY 1, 2, 3
+        WITH base AS (
+            SELECT max(day) AS d FROM crm_store_daily
+            WHERE org_id = %s AND day <= (now() AT TIME ZONE 'Europe/Istanbul')::date - 30
+        ),
+        grow AS (
+            SELECT s.store_id, s.orders - d.orders AS delta
+            FROM crm_stores s
+            JOIN crm_store_daily d ON d.org_id = s.org_id AND d.store_id = s.store_id AND d.day = (SELECT d FROM base)
+            WHERE s.org_id = %s
         )
-        SELECT owner_name, count(*)::int, count(*) FILTER (WHERE satiyor)::int, count(*) FILTER (WHERE yeniledi)::int
-        FROM cust GROUP BY 1
+        SELECT coalesce(s.owner_name, '—'),
+               count(*)::int,
+               count(*) FILTER (WHERE lower(coalesce(s.paket, '')) = ANY(%s))::int,
+               count(*) FILTER (WHERE coalesce(s.orders, 0) > 0)::int,
+               coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY coalesce(s.orders, 0)), 0)::float,
+               coalesce(sum(s.meet), 0)::int,
+               count(g.store_id)::int,
+               count(*) FILTER (WHERE g.delta > 0)::int
+        FROM crm_stores s LEFT JOIN grow g ON g.store_id = s.store_id
+        WHERE s.org_id = %s
+        GROUP BY 1
         """,
-        (RECO_PACKAGE, WON_STAGE, get_org_id()),
+        (org, org, list(ACTIVE_PACKAGES), org),
     ).fetchall()
-    by = {str(r[0]): r for r in rows if r[0]}
-    total = sum(r[1] for r in rows)
+    team = set(mentors)
     out = []
-    for m in mentors:
-        _, n, sat, ren = by.get(m, (m, 0, 0, 0))
+    for owner, n, paid, ordered, med, meet, measured, grew in rows:
         out.append(
             {
-                "person": m,
-                "customers": n,
-                "satiyor": round(sat / n, 4) if n else None,
-                "yeniledi": round(ren / n, 4) if n else None,
+                "person": owner,
+                "mentor": owner in team,
+                "stores": n,
+                "paid": round(paid / n, 4) if n else None,
+                "ordered": round(ordered / n, 4) if n else None,
+                "orders_median": med,
+                "meet": meet,
+                "grew_30d": round(grew / measured, 4) if measured else None,
             }
         )
-    out.sort(key=lambda r: -r["customers"])
+    for m in team - {r["person"] for r in out}:
+        out.append({"person": m, "mentor": True, "stores": 0, "paid": None, "ordered": None, "orders_median": 0, "meet": 0, "grew_30d": None})
+    out.sort(key=lambda r: (not r["mentor"], -r["stores"]))
     return {
         "kpis": MENTOR_KPIS,
         "mentors": out,
-        "customers_total": total,
-        "customers_mentor": sum(r["customers"] for r in out),
+        "stores_total": sum(r["stores"] for r in out),
         "target_share": 0.15,
         "cap_share": 0.25,
     }

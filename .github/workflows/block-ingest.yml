@@ -102,6 +102,10 @@ jobs:
       - name: Müşteri profilleri
         continue-on-error: true
         run: python scripts/contact_profiles.py
+      # Mentor KPI'ı: Zoho Stores (mağaza → Store Growth Owner) ve günlük sipariş kaydı.
+      - name: Mağazalar
+        continue-on-error: true
+        run: python scripts/crm_stores.py
       # Raporlar'daki statü × kaynak kırılımı (UTM kaynağı, kampanya, içerik).
       - name: Lead reklam kaynağı
         continue-on-error: true

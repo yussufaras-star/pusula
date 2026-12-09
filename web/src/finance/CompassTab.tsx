@@ -1028,13 +1028,18 @@ function avgShare(people: { rule_share: number | null; new_share: number | null 
 function MentorKpi({ data }: { data: CompassPayload }) {
   const m = data.kpi?.mentor;
   if (!m) return null;
-  const empty = m.mentors.filter((x) => x.customers < 5);
+  const team = m.mentors.filter((x) => x.mentor);
+  const others = m.mentors.filter((x) => !x.mentor && x.stores);
+  const inTeam = team.reduce((a, x) => a + x.stores, 0);
+  const meet = m.mentors.reduce((a, x) => a + x.meet, 0);
+  const paidAvg = inTeam ? team.reduce((a, x) => a + (x.paid ?? 0) * x.stores, 0) / inTeam : null;
+  const growth = m.mentors.some((x) => x.grew_30d !== null);
   return (
     <section className="card">
       <div className="card-head">
         <h2>Mentor KPI önerisi</h2>
         <span className="muted">
-          çeyreklik · hedef prim maaşın {pct(m.target_share, 0)}'i, tavan {pct(m.cap_share, 0)}
+          mağaza bazlı · çeyreklik · hedef prim maaşın {pct(m.target_share, 0)}'i, tavan {pct(m.cap_share, 0)}
         </span>
       </div>
       <div className="card-body">
@@ -1070,46 +1075,65 @@ function MentorKpi({ data }: { data: CompassPayload }) {
             {pct(m.target_share, 0)}'i, en çok {pct(m.cap_share, 0)}'i.
           </li>
           <li>
-            <b>Neden bu KPI'lar:</b> mentorun işi müşterinin satış yapması ve kalması; ikisi ağırlığın %70'i. Görüşme düzeni ve memnuniyet sonucu
-            besleyen davranışlar.
+            <b>Ölçü birimi mağaza:</b> Zoho Stores'ta her mağazanın mentoru “Store Growth Owner”. {m.stores_total} mağazanın {inTeam}'i Mentor
+            birimindeki {team.length} kişide
+            {others.length ? <>, kalanı {others.map((x) => `${x.person.split(" ")[0]} (${x.stores})`).join(", ")}</> : null}. Mentorların mağazalarında
+            ücretli paket payı ortalama {pct(paidAvg, 0)}; ikinci KPI'ın hedefi buna göre konur.
           </li>
           <li>
-            <b>Önce ölçüm:</b> müşterilerin yalnız {m.customers_mentor} / {m.customers_total}'i CRM'de bir mentora atanmış.
-            {empty.length ? <> {empty.map((x) => x.person.split(" ")[0]).join(", ")} adına neredeyse hiç müşteri yok.</> : null} Her müşteriye “Mentor”
-            alanı girilmeden KPI ölçülemez; Ocak'ın ilk haftası bu iş bitmeli, ilk çeyrek deneme olarak ölçülüp Q2'den ödenmeli. Memnuniyet anketi de kurulmalı.
+            <b>Büyüme ölçümü başladı:</b> mağazaların sipariş sayısı 9 Aralık'tan beri her gün kaydediliyor.{" "}
+            {growth ? "30 günlük artış tabloda." : "İlk 30 günlük artış Ocak başında, ilk çeyrek Mart sonunda okunur."} Q1 deneme olarak ölçülüp Q2'den
+            ödenmeli.
+          </li>
+          <li>
+            <b>Görüşme kaydı tutulmuyor:</b> “Tamamlanan Meet” alanında tüm mağazalarda toplam {meet} görüşme var. Mentorlar görüşmeyi mağaza kaydına
+            işlemeli (ya da Bookings'ten otomatik sayılmalı); yoksa üçüncü KPI ölçülemez. Memnuniyet anketi de kurulmalı.
           </li>
         </ol>
         <div className="table-wrap">
           <table className="board fin-table">
             <thead>
               <tr>
-                <th>Mentor (bugünkü CRM sahipliği)</th>
-                <th className="num">Müşteri</th>
-                <th className="num" title="Son 12 ayda mağazasında satışı olan müşteri payı">
-                  Satış yapan
+                <th>Mağaza sahibi (mentor)</th>
+                <th className="num">Mağaza</th>
+                <th className="num" title="Paketi Premium / Plus / Elite olan mağaza payı">
+                  Ücretli paket
                 </th>
-                <th className="num" title="En az bir Re-Co yenilemesi olan müşteri payı (churn ekranındaki oranın yaklaşığı)">
-                  Re-Co yapan
+                <th className="num" title="En az bir siparişi olan mağaza payı">
+                  Siparişli
+                </th>
+                <th className="num" title="Mağazanın toplam sipariş sayısı, ortanca">
+                  Ortanca sipariş
+                </th>
+                <th className="num" title="Tamamlanan Meet alanı toplamı">
+                  Görüşme kaydı
+                </th>
+                <th className="num" title="30 gün önceki kayda göre siparişi artan mağaza payı">
+                  30 günde büyüyen
                 </th>
               </tr>
             </thead>
             <tbody>
-              {m.mentors.map((x) => (
-                <tr key={x.person}>
+              {[...team, ...others].map((x) => (
+                <tr key={x.person} className={x.mentor ? undefined : "muted"}>
                   <td className="fin-desc">
                     <b>{x.person}</b>
+                    {x.mentor ? null : <div className="sub">Mentor biriminde değil</div>}
                   </td>
-                  <td className="num">{x.customers}</td>
-                  <td className="num">{x.customers >= 5 ? pct(x.satiyor, 0) : "—"}</td>
-                  <td className="num">{x.customers >= 5 ? pct(x.yeniledi, 0) : "—"}</td>
+                  <td className="num">{x.stores}</td>
+                  <td className="num">{x.stores >= 5 ? pct(x.paid, 0) : "—"}</td>
+                  <td className="num">{x.stores >= 5 ? pct(x.ordered, 0) : "—"}</td>
+                  <td className="num">{x.stores ? nf(0).format(x.orders_median) : "—"}</td>
+                  <td className="num">{x.meet}</td>
+                  <td className="num">{x.grew_30d === null ? "—" : pct(x.grew_30d, 0)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
         <p className="muted fin-note">
-          Bugünkü değerler başlangıç noktası, prim değil: 5'ten az müşterisi olanda oran gösterilmez. Re-Co payı tüm müşteri geçmişine bakar; KPI'da
-          dönem içinde aboneliği dolanlarla ölçülür (churn ekranı).
+          Kaynak Zoho Stores, saatlik. Bugünkü değerler başlangıç noktası, prim değil; 5'ten az mağazası olanda oran gösterilmez. Sipariş sayısı mağazanın
+          toplamıdır; KPI'da çeyrek içindeki artış kullanılır.
         </p>
       </div>
     </section>
