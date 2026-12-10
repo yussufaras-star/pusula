@@ -297,7 +297,7 @@ def read_any(filename: str, data: bytes, bank: bool) -> tuple[Sheet, StatementMa
     """Biçim içerikten anlaşılır: görsel, PDF, Word, tablo; tablo olmayan metin satırlardan."""
     head = data[:8]
     if head.startswith((b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"BM")) or (head[:4] == b"RIFF" and data[8:12] == b"WEBP"):
-        return ocr.to_sheet(ocr.image_texts(data), bank), ocr.MAPPING
+        return ocr.to_sheet(ocr.image_texts(data), bank, screen=True), ocr.MAPPING
     if head.startswith(b"%PDF"):
         return ocr.to_sheet(ocr.pdf_texts(data), bank), ocr.MAPPING
     if ocr.is_docx(data):

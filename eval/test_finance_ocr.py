@@ -10,7 +10,7 @@ import pytest
 
 from pusula.db.models import FinAccount
 from pusula.finance import drive, ocr
-from pusula.finance.statement import apply_mapping, card_signs
+from pusula.finance.statement import StatementError, apply_mapping, card_signs
 
 D = Decimal
 
@@ -32,8 +32,8 @@ GOOGLE *ADS2969223796 DUBLIN 4 IRL
 """
 
 
-def _parsed(text: str, bank: bool):
-    sheet = ocr.to_sheet([text], bank)
+def _parsed(text: str, bank: bool, screen: bool = False):
+    sheet = ocr.to_sheet([text], bank, screen)
     parsed = apply_mapping(sheet, ocr.MAPPING)
     return parsed if bank else card_signs(parsed)
 
@@ -92,6 +92,40 @@ IYZICO
         (date(2026, 12, 6), D("-869.00")),
         (date(2026, 12, 5), D("-1740.00")),
     ]
+
+
+def test_glued_amount_and_dateless_payment_are_not_merged() -> None:
+    """Destek talebi #23: gerçek Kuveyt görüntüsünün okuması. Apple'ın 259,99'u virgülsüz
+    ("25999TL") açıklamaya kaçtı, borç ödemesinin tarihi okunamadı; ödemenin tutarı
+    Apple satırına yapışıp tek hareket oldu."""
+    text = """
+08.12.2026 © 25999TL 8
+APPLE.COM/BILL CORK IRL
+TEBE +254.139,65 TL
+Kredi Kartı Borç Ödeme eli
+07.12.2026 ©
+5.000,00TL £)
+VERİMOR TELEKOMÜNİKA İSTANBUL TR
+G2 2026860) 21.33149TL
+01.12.2026 ©
+21.33149TL
+FACEBK *GWMJ5HSNH4 DUBLIN IRL
+"""
+    parsed = _parsed(text, bank=False, screen=True)
+    assert [(t.booked_at, t.amount, t.description) for t in parsed.txs] == [
+        (date(2026, 12, 8), D("-259.99"), "APPLE.COM/BILL CORK IRL"),
+        (date(2026, 12, 7), D("-5000.00"), "VERİMOR TELEKOMÜNİKA İSTANBUL TR"),
+        (date(2026, 12, 1), D("-21331.49"), "FACEBK *GWMJ5HSNH4 DUBLIN IRL"),
+    ]
+
+
+def test_amount_after_description_starts_unknown_row() -> None:
+    """Ekranda tutarı okunamayan hareket, açıklamasından sonraki tutarı almaz; Word/PDF
+    tablosunda tutar açıklamadan sonra gelebilir."""
+    text = "08.12.2026 © AZAL\nPAYCELL/TRENDYOL ISTANBUL TR\nTEBE +254.139,65 TL\nKredi Kartı Borç Ödeme\n"
+    with pytest.raises(StatementError):
+        _parsed(text, bank=False, screen=True)
+    assert [t.amount for t in _parsed("06.12.2026\nAPPLE\n869,00\n", bank=False).txs] == [D("-869.00")]
 
 
 def test_bank_pdf_text_takes_balance_and_infers_sign() -> None:
