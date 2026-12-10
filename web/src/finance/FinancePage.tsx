@@ -43,7 +43,7 @@ const TITLES: Record<FinanceTab, [string, string]> = {
   seyir: ["Seyir defteri", "Ayın ve günün finans işleri: vadeler, ödemeler, kontroller. Yaptıkça işaretle."],
   akis: ["Nakit akışı", "Aylık giriş ve çıkış, kategoriler ve hareketler"],
   karlilik: ["Platform kârlılığı", "Etsy, Amazon ve Trendyol: ürün ve kargo marjı, üreticiye göre kırılım"],
-  personel: ["Maaş ve prim pusulası", "2027 zam önerisi ve gerekçesi, kıdem, prim ve donation geçmişi"],
+  personel: ["Maaş ve prim pusulası", "2027 maaşları, zam özeti, prim ve kurallar"],
   projeksiyon: ["Ödeme planı", "Planlı alacak ve borçlarla kasa seyri; geçmişte bulunan düzenli ödemeler ve abonelikler"],
   bilanco: ["Haftalık bilanço", "Şirket başına aktif ve pasif"],
   vergi: ["Cüzdan ve vergi", "LLC: satıcı ve üretici cüzdanları, yılın kârı ve yapıya göre ABD vergisi"],
