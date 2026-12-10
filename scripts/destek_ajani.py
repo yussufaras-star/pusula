@@ -30,8 +30,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from dotenv import load_dotenv
 
 from pusula import ticket_agent, tickets
+from pusula.config import panel_url
 
-DEFAULT_PANEL_URL = "https://pusula.rexven.com"
 
 
 class Remote:
@@ -109,7 +109,7 @@ class Local:
 def backend() -> Remote | Local:
     token = os.environ.get("PUSULA_AGENT_TOKEN", "").strip()
     if token:
-        return Remote(os.environ.get("PUSULA_PANEL_URL", "").strip() or DEFAULT_PANEL_URL, token)
+        return Remote(panel_url(), token)
     return Local()
 
 

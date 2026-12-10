@@ -34,6 +34,7 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
+from pusula.config import panel_url
 from pusula.db.models import FinAccount, FinTransaction
 from pusula.finance.analytics import is_transfer, tx_rule_key
 from pusula.finance.fx import FxTable
@@ -413,7 +414,7 @@ def notify(conn: psycopg.Connection, now: datetime, send: Any) -> int:
     rows = pending_notices(conn, now)
     if not rows:
         return 0
-    text, card, slides = notice_card(rows, os.environ.get("PUSULA_PANEL_URL", ""), now)
+    text, card, slides = notice_card(rows, panel_url(), now)
     send(text, users, card=card, slides=slides)
     conn.execute("UPDATE fin_alerts SET notified_at = %s WHERE id = ANY(%s)", (now, [r["id"] for r in rows]))
     return len(rows)

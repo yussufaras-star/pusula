@@ -23,7 +23,7 @@ from typing import Any
 
 from psycopg.rows import dict_row
 
-from pusula.config import get_org_id
+from pusula.config import get_org_id, panel_url
 from pusula.panel_auth import ADMIN_EMAIL
 from pusula.panel_data import connect
 
@@ -270,6 +270,6 @@ def notify(ticket: dict[str, Any], event: str, to: str, *, by: str | None = None
     from pusula.block_share import post_cliq
 
     try:
-        post_cliq(notify_text(ticket, event, by, note, os.environ.get("PUSULA_PANEL_URL", "")), to)
+        post_cliq(notify_text(ticket, event, by, note, panel_url()), to)
     except Exception:  # noqa: BLE001 — bildirim yüzünden talep düşmesin
         logger.exception("destek talebi bildirimi gönderilemedi (#%s)", ticket.get("id"))

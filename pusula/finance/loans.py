@@ -29,6 +29,7 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
+from pusula.config import panel_url
 from pusula.finance.fx import FxTable
 from pusula.metrics import TZ
 
@@ -307,7 +308,7 @@ def notify(conn: psycopg.Connection, now: datetime, send: Any) -> int:
         ]
         slides.append({"type": "table", "title": f"{DUE_DAYS} gündür düşülmeyen · {len(late)}", "data": {"headers": ["Girişimci", "Açık", "Gün", "Son düşüm"], "rows": rows}})
     text = "*Girişimci alacakları*"
-    panel = os.environ.get("PUSULA_PANEL_URL", "")
+    panel = panel_url()
     if panel:
         text += f" · [Bilanço › Girişimci alacakları]({panel.rstrip('/')}/#/finans/bilanco)"
     send(text, users, card={"title": f"Girişimci alacakları · {now:%d.%m.%Y}", "theme": "modern-inline"}, slides=slides)
