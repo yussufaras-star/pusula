@@ -93,21 +93,32 @@ def test_year_over_year_same_day_and_missing_months() -> None:
         d2025_12_20=[1, 99_000.0, 0, 0.0],  # geçen yıl 5 Aralık'tan sonra: sayılmaz
         d2026_12_2=[1, 15_000.0, 0, 0.0],
         d2026_12_20=[1, 7_000.0, 0, 0.0],  # ileri tarihli: bugüne kadar kıyasta yok
+        d2026_1_15=[2, 80_000.0, 1, 9_000.0],
     )
-    out = year_over_year(d, TODAY)
+    sheet = {date(2025, 1, 1): (4.0, 100_000.0), date(2025, 2, 1): (3.0, 90_000.0)}
+    out = year_over_year(d, TODAY, sheet)
     months = out["aylar"]
     assert len(months) == 12 and months[0]["ay"] == date(2026, 1, 1) and months[-1]["ay"] == date(2026, 12, 1)
-    # Ekim 2025 öncesi kayıt yok: sıfır değil "veri yok".
-    assert months[0]["ciro"]["onceki_ciro"] is None and months[0]["edinme"]["degisim"] is None
+    # Ocak 2025 edinmesi takip tablosundan; Re-Co'su ve konsolide ölçülemez (sıfır değil).
+    jan = months[0]
+    assert jan["edinme"]["kaynak"] == "tablo" and jan["edinme"]["onceki_adet"] == 4 and jan["edinme"]["ciro"] == 80_000.0
+    assert jan["elde"]["onceki_ciro"] is None and jan["ciro"]["degisim"] is None and jan["elde"]["kaynak"] is None
+    # Tabloda olmayan ay (Mart, Eylül…) ölçülemedi.
+    assert months[2]["edinme"]["onceki_ciro"] is None and months[8]["edinme"]["onceki_ciro"] is None
     nov = months[10]
-    assert nov["edinme"] == {"ciro": 30_000.0, "adet": 1, "onceki_ciro": 60_000.0, "onceki_adet": 2, "degisim": -50.0}
+    assert nov["edinme"] == {
+        "ciro": 30_000.0, "adet": 1, "onceki_ciro": 60_000.0, "onceki_adet": 2, "degisim": -50.0, "kaynak": "pusula",
+    }
     assert nov["elde"]["onceki_ciro"] == 5_000.0 and nov["ciro"]["ciro"] == 50_000.0 and nov["ciro"]["onceki_ciro"] == 65_000.0
     dec = months[11]
     assert dec["suruyor"] and dec["bit"] == TODAY and dec["onceki_bit"] == date(2025, 12, 5)
     assert dec["edinme"]["ciro"] == 15_000.0 and dec["edinme"]["onceki_ciro"] == 10_000.0
     t = out["toplam"]
-    assert t["ay_sayisi"] == 3 and t["bas"] == date(2026, 10, 1) and t["bit"] == TODAY
-    assert t["edinme"]["ciro"] == 45_000.0 and t["edinme"]["onceki_ciro"] == 70_000.0
+    # Edinme: Ocak–Şubat (tablo) + Ekim–Aralık = 5 ay; elde ve konsolide yalnız Ekim–Aralık.
+    assert t["edinme"]["ay_sayisi"] == 5 and t["edinme"]["bas"] == date(2026, 1, 1) and t["edinme"]["kaynak"] == "tablo"
+    assert t["edinme"]["ciro"] == 125_000.0
+    assert t["elde"]["ay_sayisi"] == 3 and t["elde"]["bas"] == date(2026, 10, 1) and t["elde"]["bit"] == TODAY
+    assert t["ciro"]["onceki_ciro"] == 75_000.0
 
 
 def test_year_over_year_leap_day() -> None:
