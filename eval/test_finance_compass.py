@@ -83,8 +83,10 @@ def test_minimum_wage_plus_usd_package() -> None:
     ]
     p = _person(_view(lines))
     asg, usd_line = p["lines"]
-    assert asg["asgari"] and asg["rate"] == pytest.approx(0.30)
-    # Paket: TL alanla aynı ölçü (TL karşılığı TÜFE kadar); AŞ payı paketten düşülür
+    # 2027'de tamamı LLC'den: AŞ bordrosu kapanır, paket tek USD satırı
+    assert asg["asgari"] and asg["new_amount"] == 0 and asg["cost27_usd"] == 0
+    assert usd_line["new_amount"] == pytest.approx(p["package"]["usd_27"], abs=0.01)
+    # Paket: TL alanla aynı ölçü (TL karşılığı TÜFE kadar)
     assert p["rate_tl"] == pytest.approx(0.30, abs=1e-4)
     assert p["rate"] == pytest.approx(p["package"]["usd_27"] / p["package"]["usd_now"] - 1, abs=1e-4)
     assert any(r.startswith("Sözleşmeli, USD paketi") for r in p["reasons"]), p["reasons"]
@@ -92,7 +94,9 @@ def test_minimum_wage_plus_usd_package() -> None:
     assert p["market"]["currency"] == "USD" and p["market"]["own"] == p["package"]["usd_now"]
     # C-Level: öneri yok; elle girilen yüzde paketin tamamına uygulanır
     founder = [x.model_copy(update={"c_level": True}) for x in lines]
-    assert _person(_view(founder))["open"] and _person(_view(founder))["rate"] == pytest.approx(0.0, abs=1e-4)
+    open_ = _person(_view(founder))
+    assert open_["open"] and open_["rate"] == pytest.approx(0.0, abs=1e-4)
+    assert open_["lines"][0]["new_amount"] == 0 and open_["lines"][1]["new_amount"] == pytest.approx(open_["package"]["usd_now"], abs=0.01)
     decided = _person(_view(founder, CompPlan(people={"A": PersonPlan(pct=0.10)})))
     assert not decided["open"] and decided["rate"] == pytest.approx(0.10, abs=1e-4)
 

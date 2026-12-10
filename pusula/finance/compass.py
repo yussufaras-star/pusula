@@ -11,8 +11,8 @@ Kurallar (yıl bazlı, 1 Ocak'ta yürürlüğe girer):
 - C-Level: kural önerisi yok, zam elle girilir; son 12 ay prim ortalaması referans.
 - Asgari ücrete bağlı satırlar (asgari ücretli bordro, Bağ-Kur) yasal artışı alır.
 - AŞ asgari ücret + döviz paketi (kurucular, Erkam): sözleşmeli gibi, USD paketi
-  olarak değerlendirilir. Paket döviz kuralıyla büyür; AŞ'den yatan kısım paketten
-  düşülür, LLC'den kalanı ödenir.
+  olarak değerlendirilir. Paket döviz kuralıyla büyür; 2027'de tamamı LLC'den ödenir,
+  AŞ'deki asgari ücret bordrosu kapanır (LLC + AŞ ikili ödeme yok).
 - Kıdem: ilk yıldan sonraki her tam yıl için ek puan (tavanlı); 2026'da girenlerin
   taban artışı çalışılan aya oranlanır (maaşları giriş ayının fiyatlarıyla kuruldu).
 - Kişiye özel karar (zam yok, eşitlik düzeltmesi) kuralı geçersiz kılar.
@@ -309,15 +309,14 @@ def plan_person(
     if open_:
         rates = {idx: 0.0 for idx in rates}
     if package:
-        # Toplam döviz paketi büyür; AŞ asgari payı yasal artışla, döviz payı kalanla
+        # Toplam döviz paketi büyür; 2027'de tamamı LLC'den (AŞ asgari bordrosu kapanır)
         fx_line = fx_lines[0]
         rate_fx = _usd(fx, fx_line.currency)
         as_line = next(x for x in lines if _is_asgari(x))
         total0 = float(fx_line.amount) + float(as_line.amount) * try_usd_now / rate_fx
         target = total0 * (1 + rates[lines.index(fx_line)])
-        if not open_:
-            new_as = float(as_line.amount) * (1 + asgari) * try_usd_27 / rate_fx
-            rates[lines.index(fx_line)] = (target - new_as) / float(fx_line.amount) - 1 if float(fx_line.amount) else 0.0
+        rates[lines.index(as_line)] = -1.0
+        rates[lines.index(fx_line)] = target / float(fx_line.amount) - 1 if float(fx_line.amount) else 0.0
 
     # Türkiye'de yaşayıp dövizle alan: eline geçenin TL karşılığı 2026 ortalamasından 2027
     # ortalamasına TL alanla aynı oranda büyür (döviz satırı bunu tamamlar)
@@ -331,8 +330,7 @@ def plan_person(
             for x in fx_lines:
                 rates[lines.index(x)] = k - 1
             if package:
-                fx_line = fx_lines[0]
-                target = float(fx_line.amount) * k + float(as_line.amount) * (1 + rates[lines.index(as_line)]) * try_usd_27 / _usd(fx, fx_line.currency)
+                target = float(fx_lines[0].amount) * k
 
     out_lines = []
     cost_now = cost_27 = value_now = value_27 = 0.0
@@ -342,7 +340,9 @@ def plan_person(
         cost = line_cost(line)
         cur_usd = _usd(fx, line.currency)
         new_amount = amount * (1 + r)
-        if line.kind == "sozlesme":
+        if r <= -1:
+            new_total = 0.0  # kapanan satır (Bağ-Kur, LLC'ye taşınan AŞ bordrosu)
+        elif line.kind == "sozlesme":
             new_total = new_amount + float(line.meal) * (1 + p.tr)
         elif line.company_id == "gmbh":
             new_total = line_cost(line.model_copy(update={"amount": new_amount})).total
@@ -416,7 +416,7 @@ def plan_person(
             pct_txt = _pct(p.c_level_usd) + " (kurucu kararı)" if c_level and p.c_level_usd is not None else _pct(target / total0 - 1)
             usd_txt = lambda v: f"${v:,.0f}".replace(",", ".")  # noqa: E731
             reasons.append(f"Sözleşmeli, USD paketi {usd_txt(total0)} → {usd_txt(target)}: {pct_txt}")
-            reasons.append("AŞ'den yatan asgari ücret paketin içinde: dolar tutarından düşülür, kalanı LLC'den")
+            reasons.append("2027'de tamamı LLC'den: AŞ'deki asgari ücret bordrosu kapanır")
         elif fx_lines:
             if c_level and p.c_level_usd is not None:
                 reasons.append(f"C-Level döviz paketi {_pct(p.c_level_usd)} (kurucu kararı)")

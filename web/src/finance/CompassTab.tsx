@@ -274,7 +274,7 @@ function Rules({ data, onSave }: { data: CompassPayload; onSave: (p: CompassPara
       title: "Asgari ücret artışı",
       unit: "%",
       placeholder: `TÜFE (${pct(p.tr, 0)})`,
-      why: `Yalnız asgari ücrete bağlı tutarlar: asgari ücretli bordro ve kurucuların / Erkam'ın AŞ'deki asgari payı (döviz paketinin toplamı değişmez, yalnız AŞ ile LLC arasındaki dağılım değişir). Boşsa TÜFE kullanılır. 2027 net asgari ≈ ${money(d.asgari_net_27, "TRY")}. Bağ-Kur şirket maliyetini etkilemez: 2027'de kimseye Bağ-Kur ödenmiyor.`,
+      why: `Yalnız asgari ücrete bağlı tutarlar: asgari ücretli bordro (kurucuların ve Erkam'ın AŞ'deki asgari payı 2027'de kapanır, paketin tamamı LLC'den). Boşsa TÜFE kullanılır. 2027 net asgari ≈ ${money(d.asgari_net_27, "TRY")}. Bağ-Kur şirket maliyetini etkilemez: 2027'de kimseye Bağ-Kur ödenmiyor.`,
     },
     {
       key: "kur_artis",
@@ -352,7 +352,7 @@ function companyWhy(id: CompanyId, data: CompassPayload): string {
   if (id === "tr")
     return `Çalışanlar Türkiye'de, TL bordrolu. Taban TÜFE (${pct(p.tr, 0)}) + kıdem payı; asgari ücretliler yasal artışı alır. İşveren SGK payı (%21,75) ve kıdem karşılığı brütle büyür. TL yılda ~${pct(d.kur_artis, 0)} değer kaybettiği için USD maliyeti TL artışından az büyür.`;
   if (id === "llc")
-    return `Ekip Türkiye'de yaşıyor. TL sözleşmeler TÜFE (${pct(p.tr, 0)}) + kıdem payı alır. Dövizle ödenenlerde artış TL karşılığını korur (${pct(d.fx_rule)}); asgari ücret + döviz paketi olanlarda AŞ payı yasal artışı alır, döviz payı kalanı tamamlar. Kişiye özel kararlar (zam yok vb.) satırında. Sözleşmede işveren yükü yok, maliyet ödenen tutar.`;
+    return `Ekip Türkiye'de yaşıyor. TL sözleşmeler TÜFE (${pct(p.tr, 0)}) + kıdem payı alır. Dövizle ödenenlerde artış TL karşılığını korur (${pct(d.fx_rule)}); LLC + AŞ'den alanların (kurucular, Erkam) 2027'de tamamı LLC'den USD paketi; AŞ bordrosu kapanır. Kişiye özel kararlar (zam yok vb.) satırında. Sözleşmede işveren yükü yok, maliyet ödenen tutar.`;
   return `Çalışanlar Almanya'da, EUR bordrolu. Taban ${pct(p.de, 0)} + kıdem payı; Türkiye oranı uygulanmaz çünkü Almanya enflasyonu %2,8. İşveren sosyal sigorta payı (~%21) ve %2 ek yük brütle birlikte artar. EUR/USD sabit varsayıldı.`;
 }
 
@@ -634,8 +634,8 @@ function Notes({ data }: { data: CompassPayload }) {
           {founders.length || de.length ? (
             <li>
               <b>C-Level: zam elle girilir.</b> Kural önerisi yok; listede son 12 ayın aylık prim ortalaması referans olarak durur, zam “Ayarla”dan
-              yazılır. Türkiye'deki kurucular ({founders.map((x) => x.person.split(" ")[0]).join(", ")}) sözleşmeli USD paketiyle değerlendirilir; AŞ'den yatan
-              asgari ücret paketten düşülür, girilen yüzde paketin tamamına uygulanır.
+              yazılır. Türkiye'deki kurucular ({founders.map((x) => x.person.split(" ")[0]).join(", ")}) sözleşmeli USD paketiyle değerlendirilir; 2027'de
+              paketin tamamı LLC'den ödenir (AŞ'deki asgari bordro kapanır), girilen yüzde paketin tamamına uygulanır.
               {de.length ? <> Almanya'dakiler: {de.map((x) => x.person.split(" ")[0]).join(", ")}.</> : null} Aylık prim yok; yıl sonunda kârdan toplu prim.
             </li>
           ) : null}
