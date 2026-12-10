@@ -1000,6 +1000,14 @@ export interface Loans {
 
 export type SeyirCadence = "gunluk" | "haftalik" | "aylik";
 export type SeyirStatus = "done" | "gecikti" | "bugun" | "yaklasiyor";
+export type SeyirCalendar = "tr" | "us" | "tr+us";
+
+export interface SeyirHoliday {
+  date: string;
+  region: "tr" | "us";
+  name: string;
+  half: boolean; // arife: bankalar öğlene kadar
+}
 
 export interface SeyirTask {
   id: number;
@@ -1009,6 +1017,7 @@ export interface SeyirTask {
   day_from: number | null;
   day_to: number | null;
   owner: string | null;
+  calendar: SeyirCalendar;
   active: boolean;
 }
 
@@ -1018,6 +1027,7 @@ export interface SeyirStop {
   shown: string;
   until: string;
   status: SeyirStatus;
+  reason: string | null; // neden öne alındı (tatil) ya da neye dikkat (arife)
   done: { by: string; name: string | null; at: string | null; note: string | null } | null;
 }
 
@@ -1027,4 +1037,7 @@ export interface Seyir {
   tasks: SeyirTask[];
   stops: SeyirStop[];
   todays: SeyirStop[];
+  holidays: SeyirHoliday[]; // seçili ay
+  upcoming: SeyirHoliday[]; // önümüzdeki iki hafta
+  uncovered: number[]; // Türkiye bayram tablosunda olmayan yıllar
 }

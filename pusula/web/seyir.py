@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.encoders import jsonable_encoder
@@ -25,6 +25,7 @@ class TaskBody(BaseModel):
     day_to: int | None = None
     note: str | None = Field(default=None, max_length=2000)
     owner: str | None = Field(default=None, max_length=200)
+    calendar: Literal["tr", "us", "tr+us"] = "tr"
 
 
 class MarkBody(BaseModel):
@@ -44,6 +45,7 @@ def _clean(body: TaskBody) -> dict[str, Any]:
         "day_to": body.day_to,
         "note": (body.note or "").strip() or None,
         "owner": (body.owner or "").strip().lower() or None,
+        "calendar": body.calendar,
     }
 
 
