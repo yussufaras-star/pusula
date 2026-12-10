@@ -48,10 +48,11 @@ from pusula.metrics import TZ
 PLATFORMS = ("etsy", "amazon", "trendyol", "manuel", "diger")
 NATIVE = {"trendyol": "TRY"}  # kalanı USD
 # Kendi mağazalarımızın hakedişi: platform → (şirket, açıklama ya da karşı tarafta aranan düzenli ifade, etiket, not).
-# Amazon'da yalnız ödeme kuruluşları; kartla yapılan Amazon alışverişinin iadesi hakediş değildir.
+# Amazon mağazası yalnız ABD'de satar: ABD ödeme kuruluşları sayılır; Amazon Payments Europe (Lüksemburg)
+# ve kartla yapılan Amazon alışverişinin iadesi mağaza hakedişi değildir.
 OWN_STORE_PAYOUTS = {
     "trendyol": ("tr", "trendyol marketpla", "Rexven Trendyol Mağazası: hakediş (banka)", "Garanti'ye gelen Trendyol ödemeleri; her senkronda otomatik"),
-    "amazon": ("gmbh", "^amazon (payments|services)", "Rexven Amazon Mağazası: hakediş (banka)", "Commerzbank'a gelen Amazon ödemeleri (ABD ve AB); her senkronda otomatik"),
+    "amazon": ("gmbh", "^amazon (payments, inc|services)", "Rexven Amazon Mağazası: hakediş (banka)", "Commerzbank'a gelen Amazon ABD ödemeleri; her senkronda otomatik"),
 }
 PLATFORM_LABEL = {"etsy": "Etsy", "amazon": "Amazon", "trendyol": "Trendyol", "manuel": "Manuel sipariş", "diger": "Diğer"}
 # Satıcı cüzdanından çıkan → gelir kalemi; üretici cüzdanına giren → maliyet kalemi
