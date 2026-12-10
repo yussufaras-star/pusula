@@ -89,6 +89,7 @@ from pusula.web.mail import router as mail_router
 from pusula.web.finance import router as finance_router
 from pusula.web.okr import router as okr_router
 from pusula.web.reports import build_reports, selected_rep
+from pusula.web.seyir import router as seyir_router
 from pusula.web.ticket_agent import router as ticket_agent_router
 from pusula.web.tickets import router as tickets_router
 from pusula.web.time_entries import router as time_entries_router
@@ -104,6 +105,7 @@ MANUAL_INGEST_MIN_GAP = 60
 PUBLIC_DIR = Path(__file__).resolve().parents[2] / "public"
 
 app = FastAPI(title="Pusula", docs_url=None, redoc_url=None)
+app.include_router(seyir_router)
 app.include_router(finance_router)
 app.include_router(finance_cron_router)
 app.include_router(finance_oauth_router)

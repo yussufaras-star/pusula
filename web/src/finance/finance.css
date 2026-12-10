@@ -878,3 +878,203 @@
 [data-area] .fin-table tr.clickable {
   cursor: pointer;
 }
+
+/* --- Seyir defteri ---------------------------------------------------------- */
+/* Yapılan yeşil, geciken kırmızı, yaklaşan nötr; indigo yalnız işaretleme ve bugünün çizgisi. */
+
+.seyir-today {
+  padding: 22px 24px 10px;
+}
+.seyir-today-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.seyir-today-head h2 {
+  margin: 4px 0 2px;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.seyir-today-head .sub {
+  color: var(--ink-2);
+}
+.seyir-progress {
+  min-width: 180px;
+  text-align: right;
+}
+.seyir-progress b {
+  font-size: 30px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.seyir-progress b span {
+  font-size: 16px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.seyir-bar {
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.seyir-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--good);
+  transition: width 0.4s ease;
+}
+
+.seyir-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.seyir-item {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--grid);
+}
+.seyir-item:last-child {
+  border-bottom: 0;
+}
+.seyir-check {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 6px;
+  border: 1.5px solid var(--axis);
+  background: var(--surface);
+  color: transparent;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+.seyir-check:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.seyir-check:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.seyir-check:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+.seyir-item.done .seyir-check {
+  border-color: var(--good);
+  background: var(--good);
+  color: #fff;
+  opacity: 1;
+}
+.seyir-item.gecikti .seyir-check {
+  border-color: var(--critical);
+}
+.seyir-text {
+  min-width: 0;
+  flex: 1;
+}
+.seyir-title {
+  font-weight: 550;
+  line-height: 1.35;
+}
+.seyir-item.done .seyir-title {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--axis);
+}
+.seyir-note {
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: pre-line;
+}
+.seyir-item.done .seyir-note {
+  display: none;
+}
+.seyir-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.seyir-done {
+  color: var(--good-ink);
+}
+
+.seyir-route {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.seyir-day {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  gap: 16px;
+  padding: 8px 0;
+  border-left: 2px solid transparent;
+}
+.seyir-day + .seyir-day {
+  border-top: 1px solid var(--grid);
+}
+.seyir-date {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 8px;
+  line-height: 1.1;
+}
+.seyir-date b {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.seyir-date span {
+  font-size: 12px;
+  color: var(--muted);
+  text-transform: capitalize;
+}
+.seyir-day.is-past .seyir-date {
+  color: var(--muted);
+}
+.seyir-day.is-today {
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 8px;
+}
+.seyir-day.is-today .seyir-date b {
+  color: var(--accent);
+}
+
+@media (max-width: 640px) {
+  .seyir-today {
+    padding: 18px 16px 6px;
+  }
+  .seyir-progress {
+    min-width: 0;
+    width: 100%;
+    text-align: left;
+  }
+  .seyir-day {
+    grid-template-columns: 40px 1fr;
+    gap: 10px;
+  }
+}

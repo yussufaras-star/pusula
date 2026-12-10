@@ -55,6 +55,7 @@ export const TABS: Record<Area, TabDef[]> = {
   ],
   finans: [
     { key: "finans/genel", route: "finans/genel", label: "Genel" },
+    { key: "finans/seyir", route: "finans/seyir", label: "Seyir defteri" },
     { key: "finans/uyarilar", route: "finans/uyarilar", label: "Uyarılar", under: "finans/genel", embed: true },
     { key: "finans/akis", route: "finans/akis", label: "Nakit akışı", nav: "Nakit", sub: "Nakit akışı" },
     { key: "finans/karlilik", route: "finans/karlilik", label: "Kârlılık" },

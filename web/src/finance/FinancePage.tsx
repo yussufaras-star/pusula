@@ -13,6 +13,7 @@ import { PlatformTab } from "./PlatformTab";
 import { CompassTab } from "./CompassTab";
 import { ProjectionTab } from "./ProjectionTab";
 import { RecurringTab } from "./RecurringTab";
+import { SeyirTab } from "./SeyirTab";
 import { TaxTab } from "./TaxTab";
 import { AlertsTab } from "./AlertsTab";
 import type { Meta, Scope, SyncReport } from "./types";
@@ -21,11 +22,12 @@ import { Loading, PRESETS, presetRange, remember, store, type Preset, type TabPr
 // Sekmeler finans işinin ritmine göre: her gün Genel ve Uyarılar, her hafta Ödeme planı,
 // her ay Nakit akışı, Kârlılık, Bilanço ve Vergi. Kararlar Genel'de, düzenli ödemeler
 // Ödeme planı'nda (projeksiyonun altında). Şirketler arası transferler Nakit akışı'nda kategori süzgeciyle.
-export type FinanceTab = "genel" | "akis" | "karlilik" | "projeksiyon" | "personel" | "bilanco" | "vergi" | "uyarilar" | "hesaplar";
+export type FinanceTab = "genel" | "seyir" | "akis" | "karlilik" | "projeksiyon" | "personel" | "bilanco" | "vergi" | "uyarilar" | "hesaplar";
 
 // Sekmenin ritmi başlığın üstünde: ne sıklıkla bakılır
 const RHYTHM: Record<FinanceTab, string> = {
   genel: "Günlük",
+  seyir: "Günlük",
   uyarilar: "Günlük",
   projeksiyon: "Haftalık",
   bilanco: "Haftalık",
@@ -38,6 +40,7 @@ const RHYTHM: Record<FinanceTab, string> = {
 
 const TITLES: Record<FinanceTab, [string, string]> = {
   genel: ["Genel bakış", "Konsolide nakit, şirketler, uyarılar ve kararlar"],
+  seyir: ["Seyir defteri", "Ayın ve günün finans işleri: vadeler, ödemeler, kontroller. Yaptıkça işaretle."],
   akis: ["Nakit akışı", "Aylık giriş ve çıkış, kategoriler ve hareketler"],
   karlilik: ["Platform kârlılığı", "Etsy, Amazon ve Trendyol: ürün ve kargo marjı, üreticiye göre kırılım"],
   personel: ["Maaş ve prim pusulası", "2027 zam önerisi ve gerekçesi, kıdem, prim ve donation geçmişi"],
@@ -88,7 +91,7 @@ export function FinancePage({ tab, alerts = false }: { tab: FinanceTab; alerts?:
             {meta.data?.fx_date ? ` · kur ${day(meta.data.fx_date)} (ECB)` : ""}
           </div>
         </div>
-        <div className="controls">
+        {tab === "seyir" ? null : <div className="controls">
           <div className="seg" role="tablist" aria-label="Şirket">
             {SCOPES.map((s) => (
               <button key={s.key} role="tab" aria-selected={scope === s.key} onClick={() => pickScope(s.key)}>
@@ -100,7 +103,7 @@ export function FinancePage({ tab, alerts = false }: { tab: FinanceTab; alerts?:
             meta.refresh();
             reload();
           }} />
-        </div>
+        </div>}
       </div>
 
       {ranged ? (
@@ -144,6 +147,8 @@ export function FinancePage({ tab, alerts = false }: { tab: FinanceTab; alerts?:
             <DecisionsTab {...props} meta={meta.data} />
           </Part>
         </>
+      ) : tab === "seyir" ? (
+        <SeyirTab tick={props.tick} />
       ) : tab === "akis" ? (
         <FlowsTab {...props} meta={meta.data} />
       ) : tab === "karlilik" ? (

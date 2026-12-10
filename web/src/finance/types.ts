@@ -995,3 +995,36 @@ export interface Loans {
   geciken: number;
   due_days: number;
 }
+
+// --- Seyir defteri -----------------------------------------------------------
+
+export type SeyirCadence = "gunluk" | "haftalik" | "aylik";
+export type SeyirStatus = "done" | "gecikti" | "bugun" | "yaklasiyor";
+
+export interface SeyirTask {
+  id: number;
+  title: string;
+  note: string | null;
+  cadence: SeyirCadence;
+  day_from: number | null;
+  day_to: number | null;
+  owner: string | null;
+  active: boolean;
+}
+
+export interface SeyirStop {
+  task_id: number;
+  due: string;
+  shown: string;
+  until: string;
+  status: SeyirStatus;
+  done: { by: string; name: string | null; at: string | null; note: string | null } | null;
+}
+
+export interface Seyir {
+  today: string;
+  month: string;
+  tasks: SeyirTask[];
+  stops: SeyirStop[];
+  todays: SeyirStop[];
+}
