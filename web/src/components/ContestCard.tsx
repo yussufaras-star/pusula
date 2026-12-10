@@ -1,6 +1,7 @@
-import { useEffect } from "react";
+import { Fragment, useEffect, useState } from "react";
 
 import { usePolling } from "../api";
+import { ContestAdmin } from "./ContestAdmin";
 import { ShareButton } from "./ShareButton";
 import { int, num } from "../format";
 import type { ContestPayload, ContestTeam } from "../types";
@@ -21,9 +22,10 @@ function headline(d: ContestPayload, teams: ContestTeam[]): string {
   const leader = byKey(d.lider);
   const chaser = byKey(d.takipci);
   if (!leader) {
+    const [first, second] = [...teams].sort((x, y) => y.puan - x.puan);
     return teams.every((t) => t.puan === 0)
       ? "⚔️ Arena hazır. İlk satışı getiren öne geçer!"
-      : `⚔️ Başa baş! ${int(teams[0].puan)}–${int(teams[1].puan)}. Sıradaki satış dengeyi bozar.`;
+      : `⚔️ Başa baş! ${int(first.puan)}–${int(second.puan)}. Sıradaki satış dengeyi bozar.`;
   }
   const gap = d.fark ?? 0;
   const lead = `${leader.ikon} ${leader.ad} ${int(gap)} satış önde.`;
@@ -33,7 +35,7 @@ function headline(d: ContestPayload, teams: ContestTeam[]): string {
   return lead;
 }
 
-/** Kümülatif yarış eğrisi: ay boyunca iki takımın puanı, kesikli çizgi ay sonu tahmini. */
+/** Kümülatif yarış eğrisi: ay boyunca takımların puanı, kesikli çizgi ay sonu tahmini. */
 function RaceChart({ d, teams }: { d: ContestPayload; teams: ContestTeam[] }) {
   const days = dayCount(d.ilk_gun!, d.son_gun!);
   const top = Math.max(1, ...teams.map((t) => Math.max(t.puan, d.bitti ? 0 : t.tahmin)));
@@ -62,7 +64,7 @@ function RaceChart({ d, teams }: { d: ContestPayload; teams: ContestTeam[] }) {
         const pts = t.seri.map((v, i) => `${x(i)},${y(v)}`);
         const last = t.seri.length - 1;
         return (
-          <g key={t.key} className={`ct-line ct-team-${t.key}`}>
+          <g key={t.key} className={`ct-line ct-team-${t.renk}`}>
             <polyline points={pts.join(" ")} fill="none" />
             {!d.bitti && last < days - 1 ? (
               <line x1={x(last)} y1={y(t.puan)} x2={x(days - 1)} y2={y(t.tahmin)} className="ct-proj" />
@@ -75,16 +77,16 @@ function RaceChart({ d, teams }: { d: ContestPayload; teams: ContestTeam[] }) {
   );
 }
 
-function TeamPanel({ t, d, side }: { t: ContestTeam; d: ContestPayload; side: "l" | "r" }) {
+function TeamPanel({ t, d }: { t: ContestTeam; d: ContestPayload }) {
   const leads = d.lider === t.key;
   const champ = d.kazanan === t.key;
   const best = Math.max(1, ...t.uyeler.map((m) => m.puan));
   return (
-    <div className={`ct-team ct-team-${t.key} ct-${side}${leads ? " ct-leads" : ""}${champ ? " ct-champ" : ""}`}>
+    <div className={`ct-team ct-team-${t.renk}${leads ? " ct-leads" : ""}${champ ? " ct-champ" : ""}`}>
       {leads ? <div className="ct-crown">{champ ? "🏆" : "👑"}</div> : null}
       <div className="ct-badge">{t.ikon}</div>
       <div className="ct-name">{t.ad}</div>
-      <div className="ct-slogan">{t.slogan}</div>
+      {t.slogan ? <div className="ct-slogan">{t.slogan}</div> : null}
       <div className="ct-score" key={t.puan}>
         {int(t.puan)}
       </div>
@@ -113,22 +115,44 @@ function TeamPanel({ t, d, side }: { t: ContestTeam; d: ContestPayload; side: "l
   );
 }
 
-/** Aylık satış yarışması. Ay tanımı yoksa görünmez; temsilci de yönetici de tüm takımları görür.
- *  day: paneldeki geçmiş gün; skor o güne kadar (bugünse null). */
+/** Aylık satış yarışması. Ay tanımı yoksa temsilciye görünmez; yöneticiye "kur" çağrısı çıkar.
+ *  Temsilci de yönetici de tüm takımları görür. day: paneldeki geçmiş gün; skor o güne kadar. */
 export function ContestCard({ isAdmin, syncTick = 0, day = null }: { isAdmin: boolean; syncTick?: number; day?: string | null }) {
   const path = day ? `/api/contest?day=${day}` : "/api/contest";
   const { data, refresh } = usePolling<ContestPayload>(path, day ? 0 : 5 * 60_000);
+  const [managing, setManaging] = useState(false);
   useEffect(() => {
     if (syncTick > 0) refresh();
   }, [syncTick, refresh]);
 
+  const admin = managing ? (
+    <ContestAdmin
+      initialMonth={data?.month.slice(0, 7)}
+      onClose={() => setManaging(false)}
+      onSaved={refresh}
+    />
+  ) : null;
+
   // Veri gelene kadar yer tutucu: kart sonradan belirip sayfayı kaydırmasın.
   if (!data) return <div className="skeleton ct-skeleton" />;
-  if (!data.contest || !data.takimlar || data.takimlar.length < 2) return null;
+  if (!data.contest || !data.takimlar || data.takimlar.length < 2) {
+    if (!isAdmin || day) return null;
+    return (
+      <section className="card ct-none">
+        <div className="card-head">
+          <h2>🏆 Aylık satış yarışması</h2>
+          <span className="hint">bu ay kurulu yarışma yok · temsilciler kartı görmüyor</span>
+          <button className="btn primary" onClick={() => setManaging(true)}>
+            Yarışma kur
+          </button>
+        </div>
+        {admin}
+      </section>
+    );
+  }
   const teams = data.takimlar;
-  const [a, b] = teams;
-  const total = a.puan + b.puan;
-  const share = total ? (a.puan / total) * 100 : 50;
+  const total = teams.reduce((s, t) => s + t.puan, 0);
+  const duel = teams.length === 2;
   const month = monthFmt.format(new Date(`${data.month}T00:00:00Z`));
   const title = `${data.contest.ad} · ${month}`;
 
@@ -150,19 +174,35 @@ export function ContestCard({ isAdmin, syncTick = 0, day = null }: { isAdmin: bo
           </span>
           {day ? <span className="ct-clock">{shortDay(day)} gün sonu</span> : null}
           {isAdmin ? <ShareButton kart="yarisma" baslik={title} /> : null}
+          {isAdmin ? (
+            <button className="btn ct-manage" data-share-skip onClick={() => setManaging(true)}>
+              Yarışmaları yönet
+            </button>
+          ) : null}
         </div>
       </div>
 
-      <div className="ct-arena">
-        <TeamPanel t={a} d={data} side="l" />
-        <div className="ct-vs">VS</div>
-        <TeamPanel t={b} d={data} side="r" />
+      <div
+        className={`ct-arena${duel ? "" : " ct-arena-n"}`}
+        style={duel ? undefined : { gridTemplateColumns: `repeat(${Math.min(teams.length, 3)}, minmax(0, 1fr))` }}
+      >
+        {teams.map((t, i) => (
+          <Fragment key={t.key}>
+            {duel && i === 1 ? <div className="ct-vs">VS</div> : null}
+            <TeamPanel t={t} d={data} />
+          </Fragment>
+        ))}
       </div>
 
-      <div className="ct-tug" role="img" aria-label={`${a.ad} ${a.puan}, ${b.ad} ${b.puan}`}>
-        <span className={`ct-tug-a ct-team-${a.key}`} style={{ width: `${share}%` }} />
-        <span className={`ct-tug-b ct-team-${b.key}`} style={{ width: `${100 - share}%` }} />
-        <span className="ct-tug-mid" />
+      <div className="ct-tug" role="img" aria-label={teams.map((t) => `${t.ad} ${t.puan}`).join(", ")}>
+        {teams.map((t) => (
+          <span
+            key={t.key}
+            className={`ct-tug-seg ct-team-${t.renk}`}
+            style={{ width: `${total ? (t.puan / total) * 100 : 100 / teams.length}%` }}
+          />
+        ))}
+        {duel ? <span className="ct-tug-mid" /> : null}
       </div>
 
       <div className="ct-headline">{headline(data, teams)}</div>
@@ -176,7 +216,7 @@ export function ContestCard({ isAdmin, syncTick = 0, day = null }: { isAdmin: bo
           <RaceChart d={data} teams={teams} />
           <div className="ct-legend">
             {teams.map((t) => (
-              <span key={t.key} className={`ct-team-${t.key}`}>
+              <span key={t.key} className={`ct-team-${t.renk}`}>
                 <i /> {t.ad}
               </span>
             ))}
@@ -188,7 +228,7 @@ export function ContestCard({ isAdmin, syncTick = 0, day = null }: { isAdmin: bo
           {data.akis?.length ? (
             <ul>
               {data.akis.map((f, i) => (
-                <li key={i} className={`ct-team-${f.takim}`}>
+                <li key={i} className={`ct-team-${f.renk}`}>
                   <span className="ct-dot" />
                   <b>{f.ad}</b>
                   <span className="ct-feed-icon">{f.ikon}</span>
@@ -206,6 +246,7 @@ export function ContestCard({ isAdmin, syncTick = 0, day = null }: { isAdmin: bo
           ) : null}
         </div>
       </div>
+      {admin}
     </section>
   );
 }

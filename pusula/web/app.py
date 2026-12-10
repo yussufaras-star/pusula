@@ -31,6 +31,7 @@ from pusula.commentary import commentary
 from pusula import praise
 from pusula.card_share import post_channel_image, validate_png
 from pusula.commission import deals_sync_state, load_commission, load_rep_deals
+from pusula import contest as contests
 from pusula.contest import load_contest
 from pusula.churn import load_churn
 from pusula.config import get_org_id
@@ -1008,12 +1009,61 @@ def contest(day: str | None = None, user: AuthUser = Depends(sales_user)) -> Any
     now = _now()
     asof = commission_asof(day, now.date())
     chosen = (asof or now.date()).replace(day=1)
-    changed, _ = deals_sync_state()
+    deals_changed, contests_changed = contests.cache_state()
     return cache.cached(
-        ("contest", chosen.isoformat(), asof, now.strftime("%Y-%m-%d %H"), changed),
+        ("contest", chosen.isoformat(), asof, now.strftime("%Y-%m-%d %H"), deals_changed, contests_changed),
         REPORT_TTL,
         lambda: jsonable_encoder(load_contest(chosen, now, asof)),
     )
+
+
+class ContestBody(BaseModel):
+    ad: str
+    odul: str
+    takimlar: list[dict[str, Any]]
+
+
+@app.get("/api/contests")
+def contest_list(user: AuthUser = Depends(admin_user)) -> Any:
+    """Yarışma yönetimi: tanımlı aylar, renkler, seçilebilir satış ekibi."""
+    require_database()
+    return jsonable_encoder(
+        {
+            "yarismalar": contests.list_contests(),
+            "renkler": contests.RENKLER,
+            "en_az": contests.MIN_TEAMS,
+            "en_fazla": contests.MAX_TEAMS,
+            "temsilciler": load_reps(),
+        }
+    )
+
+
+@app.put("/api/contests/{month}")
+def contest_save(month: str, body: ContestBody, user: AuthUser = Depends(admin_user)) -> Any:
+    """Ayın yarışmasını kurar ya da değiştirir. Kayıt anında Canlı panelde görünür."""
+    require_database()
+    try:
+        chosen = contests.parse_month(month)
+        reps = {r.rep_id: r.full_name for r in load_reps()}
+        game = contests.validate(body.model_dump(), reps)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    contests.save_contest(chosen, game, user.email)
+    cache.clear()
+    return {"ok": True, "month": month}
+
+
+@app.delete("/api/contests/{month}")
+def contest_delete(month: str, user: AuthUser = Depends(admin_user)) -> Any:
+    require_database()
+    try:
+        chosen = contests.parse_month(month)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not contests.delete_contest(chosen, user.email):
+        raise HTTPException(status_code=404, detail="Bu ay için yarışma yok")
+    cache.clear()
+    return {"ok": True}
 
 
 @app.get("/api/reco")

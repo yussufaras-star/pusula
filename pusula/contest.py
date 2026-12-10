@@ -2,15 +2,17 @@
 
 Kural (yönetici, 9 Aralık 2026):
 - Puan = prim kartında sayılan satış adedi (Kapandı Kazanıldı Rexven-Premium,
-  Rexven-Plus, Rexven-Premium-Kamp; pusula.commission ile aynı).
-- Takım puanı = üyelerin toplamı.
-- Her ay yeni oyun: CONTESTS'e "YYYY-AA" anahtarıyla bir giriş eklenir; ay
-  tanımı yoksa kart görünmez. Kod değişmez.
+  Rexven-Plus, Rexven-Premium-Kamp; pusula.commission ile aynı). Yalnız "Kamp"
+  paketi sayılmaz.
+- Takım puanı = üyelerin toplamı (takımlar farklı büyüklükte olabilir).
+- Yarışmalar contests tablosunda; yönetici panelden kurar, düzenler, siler (10 Aralık).
+  Ay tanımı yoksa kart görünmez. SEED ilk açılışta tabloya bir kez yazılır.
 - Kart temsilcilerin Canlı panelinde de görünür; Cliq'e yönetici gönderir.
 """
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -23,13 +25,18 @@ from pusula.panel_ciro import month_first, month_last
 from pusula.panel_data import connect
 from pusula.sifir_satis import WON_STAGE
 
+# Takım renkleri (web: .ct-team-<renk>).
+RENKLER: tuple[str, ...] = ("altin", "mor", "mavi", "yesil", "kirmizi", "turkuaz")
+MIN_TEAMS, MAX_TEAMS = 2, 6
+
 
 @dataclass(frozen=True)
 class Team:
-    key: str  # renk/stil anahtarı (web: .ct-team-<key>)
+    key: str  # yarışma içinde tekil kimlik
     ad: str
     ikon: str
     slogan: str
+    renk: str
     # (Zoho user id, kartta görünen ad); id sabit, isim değişse de takım bozulmaz.
     uyeler: tuple[tuple[str, str], ...]
 
@@ -41,7 +48,8 @@ class Contest:
     takimlar: tuple[Team, ...]
 
 
-CONTESTS: dict[str, Contest] = {
+# Panelden yönetime geçmeden önce kodda kurulan yarışma; tabloya bir kez yazılır.
+SEED: dict[str, Contest] = {
     "2026-12": Contest(
         ad="Aralık Düellosu",
         odul="Büyük Ödül",
@@ -51,6 +59,7 @@ CONTESTS: dict[str, Contest] = {
                 ad="Kartallar",
                 ikon="🦅",
                 slogan="Yüksekten bakar, ilk vuran olur",
+                renk="altin",
                 uyeler=(("6847331000049858071", "Abdullah"), ("6847331000013134001", "Serkan")),
             ),
             Team(
@@ -58,6 +67,7 @@ CONTESTS: dict[str, Contest] = {
                 ad="Rexvenistler",
                 ikon="🚀",
                 slogan="Rexven ruhu, durmak yok",
+                renk="mor",
                 uyeler=(
                     ("6847331000013140001", "Ayşe"),
                     ("6847331000013182011", "Miray"),
@@ -71,9 +81,205 @@ CONTESTS: dict[str, Contest] = {
 # Canlı akışta gösterilen son satış sayısı.
 FEED_SIZE = 6
 
+# silindi: yumuşak silme; SEED silinen ayı geri yazmasın.
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS contests (
+    org_id     text NOT NULL,
+    month      date NOT NULL,
+    ad         text NOT NULL,
+    odul       text NOT NULL,
+    takimlar   jsonb NOT NULL,
+    silindi    boolean NOT NULL DEFAULT false,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    updated_by text,
+    PRIMARY KEY (org_id, month)
+);
+ALTER TABLE contests ENABLE ROW LEVEL SECURITY;
+"""
 
-def contest_for(month: date) -> Contest | None:
-    return CONTESTS.get(f"{month:%Y-%m}")
+_ready = False
+
+
+def _ensure(conn: Any) -> None:
+    global _ready
+    if _ready:
+        return
+    conn.execute(SCHEMA)
+    for key, contest in SEED.items():
+        conn.execute(
+            """
+            INSERT INTO contests (org_id, month, ad, odul, takimlar, updated_by)
+            VALUES (%s, %s, %s, %s, %s::jsonb, 'kod')
+            ON CONFLICT (org_id, month) DO NOTHING
+            """,
+            (get_org_id(), date.fromisoformat(f"{key}-01"), contest.ad, contest.odul, json.dumps(teams_json(contest))),
+        )
+    conn.commit()
+    _ready = True
+
+
+def teams_json(contest: Contest) -> list[dict[str, Any]]:
+    return [
+        {
+            "key": t.key,
+            "ad": t.ad,
+            "ikon": t.ikon,
+            "slogan": t.slogan,
+            "renk": t.renk,
+            "uyeler": [{"rep_id": rid, "ad": name} for rid, name in t.uyeler],
+        }
+        for t in contest.takimlar
+    ]
+
+
+def contest_from_row(ad: str, odul: str, takimlar: list[dict[str, Any]]) -> Contest:
+    return Contest(
+        ad=ad,
+        odul=odul,
+        takimlar=tuple(
+            Team(
+                key=str(t["key"]),
+                ad=str(t["ad"]),
+                ikon=str(t.get("ikon") or ""),
+                slogan=str(t.get("slogan") or ""),
+                renk=str(t.get("renk") or RENKLER[i % len(RENKLER)]),
+                uyeler=tuple((str(m["rep_id"]), str(m["ad"])) for m in t["uyeler"]),
+            )
+            for i, t in enumerate(takimlar)
+        ),
+    )
+
+
+def parse_month(value: str) -> date:
+    try:
+        return date.fromisoformat(f"{value}-01")
+    except ValueError as exc:
+        raise ValueError("Ay YYYY-AA olmalı") from exc
+
+
+def _text(value: Any, label: str, limit: int, required: bool = True) -> str:
+    text = " ".join(str(value or "").split())
+    if required and not text:
+        raise ValueError(f"{label} boş olamaz")
+    if len(text) > limit:
+        raise ValueError(f"{label} en fazla {limit} karakter")
+    return text
+
+
+def validate(payload: dict[str, Any], reps: dict[str, str]) -> Contest:
+    """Saf: panelden gelen yarışmayı denetler. reps: aktif satış ekibi {rep_id: tam ad}.
+    Hata ValueError; mesaj kullanıcıya gösterilir."""
+    ad = _text(payload.get("ad"), "Yarışma adı", 60)
+    odul = _text(payload.get("odul"), "Ödül", 80)
+    raw = payload.get("takimlar") or []
+    if not MIN_TEAMS <= len(raw) <= MAX_TEAMS:
+        raise ValueError(f"{MIN_TEAMS}–{MAX_TEAMS} takım olmalı")
+    seen_names: set[str] = set()
+    seen_reps: dict[str, str] = {}
+    teams = []
+    for i, t in enumerate(raw):
+        name = _text(t.get("ad"), f"{i + 1}. takımın adı", 40)
+        if name.casefold() in seen_names:
+            raise ValueError(f"İki takım aynı adı taşıyor: {name}")
+        seen_names.add(name.casefold())
+        renk = str(t.get("renk") or "")
+        if renk not in RENKLER:
+            raise ValueError(f"{name}: renk seçilmeli")
+        members = []
+        for m in t.get("uyeler") or []:
+            rid = str(m.get("rep_id") or "")
+            if rid not in reps:
+                raise ValueError(f"{name}: satış ekibinde olmayan kişi")
+            if rid in seen_reps:
+                raise ValueError(f"{reps[rid]} iki takımda: {seen_reps[rid]} ve {name}")
+            seen_reps[rid] = name
+            shown = _text(m.get("ad"), "Görünen ad", 30, required=False) or reps[rid].split()[0]
+            members.append((rid, shown))
+        if not members:
+            raise ValueError(f"{name}: en az bir kişi seçilmeli")
+        teams.append(
+            Team(
+                key=f"t{i + 1}",
+                ad=name,
+                ikon=_text(t.get("ikon"), "İkon", 8, required=False) or "🏁",
+                slogan=_text(t.get("slogan"), "Slogan", 80, required=False),
+                renk=renk,
+                uyeler=tuple(members),
+            )
+        )
+    return Contest(ad=ad, odul=odul, takimlar=tuple(teams))
+
+
+def get_contest(conn: Any, month: date) -> Contest | None:
+    _ensure(conn)
+    row = conn.execute(
+        "SELECT ad, odul, takimlar FROM contests WHERE org_id = %s AND month = %s AND NOT silindi",
+        (get_org_id(), month_first(month)),
+    ).fetchone()
+    return contest_from_row(row[0], row[1], row[2]) if row else None
+
+
+def list_contests() -> list[dict[str, Any]]:
+    with connect() as conn:
+        _ensure(conn)
+        rows = conn.execute(
+            """
+            SELECT month, ad, odul, takimlar, updated_at, updated_by
+            FROM contests WHERE org_id = %s AND NOT silindi ORDER BY month DESC
+            """,
+            (get_org_id(),),
+        ).fetchall()
+    return [
+        {"month": f"{r[0]:%Y-%m}", "ad": r[1], "odul": r[2], "takimlar": r[3], "guncellendi": r[4], "guncelleyen": r[5]}
+        for r in rows
+    ]
+
+
+def save_contest(month: date, contest: Contest, by: str) -> None:
+    with connect() as conn:
+        _ensure(conn)
+        conn.execute(
+            """
+            INSERT INTO contests (org_id, month, ad, odul, takimlar, silindi, updated_at, updated_by)
+            VALUES (%s, %s, %s, %s, %s::jsonb, false, now(), %s)
+            ON CONFLICT (org_id, month) DO UPDATE SET
+                ad = EXCLUDED.ad, odul = EXCLUDED.odul, takimlar = EXCLUDED.takimlar,
+                silindi = false, updated_at = now(), updated_by = EXCLUDED.updated_by
+            """,
+            (get_org_id(), month_first(month), contest.ad, contest.odul, json.dumps(teams_json(contest)), by),
+        )
+        conn.commit()
+
+
+def delete_contest(month: date, by: str) -> bool:
+    with connect() as conn:
+        _ensure(conn)
+        cur = conn.execute(
+            """
+            UPDATE contests SET silindi = true, updated_at = now(), updated_by = %s
+            WHERE org_id = %s AND month = %s AND NOT silindi
+            """,
+            (by, get_org_id(), month_first(month)),
+        )
+        conn.commit()
+        return cur.rowcount > 0
+
+
+def cache_state() -> tuple[Any, Any]:
+    """Tek bağlantıda (deal'lerin son değişimi, yarışmaların son değişimi): /api/contest
+    önbellek anahtarı; panelden kayıt her Vercel örneğinde hemen görünür."""
+    from pusula.ingest.deal_packages import SOURCE
+
+    with connect() as conn:
+        _ensure(conn)
+        row = conn.execute(
+            """
+            SELECT (SELECT last_synced_at FROM sync_state WHERE org_id = %(o)s AND source_name = %(s)s),
+                   (SELECT max(updated_at) FROM contests WHERE org_id = %(o)s)
+            """,
+            {"o": get_org_id(), "s": SOURCE},
+        ).fetchone()
+    return row[0], row[1]
 
 
 def _lead_changes(series: dict[str, list[int]]) -> int:
@@ -136,6 +342,7 @@ def standings(
                 "ad": team.ad,
                 "ikon": team.ikon,
                 "slogan": team.slogan,
+                "renk": team.renk,
                 "puan": total,
                 "bugun": sum(per_rep_today[rid] for rid, _ in team.uyeler),
                 "tahmin": round(forecast, 1),
@@ -157,7 +364,7 @@ def standings(
 
     team_of = {rid: next(t for t in contest.takimlar if t.key == owner[rid]) for rid in owner}
     feed = [
-        {"ad": display[rid], "takim": team_of[rid].key, "ikon": team_of[rid].ikon, "gun": d}
+        {"ad": display[rid], "takim": team_of[rid].key, "renk": team_of[rid].renk, "ikon": team_of[rid].ikon, "gun": d}
         for rid, d in counted[:FEED_SIZE]
     ]
 
@@ -182,16 +389,16 @@ def standings(
 
 def load_contest(month: date, now: datetime, asof: date | None = None) -> dict[str, Any]:
     """asof: paneldeki geçmiş gün; skor o günün sonuna kadar."""
-    contest = contest_for(month)
-    if contest is None:
-        return {"month": month_first(month), "contest": None}
     first, last = month_first(month), month_last(month)
     if asof:
         now = as_of_moment(asof)
     today = now.astimezone(TZ).date()
     upto = max(min(asof or today, last), first)
-    ids = [rid for team in contest.takimlar for rid, _ in team.uyeler]
     with connect() as conn:
+        contest = get_contest(conn, month)
+        if contest is None:
+            return {"month": first, "contest": None}
+        ids = [rid for team in contest.takimlar for rid, _ in team.uyeler]
         exists = conn.execute("SELECT to_regclass('deal_packages')").fetchone()
         rows = (
             conn.execute(
