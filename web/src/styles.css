@@ -5826,6 +5826,122 @@ details.cp-details[open] > summary h2::before {
   color: var(--muted);
 }
 
+/* Geçen yılla kıyas: aylık çift çubuk; geçen yıl sönük, bu yıl vurgu rengi. */
+.yoy-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 14px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.yoy-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.yoy-legend .sw {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.yoy-sw-cur,
+.yoy-bar.cur {
+  background: var(--accent);
+}
+
+.yoy-sw-prev,
+.yoy-bar.prev {
+  background: color-mix(in srgb, var(--muted) 45%, var(--surface));
+}
+
+.yoy-chart {
+  position: relative;
+  padding-top: 18px;
+}
+
+.yoy-bars {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 4px;
+  height: 220px;
+}
+
+.yoy-month {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: 6px;
+  cursor: default;
+}
+
+.yoy-month.on {
+  background: var(--surface-2);
+}
+
+.yoy-pair {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+  padding: 0 3px;
+  border-bottom: 1px solid var(--axis);
+}
+
+.yoy-bar {
+  width: min(18px, 42%);
+  border-radius: 3px 3px 0 0;
+  min-height: 1px;
+}
+
+.yoy-month.partial .yoy-bar.cur {
+  background: repeating-linear-gradient(135deg, var(--accent) 0 4px, var(--accent-soft) 4px 7px);
+}
+
+.yoy-none {
+  width: min(18px, 42%);
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+  padding-bottom: 4px;
+}
+
+.yoy-tick {
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted);
+  padding-top: 4px;
+}
+
+.yoy-read {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin: 12px 0 8px;
+  font-size: 13px;
+}
+
+@media (max-width: 600px) {
+  .yoy-bars {
+    height: 170px;
+    gap: 1px;
+  }
+  .yoy-pair {
+    gap: 1px;
+    padding: 0 1px;
+  }
+  .yoy-none {
+    display: none;
+  }
+}
+
 .cash-dot.partial {
   background: var(--surface);
   border: 2px solid var(--accent);

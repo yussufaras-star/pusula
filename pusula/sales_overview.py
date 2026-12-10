@@ -12,6 +12,10 @@ Seri haftalık (pazartesi başlar); süren hafta işaretli. Nisan 2026 öncesi C
 taşıma dönemi, satış verisi güvenilmez: seri oradan önce başlamaz. "Aynı güne
 kadar": bu ay 1→bugün ile geçen ay 1→aynı gün (süren ayı tam ayla kıyaslamak
 yanıltır).
+
+Geçen yılla kıyas (year_over_year): aylık, yalnız paket satışı. Edinme = Rexven
+Premium, Plus ve Premium-Kamp; elde tutma = Re-Co. Zoho CRM Ekim 2025'te canlıya
+geçti; öncesinin kaydı yok, o aylar "veri yok" döner (sıfır değil).
 """
 
 from __future__ import annotations
@@ -23,13 +27,16 @@ from typing import Any
 from pusula.ciro_trend import change, same_day_last_month, week_start
 from pusula.config import get_org_id
 from pusula.lead_ciro import SERIES_START, split_imports
-from pusula.panel_ciro import REAL_SALES_START, add_months, month_first
+from pusula.panel_ciro import REAL_SALES_START, add_months, month_first, month_last
 from pusula.panel_data import connect
 from pusula.sifir_satis import WON_STAGE
 
 SPANS = ("3", "6", "12", "yil")
 LEAD_DROP = -15.0  # geçen hafta gelen lead, önceki haftaya göre %
 CIRO_DROP = -15.0  # bu ay aynı güne kadar ciro, geçen aya göre %
+YOY_START = date(2025, 10, 1)  # Zoho CRM canlı; öncesinin satış kaydı yok
+YOY_MONTHS = 12
+EDINME_PACKAGES = ("Rexven-Premium", "Rexven-Plus", "Rexven-Premium-Kamp")
 UPCOMING_ALERT_DAYS = 14
 LOST_ALERT_DAYS = 30
 
@@ -211,6 +218,79 @@ def build(
         "elde": elde,
         "uyarilar": alerts(rows, mtd, churn, sonar),
     }
+
+
+def _part(cur: list[float], prev: list[float] | None, n: int, c: int) -> dict[str, Any]:
+    if prev is None:
+        return {"ciro": round(cur[c], 2), "adet": int(cur[n]), "onceki_ciro": None, "onceki_adet": None, "degisim": None}
+    return {
+        "ciro": round(cur[c], 2), "adet": int(cur[n]),
+        "onceki_ciro": round(prev[c], 2), "onceki_adet": int(prev[n]), "degisim": change(cur[c], prev[c]),
+    }
+
+
+def _parts(cur: list[float], prev: list[float] | None) -> dict[str, Any]:
+    total = [cur[0] + cur[2], cur[1] + cur[3]]
+    ptotal = None if prev is None else [prev[0] + prev[2], prev[1] + prev[3]]
+    return {"edinme": _part(cur, prev, 0, 1), "elde": _part(cur, prev, 2, 3), "ciro": _part(total, ptotal, 0, 1)}
+
+
+def year_over_year(deals: Deals, today: date) -> dict[str, Any]:
+    """Saf: son 12 ay, her ay geçen yılın aynı ayıyla. Süren ay iki yılda da aynı güne kadar.
+    Geçen yılın ayı YOY_START'tan önceyse önceki değerler None; toplam yalnız kıyaslanabilir aylar."""
+    rows = []
+    cur_sum, prev_sum = [0.0] * 4, [0.0] * 4
+    first = add_months(month_first(today), -(YOY_MONTHS - 1))
+    for i in range(YOY_MONTHS):
+        m = add_months(first, i)
+        running = m == month_first(today)
+        end = today if running else month_last(m)
+        pm = add_months(m, -12)
+        pend = pm.replace(day=min(end.day, month_last(pm).day))
+        cur = _sum(deals, m, end)
+        prev = _sum(deals, pm, pend) if pm >= YOY_START else None
+        if prev is not None:
+            cur_sum = [a + b for a, b in zip(cur_sum, cur)]
+            prev_sum = [a + b for a, b in zip(prev_sum, prev)]
+        rows.append({"ay": m, "bit": end, "onceki_ay": pm, "onceki_bit": pend, "suruyor": running, **_parts(cur, prev)})
+    comparable = [r for r in rows if r["ciro"]["onceki_ciro"] is not None]
+    return {
+        "available": True,
+        "ilk": YOY_START,
+        "aylar": rows,
+        "toplam": {
+            "bas": comparable[0]["ay"] if comparable else None,
+            "bit": comparable[-1]["bit"] if comparable else None,
+            "ay_sayisi": len(comparable),
+            **_parts(cur_sum, prev_sum if comparable else None),
+        },
+    }
+
+
+def load_package_deals(first: date, last: date) -> Deals:
+    """Geçen yılla kıyas için: edinme yalnız Premium/Plus/Premium-Kamp, elde Re-Co. Diğer paketler yok."""
+    with connect() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT {_WON_DAY}, package ILIKE 'Re-Co%%', count(*)::int, coalesce(sum(amount), 0)::float
+            FROM deal_packages
+            WHERE org_id = %s AND stage = %s AND {_WON_DAY} BETWEEN %s AND %s
+              AND (package = ANY(%s) OR package ILIKE 'Re-Co%%')
+            GROUP BY 1, 2
+            """,
+            (get_org_id(), WON_STAGE, first, last, list(EDINME_PACKAGES)),
+        ).fetchall()
+    out: Deals = defaultdict(lambda: [0.0] * 4)
+    for day, reco, n, c in rows:
+        i = 2 if reco else 0
+        out[day][i] += n
+        out[day][i + 1] += c
+    return dict(out)
+
+
+def load_year_over_year(today: date) -> dict[str, Any]:
+    first = add_months(month_first(today), -(YOY_MONTHS - 1 + 12))
+    return year_over_year(load_package_deals(max(first, YOY_START), today), today)
 
 
 def load_deals(first: date, last: date) -> Deals:
