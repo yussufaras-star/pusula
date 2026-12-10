@@ -24,17 +24,15 @@ function Delta({ v }: { v: number | null }) {
 const ratio = (cur: number, prev: number | null): number | null =>
   prev ? Math.round((1000 * (cur - prev)) / prev) / 10 : null;
 
-/** Aylık geçen yılla kıyas: her ayda bu yıl ve geçen yılın aynı ayı yan yana. Geçen yıl kaydı olmayan
- * aylarda yalnız bu yılın çubuğu ve "veri yok"; süren ay iki yılda da aynı güne kadar. */
+/** Aylık geçen yılla kıyas: her ayda bu yıl ve geçen yılın aynı ayı yan yana. Geçen yılı ölçülemeyen
+ * aylarda yalnız bu yılın çubuğu ve "ölçülemedi"; süren ay iki yılda da aynı güne kadar. */
 export function YoyChart({ data, pick }: { data: SalesYoy; pick: CiroPick }) {
   const [hover, setHover] = useState<number | null>(null);
   const max = Math.max(...data.aylar.flatMap((m) => [m[pick].ciro, m[pick].onceki_ciro ?? 0]), 1) * 1.08;
   const m = data.aylar[hover ?? data.aylar.length - 1];
   const p = m[pick];
-  const t = data.toplam;
-  const tp = t[pick];
+  const tp = data.toplam[pick];
   const count = pick === "elde" ? "yenileme" : pick === "edinme" ? "satış" : "paket";
-  const since = monYearFmt.format(utc(data.ilk));
 
   return (
     <>
@@ -59,7 +57,7 @@ export function YoyChart({ data, pick }: { data: SalesYoy; pick: CiroPick }) {
               >
                 <div className="yoy-pair">
                   {x.onceki_ciro === null ? (
-                    <span className="yoy-none">veri yok</span>
+                    <span className="yoy-none">ölçülemedi</span>
                   ) : (
                     <span className="yoy-bar prev" style={{ height: `${(x.onceki_ciro / max) * 100}%` }} />
                   )}
@@ -81,19 +79,20 @@ export function YoyChart({ data, pick }: { data: SalesYoy; pick: CiroPick }) {
           </span>
           <span className="muted">
             {p.onceki_ciro === null
-              ? `geçen yıl kaydı yok (Zoho ${since} başladı)`
+              ? "geçen yıl ölçülemedi"
               : `geçen yıl ${tl(p.onceki_ciro)} · ${int(p.onceki_adet)} ${count}`}
+            {p.kaynak === "tablo" ? " · aylık satış takip tablosundan" : ""}
           </span>
           <Delta v={p.degisim} />
         </div>
       </div>
       <div className="gn-strip four">
         <div>
-          <span>Bu yıl · geçen yıl verisi olan {int(t.ay_sayisi)} ay</span>
+          <span>Bu yıl · geçen yılı ölçülen {int(tp.ay_sayisi)} ay</span>
           <b>{tlShort(tp.ciro)}</b>
           <small>
             {int(tp.adet)} {count}
-            {t.bas && t.bit ? ` · ${mon(t.bas)} – ${dayFmt.format(utc(t.bit))}` : ""}
+            {tp.bas && tp.bit ? ` · ${mon(tp.bas)} – ${dayFmt.format(utc(tp.bit))}` : ""}
           </small>
         </div>
         <div>
@@ -115,7 +114,11 @@ export function YoyChart({ data, pick }: { data: SalesYoy; pick: CiroPick }) {
           <b>
             <Delta v={ratio(tp.adet, tp.onceki_adet)} />
           </b>
-          <small>{since} öncesinde Zoho kaydı yok</small>
+          <small>
+            {tp.kaynak === "tablo"
+              ? "Ocak–Ağustos 2025 takip tablosundan; Eylül 2025 ölçülemedi"
+              : `${monYearFmt.format(utc(data.ilk))} öncesi ölçülemedi`}
+          </small>
         </div>
       </div>
     </>

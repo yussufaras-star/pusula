@@ -15,7 +15,9 @@ yanıltır).
 
 Geçen yılla kıyas (year_over_year): aylık, yalnız paket satışı. Edinme = Rexven
 Premium, Plus ve Premium-Kamp; elde tutma = Re-Co. Zoho CRM Ekim 2025'te canlıya
-geçti; öncesinin kaydı yok, o aylar "veri yok" döner (sıfır değil).
+geçti. Ocak–Ağustos 2025 edinmesi satış ekibinin aylık takip tablosundan
+(sales_history tablosu; rakamlar repoda değil, veritabanında); Eylül 2025 ve o dönemin Re-Co'su hiçbir yerde yok, "ölçülemedi"
+döner (sıfır değil).
 """
 
 from __future__ import annotations
@@ -37,6 +39,20 @@ CIRO_DROP = -15.0  # bu ay aynı güne kadar ciro, geçen aya göre %
 YOY_START = date(2025, 10, 1)  # Zoho CRM canlı; öncesinin satış kaydı yok
 YOY_MONTHS = 12
 EDINME_PACKAGES = ("Rexven-Premium", "Rexven-Plus", "Rexven-Premium-Kamp")
+# Zoho öncesi aylık satış: "AYLIK SATIŞ TAKİBİ" › AYLIK PAKET DAĞILIMI (Tedarik Premium + Premium+Kamp
+# + Plus). Tabloda Re-Co yok; elde tutma o aylarda ölçülemez. Satırlar elle yüklenir.
+HISTORY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS sales_history (
+    org_id text NOT NULL,
+    ay     date NOT NULL,
+    kisim  text NOT NULL,
+    adet   integer NOT NULL,
+    ciro   numeric NOT NULL,
+    kaynak text NOT NULL,
+    PRIMARY KEY (org_id, ay, kisim)
+);
+ALTER TABLE sales_history ENABLE ROW LEVEL SECURITY;
+"""
 UPCOMING_ALERT_DAYS = 14
 LOST_ALERT_DAYS = 30
 
@@ -220,26 +236,25 @@ def build(
     }
 
 
-def _part(cur: list[float], prev: list[float] | None, n: int, c: int) -> dict[str, Any]:
+Prev = tuple[float, float, str] | None  # (adet, ciro, kaynak)
+
+
+def _part(n: float, c: float, prev: Prev) -> dict[str, Any]:
+    out: dict[str, Any] = {"ciro": round(c, 2), "adet": int(n)}
     if prev is None:
-        return {"ciro": round(cur[c], 2), "adet": int(cur[n]), "onceki_ciro": None, "onceki_adet": None, "degisim": None}
-    return {
-        "ciro": round(cur[c], 2), "adet": int(cur[n]),
-        "onceki_ciro": round(prev[c], 2), "onceki_adet": int(prev[n]), "degisim": change(cur[c], prev[c]),
-    }
+        return {**out, "onceki_ciro": None, "onceki_adet": None, "degisim": None, "kaynak": None}
+    pn, pc, src = prev
+    return {**out, "onceki_ciro": round(pc, 2), "onceki_adet": int(pn), "degisim": change(c, pc), "kaynak": src}
 
 
-def _parts(cur: list[float], prev: list[float] | None) -> dict[str, Any]:
-    total = [cur[0] + cur[2], cur[1] + cur[3]]
-    ptotal = None if prev is None else [prev[0] + prev[2], prev[1] + prev[3]]
-    return {"edinme": _part(cur, prev, 0, 1), "elde": _part(cur, prev, 2, 3), "ciro": _part(total, ptotal, 0, 1)}
-
-
-def year_over_year(deals: Deals, today: date) -> dict[str, Any]:
+def year_over_year(deals: Deals, today: date, sheet: dict[date, tuple[float, float]] | None = None) -> dict[str, Any]:
     """Saf: son 12 ay, her ay geçen yılın aynı ayıyla. Süren ay iki yılda da aynı güne kadar.
-    Geçen yılın ayı YOY_START'tan önceyse önceki değerler None; toplam yalnız kıyaslanabilir aylar."""
+    sheet: Zoho öncesi aylık edinme (ay → adet, ciro), Pusula kaydı olmayan aylar için.
+    Geçen yılın ayı ölçülemiyorsa önceki değerler None; toplam her kısım için yalnız kıyaslanabilir aylar."""
+    sheet = sheet or {}
     rows = []
-    cur_sum, prev_sum = [0.0] * 4, [0.0] * 4
+    sums: dict[str, list[float]] = {k: [0.0] * 4 for k in ("edinme", "elde", "ciro")}
+    months: dict[str, list[dict[str, Any]]] = {k: [] for k in sums}
     first = add_months(month_first(today), -(YOY_MONTHS - 1))
     for i in range(YOY_MONTHS):
         m = add_months(first, i)
@@ -247,24 +262,38 @@ def year_over_year(deals: Deals, today: date) -> dict[str, Any]:
         end = today if running else month_last(m)
         pm = add_months(m, -12)
         pend = pm.replace(day=min(end.day, month_last(pm).day))
-        cur = _sum(deals, m, end)
-        prev = _sum(deals, pm, pend) if pm >= YOY_START else None
-        if prev is not None:
-            cur_sum = [a + b for a, b in zip(cur_sum, cur)]
-            prev_sum = [a + b for a, b in zip(prev_sum, prev)]
-        rows.append({"ay": m, "bit": end, "onceki_ay": pm, "onceki_bit": pend, "suruyor": running, **_parts(cur, prev)})
-    comparable = [r for r in rows if r["ciro"]["onceki_ciro"] is not None]
-    return {
-        "available": True,
-        "ilk": YOY_START,
-        "aylar": rows,
-        "toplam": {
-            "bas": comparable[0]["ay"] if comparable else None,
-            "bit": comparable[-1]["bit"] if comparable else None,
-            "ay_sayisi": len(comparable),
-            **_parts(cur_sum, prev_sum if comparable else None),
-        },
-    }
+        s, e, rn, k = _sum(deals, m, end)
+        p = _sum(deals, pm, pend) if pm >= YOY_START else None
+        hist = sheet.get(pm) if not running else None  # tablo tam ay; süren ayla kıyaslanmaz
+        cur = {"edinme": (s, e), "elde": (rn, k), "ciro": (s + rn, e + k)}
+        prev: dict[str, Prev] = {
+            "edinme": (p[0], p[1], "pusula") if p else (*hist, "tablo") if hist else None,
+            "elde": (p[2], p[3], "pusula") if p else None,
+            "ciro": (p[0] + p[2], p[1] + p[3], "pusula") if p else None,
+        }
+        row: dict[str, Any] = {"ay": m, "bit": end, "onceki_ay": pm, "onceki_bit": pend, "suruyor": running}
+        for key, (n, c) in cur.items():
+            row[key] = _part(n, c, prev[key])
+            pv = prev[key]
+            if pv is not None:
+                acc = sums[key]
+                acc[0] += n
+                acc[1] += c
+                acc[2] += pv[0]
+                acc[3] += pv[1]
+                months[key].append(row)
+        rows.append(row)
+    toplam = {}
+    for key, (n, c, pn, pc) in sums.items():
+        got = months[key]
+        srcs = {r[key]["kaynak"] for r in got}
+        toplam[key] = {
+            **_part(n, c, (pn, pc, "tablo" if "tablo" in srcs else "pusula") if got else None),
+            "ay_sayisi": len(got),
+            "bas": got[0]["ay"] if got else None,
+            "bit": got[-1]["bit"] if got else None,
+        }
+    return {"available": True, "ilk": YOY_START, "aylar": rows, "toplam": toplam}
 
 
 def load_package_deals(first: date, last: date) -> Deals:
@@ -288,9 +317,19 @@ def load_package_deals(first: date, last: date) -> Deals:
     return dict(out)
 
 
+def load_history() -> dict[date, tuple[float, float]]:
+    with connect() as conn:
+        conn.execute(HISTORY_SCHEMA)
+        rows = conn.execute(
+            "SELECT ay, adet, ciro::float FROM sales_history WHERE org_id = %s AND kisim = 'edinme'",
+            (get_org_id(),),
+        ).fetchall()
+    return {ay: (float(n), c) for ay, n, c in rows}
+
+
 def load_year_over_year(today: date) -> dict[str, Any]:
     first = add_months(month_first(today), -(YOY_MONTHS - 1 + 12))
-    return year_over_year(load_package_deals(max(first, YOY_START), today), today)
+    return year_over_year(load_package_deals(max(first, YOY_START), today), today, load_history())
 
 
 def load_deals(first: date, last: date) -> Deals:

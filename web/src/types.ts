@@ -1123,13 +1123,21 @@ export interface OverviewAlert {
   tutar?: number;
 }
 
-/** Geçen yılla kıyasın bir kısmı; önceki değerler geçen yıl kaydı yoksa null. */
+/** Geçen yılla kıyasın bir kısmı; geçen yıl ölçülemediyse önceki değerler null.
+ * kaynak: "tablo" = Ocak–Ağustos 2025 edinmesi satış takip tablosundan. */
 export interface YoyPart {
   ciro: number;
   adet: number;
   onceki_ciro: number | null;
   onceki_adet: number | null;
   degisim: number | null;
+  kaynak: "pusula" | "tablo" | null;
+}
+
+export interface YoyTotal extends YoyPart {
+  ay_sayisi: number;
+  bas: string | null;
+  bit: string | null;
 }
 
 export interface YoyMonth {
@@ -1148,7 +1156,7 @@ export interface SalesYoy {
   available: boolean;
   ilk: string;
   aylar: YoyMonth[];
-  toplam: { bas: string | null; bit: string | null; ay_sayisi: number; ciro: YoyPart; edinme: YoyPart; elde: YoyPart };
+  toplam: { ciro: YoyTotal; edinme: YoyTotal; elde: YoyTotal };
 }
 
 export interface SalesOverview {
