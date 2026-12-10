@@ -139,7 +139,7 @@ export function ContestCard({ isAdmin, syncTick = 0, day = null }: { isAdmin: bo
         <div>
           <div className="ct-kicker">Satış arenası · {month}</div>
           <h2>{data.contest.ad}</h2>
-          <div className="ct-rule">Premium · Plus · Kamp satış adedi · takım toplamı</div>
+          <div className="ct-rule">Premium · Plus · Premium-Kamp satış adedi · takım toplamı (yalnız Kamp sayılmaz)</div>
         </div>
         <div className="ct-chips">
           <span className="ct-prize">🏆 {data.contest.odul}</span>
