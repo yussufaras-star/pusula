@@ -20,7 +20,7 @@ from collections.abc import Iterable
 # Satış operasyonu iki kısım: müşteri edinme (satış ekibi) ve müşteriyi elde
 # tutma (satış sonrası: Nihat, Burcu). Anahtarlar ikisinde de "satis/".
 SALES_TABS = ("genel", "canli", "karsilastir", "pano", "raporlar", "gorusmeler", "ceo", "elde-tutma", "elde-gorusmeler", "elde-mail")
-FINANCE_TABS = ("genel", "uyarilar", "akis", "karlilik", "projeksiyon", "bilanco", "vergi", "personel", "hesaplar")
+FINANCE_TABS = ("genel", "seyir", "uyarilar", "akis", "karlilik", "projeksiyon", "bilanco", "vergi", "personel", "hesaplar")
 USERS = "kullanicilar"
 FULL = "*"
 
@@ -39,6 +39,7 @@ FINANCE_API_TAB = {
     "overview": "genel",
     "decisions": "genel",
     "monthly": "genel",
+    "seyir": "seyir",
     "alerts": "uyarilar",
     "flows": "akis",
     "transactions": "akis",
