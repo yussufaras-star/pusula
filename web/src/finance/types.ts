@@ -793,6 +793,7 @@ export type PlatformMonth = {
   month: string;
   currency: string;
   kargo_maliyet_usd: number;
+  magaza_kargo_maliyet_usd?: number;
 } & Record<PlatformKey, number> &
   Record<`${PlatformKey}_usd`, number>;
 

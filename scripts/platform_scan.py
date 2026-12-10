@@ -5,7 +5,8 @@ Kullanım:
     python scripts/platform_scan.py --since 2026-11-01 --until 2026-11-15
 
 Sonraki günler Rexven senkronunda (finance_sync.py --provider rexven) kendiliğinden
-taranır. Kendi mağazalarımızın satıcı userId'leri PLATFORM_OWN_SELLERS'ta (.env).
+taranır. Kendi mağazalarımızın satıcı userId'leri PLATFORM_OWN_SELLERS'ta (.env;
+"userId=amazon" o mağazanın siparişlerini platformuna bağlar).
 Parça parça yazar: yarıda kesilirse aynı komut kaldığı yerden sürdürmez, ama
 --since ile son yazılan güne dönülebilir (günler silinip yeniden yazılır).
 """
@@ -57,7 +58,7 @@ def main() -> int:
         def progress(a: date, b: date, n: int) -> None:
             print(f"{a} – {b - timedelta(days=1)}: {n} kayıt · {round((time.monotonic() - started) / 60)} dk", flush=True)
 
-        written = platforms.scan(connect, fetch, args.since, until, platforms.own_sellers(), progress)
+        written = platforms.scan(connect, fetch, args.since, until, platforms.own_sellers(), progress, platforms.own_platforms())
         with connect() as conn:
             platforms.save_names(conn, platforms.wallet_names(rexven.wallet_list(http)))
     print(f"bitti: {written} satır", flush=True)

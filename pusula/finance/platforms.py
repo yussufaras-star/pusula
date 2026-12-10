@@ -15,8 +15,12 @@ manuel sipariş, 111-1234567-1234567 Amazon, 10 hane Etsy, kalanı diğer.
 
 Kendi mağazalarımız (PLATFORM_OWN_SELLERS, satıcı userId listesi) da cüzdandan alım
 yapar: o siparişlerde satıcı ödemesi iç transferdir, gelir sayılmaz; üretici maliyeti
-"mağaza" kanalında kalır. Mağaza geliri (Trendyol'un ödediği) ve cüzdan öncesi dönem
-gibi cüzdanda olmayan kalemler fin_platform_adjustments'a elle yazılır.
+"mağaza" kanalında kalır. Kargo ücreti "mağaza" kanalında kargo_gelir olarak tutulur:
+gelir değil, banka kargo maliyetinden mağazaya düşen payın tabanıdır. Listede
+"userId=platform" yazılan mağazanın siparişleri numarasına bakılmadan o platforma
+yazılır (Amazon mağazasının Rexven siparişleri 9 haneli iç numarayla gelir).
+Mağaza geliri bankadan (OWN_STORE_PAYOUTS), cüzdan öncesi dönem gibi cüzdanda
+olmayan kalemler fin_platform_adjustments'a elle yazılır.
 
 Kayıt ucu (/wallets/logs) gün aralığını UTC'ye göre ve bitiş günü dahil alır, kayıtlar
 artan zamanla gelir; günde ~10 bin kayıt. Günler İstanbul saatine göre sayılır.
@@ -43,8 +47,12 @@ from pusula.metrics import TZ
 
 PLATFORMS = ("etsy", "amazon", "trendyol", "manuel", "diger")
 NATIVE = {"trendyol": "TRY"}  # kalanı USD
-# Kendi Trendyol mağazamızın hakedişi AŞ bankasına bu açıklamayla gelir
-OWN_STORE_PAYOUT = "%TRENDYOL Marketpla%"
+# Kendi mağazalarımızın hakedişi: platform → (şirket, açıklama ya da karşı tarafta aranan düzenli ifade, etiket, not).
+# Amazon'da yalnız ödeme kuruluşları; kartla yapılan Amazon alışverişinin iadesi hakediş değildir.
+OWN_STORE_PAYOUTS = {
+    "trendyol": ("tr", "trendyol marketpla", "Rexven Trendyol Mağazası: hakediş (banka)", "Garanti'ye gelen Trendyol ödemeleri; her senkronda otomatik"),
+    "amazon": ("gmbh", "^amazon (payments|services)", "Rexven Amazon Mağazası: hakediş (banka)", "Commerzbank'a gelen Amazon ödemeleri (ABD ve AB); her senkronda otomatik"),
+}
 PLATFORM_LABEL = {"etsy": "Etsy", "amazon": "Amazon", "trendyol": "Trendyol", "manuel": "Manuel sipariş", "diger": "Diğer"}
 # Satıcı cüzdanından çıkan → gelir kalemi; üretici cüzdanına giren → maliyet kalemi
 SELLER_METRIC = {
@@ -227,6 +235,22 @@ def own_sellers() -> frozenset[int]:
     return frozenset(int(x) for x in re.findall(r"\d+", raw))
 
 
+def own_platforms() -> dict[int, str]:
+    """PLATFORM_OWN_SELLERS'ta "userId=platform" yazılan mağazalar."""
+    raw = os.environ.get("PLATFORM_OWN_SELLERS", "")
+    return {int(sid): name for sid, name in re.findall(r"(\d+)\s*=\s*([a-z]+)", raw) if name in PLATFORMS}
+
+
+def is_own_store_payout(company_id: str, amount: Decimal, description: str | None, counterparty: str | None) -> bool:
+    """Banka hareketi kendi mağazamızın platform hakedişi mi (aylık sonuçta hizmet satışı sayılmaz)."""
+    if amount <= 0:
+        return False
+    return any(
+        company_id == company and any(re.search(pattern, text or "", re.I) for text in (description, counterparty))
+        for company, pattern, *_ in OWN_STORE_PAYOUTS.values()
+    )
+
+
 # --- sınıflandırma ve toplama (saf) -------------------------------------------------------
 
 
@@ -282,7 +306,7 @@ class Aggregate:
         return self.suppliers.setdefault(key, [Decimal("0"), Decimal("0"), 0])
 
 
-def aggregate(logs: Iterable[Mapping[str, Any]], own: frozenset[int] = frozenset()) -> Aggregate:
+def aggregate(logs: Iterable[Mapping[str, Any]], own: frozenset[int] = frozenset(), store_platform: Mapping[int, str] | None = None) -> Aggregate:
     """Kayıtları siparişe göre gruplar. Satış, siparişin üreticilerine maliyetleri
     oranında dağıtılır; üreticisi aynı pencerede görünmeyen satış 0 numaralı
     (bilinmeyen) üreticiye yazılır."""
@@ -309,16 +333,17 @@ def aggregate(logs: Iterable[Mapping[str, Any]], own: frozenset[int] = frozenset
             log = next(log for log, side, _, _ in items if side == "seller" and int(log.get("userId") or 0) == seller)
             agg.seller_names.setdefault(seller, f"{log.get('firstName') or ''} {log.get('lastName') or ''}".strip())
         first = items[0][0]
-        platform = platform_of(next((log for log, side, _, _ in items if side == "seller"), first))
+        forced = {store_platform[s] for s in sellers if s in store_platform} if store_platform else set()
+        platform = min(forced) if forced else platform_of(next((log for log, side, _, _ in items if side == "seller"), first))
         currency = str(first.get("currency") or "").upper()
         cost_by: dict[int, Decimal] = defaultdict(Decimal)
         sale = Decimal("0")
         count = 0
         for log, side, metric, sign in items:
             amount = Decimal(str(log.get("amount") or "0")) * sign
-            internal = side == "seller" and kanal == "magaza"
+            internal = side == "seller" and kanal == "magaza" and metric != "kargo_gelir"
             agg.days[(day, platform, kanal, currency, "ic_transfer" if internal else metric)] += amount
-            if metric == "kargo_gelir" and currency == "USD" and not internal and not order_id.startswith("#"):
+            if metric == "kargo_gelir" and currency == "USD" and kanal == "girisimci" and not order_id.startswith("#"):
                 agg.orders[(day, order_id, platform)] += amount
             if metric == "urun_satis":
                 sale += amount
@@ -450,6 +475,7 @@ def scan(
     end: date,
     own: frozenset[int] = frozenset(),
     progress: Callable[[date, date, int], None] | None = None,
+    store_platform: Mapping[int, str] | None = None,
 ) -> int:
     """[start, end) günlerini CHUNK_DAYS'lik parçalarla tarar; her parça ayrı işlemde yazılır."""
     with connect() as conn:
@@ -459,7 +485,7 @@ def scan(
     while a < end:
         b = min(a + timedelta(days=CHUNK_DAYS), end)
         logs = fetch_window(fetch, a, b)
-        agg = aggregate(logs, own)
+        agg = aggregate(logs, own, store_platform)
         with connect() as conn:
             written += save_days(conn, agg, a, b)
             loans.save_rexven(conn, loans.from_logs(logs, own))
@@ -638,26 +664,31 @@ def screen(
             }
         )
 
-    # Kendi mağaza: elle girilen son dönemden sonra Trendyol hakedişi doğrudan bankadan (AŞ hesabına gelen ödeme)
-    if "trendyol" in plats:
-        cutoff = max((p1 or p0 for _, platform, kanal, _l, p0, p1, *_ in adj_rows if platform == "trendyol" and kanal == "magaza"), default=None)
+    # Kendi mağazalar: elle girilen son dönemden sonra hakediş doğrudan bankadan (Trendyol → AŞ, Amazon → GmbH)
+    for store, (company, pattern, label, note) in OWN_STORE_PAYOUTS.items():
+        if store not in plats:
+            continue
+        cutoff = max((p1 or p0 for _, platform, kanal, _l, p0, p1, *_ in adj_rows if platform == store and kanal == "magaza"), default=None)
         first = max(start, cutoff + timedelta(days=1)) if cutoff else start
         payouts = conn.execute(
             "SELECT booked_at, amount, currency FROM fin_transactions"
-            " WHERE company_id = 'tr' AND amount > 0 AND description ILIKE %s AND booked_at >= %s AND booked_at <= %s",
-            (OWN_STORE_PAYOUT, first, end),
+            " WHERE company_id = %s AND amount > 0 AND (description ~* %s OR counterparty ~* %s)"
+            " AND booked_at >= %s AND booked_at <= %s",
+            (company, pattern, pattern, first, end),
         ).fetchall()
+        if not payouts and store != "trendyol":
+            continue
         total_native = Decimal("0")
         for d, amount, cur in payouts:
-            c = cell("trendyol", _month(d), NATIVE["trendyol"])
-            v = native(amount, cur, d, "trendyol")
+            c = cell(store, _month(d), NATIVE.get(store, "USD"))
+            v = native(amount, cur, d, store)
             adjust(c, v, usd(amount, cur, d), "magaza", False)
             total_native += v
         adjustments.append(
             {
-                "id": 0, "platform": "trendyol", "kanal": "magaza", "label": "Rexven Trendyol Mağazası: hakediş (banka)",
-                "start": first, "end": None, "amount": total_native, "currency": NATIVE["trendyol"], "monthly": False,
-                "note": "Garanti'ye gelen Trendyol ödemeleri; her senkronda otomatik", "in_range": total_native,
+                "id": 0, "platform": store, "kanal": "magaza", "label": label,
+                "start": first, "end": None, "amount": total_native, "currency": NATIVE.get(store, "USD"), "monthly": False,
+                "note": note, "in_range": total_native,
             }
         )
 
@@ -678,6 +709,9 @@ def screen(
         n, u = c["native"], c["usd"]
         share = (u["kargo_gelir"] / all_gelir[m]) if all_gelir.get(m) else Decimal("0")
         kargo_cost = kargo_month.get(m, Decimal("0")) * share if platform != "trendyol" else Decimal("0")
+        # Kendi mağazanın kargo payı mağaza maliyetidir (kargo marjına girmez)
+        store_share = (u["magaza_kargo_gelir"] / all_gelir[m]) if all_gelir.get(m) else Decimal("0")
+        store_kargo = kargo_month.get(m, Decimal("0")) * store_share if platform != "trendyol" else Decimal("0")
         out_months.append(
             {
                 "platform": platform,
@@ -686,6 +720,7 @@ def screen(
                 **{k: n[k] for k in _KEYS},
                 **{f"{k}_usd": u[k] for k in _KEYS},
                 "kargo_maliyet_usd": round(kargo_cost, 2),
+                "magaza_kargo_maliyet_usd": round(store_kargo, 2),
             }
         )
 

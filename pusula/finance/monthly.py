@@ -4,7 +4,7 @@ Gelirler
 - Hizmet satış gelirleri: CRM'de kazanılan satışlar (Premium, Plus, Re-Co, Kamp, danışmanlık),
   satış gününe göre, TL → USD o günün kuruyla. Yurt dışı hizmet satışı bankadaki "Satış" girişinden.
 - Platform gelirleri: Rexven cüzdanlarından ürün marjı (satıcıdan alınan − üreticiye yazılan),
-  kendi mağazaların neti (Trendyol'dan gelen hakediş − mağaza üretim maliyeti) ve kargo marjı (satıcıdan
+  kendi mağazaların neti (Trendyol / Amazon hakedişi − mağaza üretim ve kargo maliyeti) ve kargo marjı (satıcıdan
   kesilen kargo − etiket maliyeti). Etiket dökümünün bittiği günden sonrası son 30 günün oranıyla
   tahmin edilir.
 - Diğer gelir: bankadaki proje / diğer giriş.
@@ -105,8 +105,9 @@ def kargo_cost(conn: psycopg.Connection, fx: FxTable, a: date, b: date) -> tuple
             " AND (ordered_at AT TIME ZONE 'Europe/Istanbul')::date BETWEEN %s AND %s",
             (list(platforms.LABEL_CURRENCY), r0, dump_end),
         ).fetchone()[0]
+        # Döküm kendi mağazanın etiketlerini de içerir: oran iki kanalın kargo ücretiyle
         gelir = conn.execute(
-            "SELECT coalesce(sum(amount), 0) FROM fin_platform_days WHERE metric = 'kargo_gelir' AND kanal = 'girisimci'"
+            "SELECT coalesce(sum(amount), 0) FROM fin_platform_days WHERE metric = 'kargo_gelir'"
             " AND currency = 'USD' AND day BETWEEN %s AND %s",
             (r0, dump_end),
         ).fetchone()[0]
@@ -123,7 +124,16 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
     kinds = analytics.category_kinds(store.load_categories(conn))
     names = {c.id: c.name for c in store.load_categories(conn)}
     live = [t for t in txs if not analytics.is_transfer(t, kinds)]
-    abroad = sum((_usd(fx, t.amount, t.currency, t.booked_at) for t in live if t.amount > 0 and t.category_id == SERVICE_BANK and t.currency != "TRY"), ZERO)
+    # Kendi mağazanın platform hakedişi (Amazon → GmbH) hizmet satışı değil, mağaza kârında
+    abroad = sum(
+        (
+            _usd(fx, t.amount, t.currency, t.booked_at)
+            for t in live
+            if t.amount > 0 and t.category_id == SERVICE_BANK and t.currency != "TRY"
+            and not platforms.is_own_store_payout(t.company_id, t.amount, t.description, t.counterparty)
+        ),
+        ZERO,
+    )
     tr_cash = sum((_usd(fx, t.amount, t.currency, t.booked_at) for t in live if t.amount > 0 and t.category_id == SERVICE_BANK and t.currency == "TRY"), ZERO)
     service_refund = -sum((_usd(fx, t.amount, t.currency, t.booked_at) for t in live if t.category_id == SERVICE_REFUND), ZERO)
     other_income = sum((_usd(fx, t.amount, t.currency, t.booked_at) for t in live if t.amount > 0 and t.category_id in OTHER_INCOME), ZERO)
@@ -149,6 +159,26 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
             (max(a, dump_end + timedelta(days=1)), b),
         ).fetchone()[0]
         tahmin = Decimal(rest) * ratio
+    # Kendi mağazanın etiketleri: döküm içinde kargo ücreti payıyla, sonrası orana göre; kargo marjından mağazaya geçer
+    store_kargo = ZERO
+    if dump_end is not None:
+        in_dump = conn.execute(
+            "SELECT coalesce(sum(amount) FILTER (WHERE kanal = 'magaza'), 0), coalesce(sum(amount), 0) FROM fin_platform_days"
+            " WHERE metric = 'kargo_gelir' AND currency = 'USD' AND day BETWEEN %s AND %s",
+            (a, min(b, dump_end)),
+        ).fetchone()
+        if in_dump[1]:
+            dump_part = cost * Decimal(in_dump[0]) / Decimal(in_dump[1])
+            cost -= dump_part
+            store_kargo += dump_part
+        if ratio is not None:
+            after = conn.execute(
+                "SELECT coalesce(sum(amount), 0) FROM fin_platform_days WHERE metric = 'kargo_gelir' AND kanal = 'magaza'"
+                " AND currency = 'USD' AND day BETWEEN %s AND %s",
+                (max(a, dump_end + timedelta(days=1)), b),
+            ).fetchone()[0]
+            store_kargo += Decimal(after) * ratio
+    own_store -= store_kargo
     kargo = u["kargo_gelir"] - cost - tahmin
 
     # --- giderler ---
