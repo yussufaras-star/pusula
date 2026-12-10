@@ -665,6 +665,27 @@ export function mockApi(method: string, url: string): unknown {
       ],
     };
   }
+  if (path === "/api/contests") {
+    return {
+      yarismalar: [
+        {
+          month: "2026-12", ad: "Aralık Düellosu", odul: "Büyük Ödül", guncellendi: "2026-12-10T09:00:00Z", guncelleyen: "kod",
+          takimlar: [
+            { key: "kartal", ad: "Kartallar", ikon: "🦅", slogan: "Yüksekten bakar, ilk vuran olur", renk: "altin",
+              uyeler: [{ rep_id: "r1", ad: "Abdullah" }, { rep_id: "r2", ad: "Serkan" }] },
+            { key: "rexven", ad: "Rexvenistler", ikon: "🚀", slogan: "Rexven ruhu, durmak yok", renk: "mor",
+              uyeler: [{ rep_id: "r5", ad: "Ayşe" }, { rep_id: "r3", ad: "Miray" }, { rep_id: "r4", ad: "Beytullah" }] },
+          ],
+        },
+      ],
+      renkler: ["altin", "mor", "mavi", "yesil", "kirmizi", "turkuaz"], en_az: 2, en_fazla: 6,
+      temsilciler: [
+        { rep_id: "r1", full_name: "Abdullah Benli" }, { rep_id: "r2", full_name: "Serkan Şahin" }, { rep_id: "r5", full_name: "Ayşe Kar" },
+        { rep_id: "r3", full_name: "Miray Aksel" }, { rep_id: "r4", full_name: "Beytullah Aras" },
+      ],
+    };
+  }
+  if (path.startsWith("/api/contests/")) return { ok: true };
   if (path === "/api/contest") {
     const cum = (daily: number[]) => daily.map((_, i) => daily.slice(0, i + 1).reduce((a, b) => a + b, 0));
     const a = cum([0, 1, 0, 1, 2, 0, 0, 1, 1]);
@@ -674,16 +695,16 @@ export function mockApi(method: string, url: string): unknown {
       lider: "kartal", fark: 3, kazanan: null, bitti: false, kalan_is_gunu: 17.4, yetisme: 0.23, takipci: "rexven",
       el_degisti: 1, mvp: ["Abdullah"], mvp_puan: 4, ilk_gun: "2026-12-01", son_gun: "2026-12-31",
       takimlar: [
-        { key: "kartal", ad: "Kartallar", ikon: "🦅", slogan: "Yüksekten bakar, ilk vuran olur", puan: 6, bugun: 1, tahmin: 18.6, seri: a,
+        { key: "kartal", renk: "altin", ad: "Kartallar", ikon: "🦅", slogan: "Yüksekten bakar, ilk vuran olur", puan: 6, bugun: 1, tahmin: 18.6, seri: a,
           uyeler: [{ rep_id: "r1", ad: "Abdullah", puan: 4, bugun: 1 }, { rep_id: "r2", ad: "Serkan", puan: 2, bugun: 0 }] },
-        { key: "rexven", ad: "Rexvenistler", ikon: "🚀", slogan: "Rexven ruhu, durmak yok", puan: 3, bugun: 0, tahmin: 9.3, seri: b,
+        { key: "rexven", renk: "mor", ad: "Rexvenistler", ikon: "🚀", slogan: "Rexven ruhu, durmak yok", puan: 3, bugun: 0, tahmin: 9.3, seri: b,
           uyeler: [{ rep_id: "r5", ad: "Ayşe", puan: 1, bugun: 0 }, { rep_id: "r3", ad: "Miray", puan: 1, bugun: 0 }, { rep_id: "r4", ad: "Beytullah", puan: 1, bugun: 0 }] },
       ],
       akis: [
-        { ad: "Abdullah", takim: "kartal", ikon: "🦅", gun: "2026-12-09" },
-        { ad: "Serkan", takim: "kartal", ikon: "🦅", gun: "2026-12-08" },
-        { ad: "Miray", takim: "rexven", ikon: "🚀", gun: "2026-12-07" },
-        { ad: "Abdullah", takim: "kartal", ikon: "🦅", gun: "2026-12-05" },
+        { ad: "Abdullah", takim: "kartal", renk: "altin", ikon: "🦅", gun: "2026-12-09" },
+        { ad: "Serkan", takim: "kartal", renk: "altin", ikon: "🦅", gun: "2026-12-08" },
+        { ad: "Miray", takim: "rexven", renk: "mor", ikon: "🚀", gun: "2026-12-07" },
+        { ad: "Abdullah", takim: "kartal", renk: "altin", ikon: "🦅", gun: "2026-12-05" },
       ],
     };
   }

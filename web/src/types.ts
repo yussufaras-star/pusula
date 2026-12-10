@@ -1179,6 +1179,8 @@ export interface ContestTeam {
   ad: string;
   ikon: string;
   slogan: string;
+  /** Takım rengi (web: .ct-team-<renk>). */
+  renk: string;
   puan: number;
   bugun: number;
   tahmin: number;
@@ -1204,7 +1206,34 @@ export interface ContestPayload {
   mvp?: string[];
   mvp_puan?: number;
   takimlar?: ContestTeam[];
-  akis?: { ad: string; takim: string; ikon: string; gun: string }[];
+  akis?: { ad: string; takim: string; renk: string; ikon: string; gun: string }[];
   ilk_gun?: string;
   son_gun?: string;
+}
+
+// pusula/web/app.py /api/contests (yarışma yönetimi, yalnız yönetici).
+export interface ContestTeamDef {
+  key?: string;
+  ad: string;
+  ikon: string;
+  slogan: string;
+  renk: string;
+  uyeler: { rep_id: string; ad: string }[];
+}
+
+export interface ContestDef {
+  month: string;
+  ad: string;
+  odul: string;
+  takimlar: ContestTeamDef[];
+  guncellendi?: string;
+  guncelleyen?: string | null;
+}
+
+export interface ContestAdminPayload {
+  yarismalar: ContestDef[];
+  renkler: string[];
+  en_az: number;
+  en_fazla: number;
+  temsilciler: RepRef[];
 }

@@ -6076,14 +6076,35 @@ section.card.ct-card {
   border: 1px solid rgba(245, 179, 36, 0.28);
 }
 
-.ct-team-kartal {
+/* Takım renkleri: pusula/contest.py RENKLER. */
+.ct-team-altin {
   --team: #f5b324;
   --team-soft: rgba(245, 179, 36, 0.16);
 }
 
-.ct-team-rexven {
+.ct-team-mor {
   --team: #8b7cff;
   --team-soft: rgba(139, 124, 255, 0.18);
+}
+
+.ct-team-mavi {
+  --team: #3d9bff;
+  --team-soft: rgba(61, 155, 255, 0.17);
+}
+
+.ct-team-yesil {
+  --team: #2fd07a;
+  --team-soft: rgba(47, 208, 122, 0.15);
+}
+
+.ct-team-kirmizi {
+  --team: #ff5a5a;
+  --team-soft: rgba(255, 90, 90, 0.16);
+}
+
+.ct-team-turkuaz {
+  --team: #22d3d3;
+  --team-soft: rgba(34, 211, 211, 0.15);
 }
 
 .ct-glow {
@@ -6315,17 +6336,149 @@ section.ct-card .share-btn {
   background: rgba(255, 255, 255, 0.06);
 }
 
-.ct-tug-a,
-.ct-tug-b {
+.ct-tug-seg {
+  background: var(--team);
   transition: width 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.ct-tug-a {
+.ct-tug-seg:first-child {
   background: linear-gradient(90deg, transparent, var(--team));
 }
 
-.ct-tug-b {
+.ct-tug-seg:nth-last-child(2):nth-child(2) {
   background: linear-gradient(90deg, var(--team), transparent);
+}
+
+.ct-tug-seg + .ct-tug-seg {
+  border-left: 2px solid var(--ct-bg);
+}
+
+.ct-arena-n {
+  gap: 22px 14px;
+}
+
+section.ct-card .ct-manage {
+  color: var(--ct-ink-2);
+  background: transparent;
+  border-color: var(--ct-line);
+}
+
+.ct-none .card-head .btn {
+  margin-left: auto;
+}
+
+/* --- yarışma yönetimi (modal) --- */
+
+.cta-months {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.cta-new {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.cta-note {
+  margin: 10px 0 14px;
+  font-size: 13px;
+}
+
+.cta-team {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--team);
+  background: var(--surface-2);
+}
+
+.cta-team-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.cta-label {
+  min-width: 120px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.cta-icon {
+  width: 64px;
+  text-align: center;
+}
+
+.cta-shown {
+  width: 120px;
+}
+
+.cta-pick {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  font-size: 18px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.cta-pick.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.cta-swatch {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid var(--surface);
+  background: var(--team);
+  box-shadow: 0 0 0 1px var(--border);
+  cursor: pointer;
+}
+
+.cta-swatch.on {
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+.cta-rep {
+  padding: 4px 10px;
+  font-size: 13px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.cta-rep.on {
+  color: #fff;
+  border-color: var(--team);
+  background: var(--team);
+}
+
+.cta-rep:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .ct-tug-mid {
