@@ -571,7 +571,7 @@ export interface CompassPerson {
   prim_fold: CompassPrimFold | null;
   converted: boolean;
   market: CompassMarket | null;
-  /** AŞ asgari + döviz: sözleşmeli USD paketi (AŞ payı paketten düşülür) */
+  /** AŞ asgari + döviz: sözleşmeli USD paketi (2027'de tamamı LLC'den, AŞ bordrosu kapanır) */
   package?: { usd_now: number; usd_27: number } | null;
 }
 
