@@ -36,6 +36,7 @@ from typing import Any
 
 import psycopg
 
+from pusula.config import panel_url
 from pusula.finance import deposits, loans
 from pusula.finance.fx import FxTable
 from pusula.metrics import TZ
@@ -1655,7 +1656,7 @@ def kargo_notify(conn: psycopg.Connection, now: datetime, send: Any) -> int:
     rows = [{"Firma": a["carrier"], "Tür": ALERT_KIND_LABEL.get(a["kind"], a["kind"]), "Ne oldu": a["text"]} for a in fresh]
     slides = [{"type": "table", "title": f"Kargo uyarıları · {len(fresh)}", "data": {"headers": ["Firma", "Tür", "Ne oldu"], "rows": rows}}]
     text = f"*{len(fresh)} kargo uyarısı* · etiket dökümü {data['from']:%d.%m}–{data['until']:%d.%m}"
-    panel = os.environ.get("PUSULA_PANEL_URL", "")
+    panel = panel_url()
     if panel:
         text += f" · [Kârlılık › Kargo]({panel.rstrip('/')}/#/finans/karlilik)"
     send(text, users, card={"title": f"Kargo uyarıları · {now:%d.%m.%Y}", "theme": "modern-inline"}, slides=slides)
@@ -1767,7 +1768,7 @@ def spot_notify(conn: psycopg.Connection, now: datetime, send: Any) -> int:
     stale = (today - until).days > STALE_DUMP_DAYS and stale_key not in sent
     if not rows and not stale:
         return 0
-    panel = os.environ.get("PUSULA_PANEL_URL", "")
+    panel = panel_url()
     link = f" · [Kârlılık › Kargo]({panel.rstrip('/')}/#/finans/karlilik)" if panel else ""
     if rows:
         slides = [{"type": "table", "title": f"Zararına sipariş · {len(rows)}",
