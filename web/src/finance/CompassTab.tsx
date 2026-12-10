@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from "react";
+import { Fragment, useState, type ChangeEvent } from "react";
 
 import { api, ApiError } from "../api";
 import { StatTile } from "../components/StatTile";
@@ -13,11 +13,20 @@ const pct = (v: number | null | undefined, d = 1) => (v === null || v === undefi
 const pts = (v: number) => `${v > 0 ? "+" : ""}${nf(1).format(v * 100)} puan`;
 const change = (a: number, b: number) => (a ? b / a - 1 : 0);
 
+type View = "list" | "summary" | "prim" | "rules";
+const VIEWS: { key: View; label: string }[] = [
+  { key: "list", label: "Maaşlar" },
+  { key: "summary", label: "Zam özeti" },
+  { key: "prim", label: "Prim" },
+  { key: "rules", label: "Kurallar ve geçmiş" },
+];
+
 /** Maaş ve prim pusulası: 2027 zammını kurallarla önerir, gerekçesini ve geçmiş prim yükünü gösterir. */
 export function CompassTab(props: TabProps) {
   const { scope, tick } = props;
   const [local, setLocal] = useState(0);
   const [editing, setEditing] = useState<CompassPerson | null>(null);
+  const [view, setView] = useState<View>("list");
   const { data, error } = useFin<CompassPayload>(`/api/finance/compass?company=${scope}`, tick + local);
   if (!data) return <Loading error={error} />;
   const reload = () => setLocal((n) => n + 1);
@@ -28,61 +37,70 @@ export function CompassTab(props: TabProps) {
   }
 
   const t = data.totals;
-  const h = data.history;
-  const primMonthly = h.prim_2026_months ? h.prim_2026_usd / h.prim_2026_months : 0;
 
   return (
     <>
       <FxNote missing={data.missing_fx} />
       <p className="muted cp-lead">
-        Bu ekran maaş takibi için değil, {data.year} maaşlarını ve yeni prim sistemini belirlemek için. Kurallar aşağıda; kural değişince her kişinin
-        önerisi, gerekçesi ve toplam maliyet yeniden hesaplanır. Tutarlar aylık; USD karşılıkları bugünkü kurla, {data.year} maliyeti {data.year} ortası
-        beklenen kurla (USD/TRY {nf(1).format(data.derived.usdtry_27 ?? 0)}).
+        {data.year} maaşlarını belirleme ekranı. Tutarlar aylık; maliyet USD, {data.year} maliyeti {data.year} ortası beklenen kurla (USD/TRY{" "}
+        {nf(1).format(data.derived.usdtry_27 ?? 0)}).
       </p>
 
       <div className="tiles fin-tiles">
+        <StatTile label="Bugünkü maaş maliyeti" value={short(t.cost_usd)} title={usd(t.cost_usd)} expected={`aylık · ${t.headcount} kişi · işveren maliyeti`} />
+        <StatTile label={`${data.year} önerisi`} value={short(t.cost27_usd)} title={usd(t.cost27_usd)} expected={`aylık · ${pct(change(t.cost_usd, t.cost27_usd))}`} />
         <StatTile
-          label={`${data.year - 1} aylık ortalama maaş maliyeti`}
-          value={short(t.cost26_avg_usd)}
-          title={usd(t.cost26_avg_usd)}
-          expected={`işveren maliyeti · her ay o ayın kuruyla · yıllık ${short(t.cost26_avg_usd * 12)}`}
+          label="Fark"
+          value={short(t.cost27_usd - t.cost_usd)}
+          title={usd(t.cost27_usd - t.cost_usd)}
+          expected={`aylık · yılda ${short((t.cost27_usd - t.cost_usd) * 12)}`}
         />
-        <StatTile label="Bugünkü maaş yükü" value={short(t.cost_usd)} title={usd(t.cost_usd)} expected={`aylık · ${t.headcount} kişi · bugünkü kurla`} />
-        <StatTile
-          label={`${data.year} önerisi`}
-          value={short(t.cost27_usd)}
-          title={usd(t.cost27_usd)}
-          expected={`aylık · ${data.year - 1} ortalamasına göre ${pct(change(t.cost26_avg_usd, t.cost27_usd))} · yılda +${short((t.cost27_usd - t.cost26_avg_usd) * 12)}`}
-        />
-        <StatTile
-          label="2026 prim yükü"
-          value={short(h.prim_2026_usd)}
-          title={usd(h.prim_2026_usd)}
-          expected={`${h.prim_2026_months} ay · aylık ${short(primMonthly)} · maaş yükünün ${pct(primMonthly / t.cost_usd, 0)}'i`}
-        />
-        <StatTile label="2026 donation" value={short(h.donation_2026_usd)} title={usd(h.donation_2026_usd)} expected={`${h.prim_2026_months} ay · kârın ${pct(h.donation_2026_usd / h.kar_2026_usd)}'i`} />
       </div>
 
-      <History data={data} />
-      <Rules data={data} onSave={savePlan} />
-      <Companies data={data} />
-      <PlanList data={data} onEdit={setEditing} />
-      <RaiseSummary data={data} />
-      <Notes data={data} />
-      {data.params.kidem_step ? <Seniority data={data} /> : null}
-      <Bonus data={data} />
-      <SalesPrim data={data} />
-      <MentorKpi data={data} />
+      <div className="seg" role="tablist" aria-label="Bölüm">
+        {VIEWS.map((v) => (
+          <button key={v.key} role="tab" aria-selected={view === v.key} onClick={() => setView(v.key)}>
+            {v.label}
+          </button>
+        ))}
+      </div>
 
-      <details className="card cp-details">
-        <summary className="card-head">
-          <h2>Maaş yükü hesabı ve ödeme kayıtları</h2>
-          <span className="muted">net → brüt → işveren maliyeti; kayıt ekle / düzelt</span>
-        </summary>
-        <div className="card-body">
-          <PayrollTab {...props} tick={tick + local} />
-        </div>
-      </details>
+      {view === "list" ? <PlanList data={data} onEdit={setEditing} /> : null}
+      {view === "summary" ? (
+        <>
+          <RaiseSummary data={data} />
+          <Companies data={data} />
+        </>
+      ) : null}
+      {view === "prim" ? (
+        <>
+          <SalesPrim data={data} />
+          <MentorKpi data={data} />
+          <Bonus data={data} />
+        </>
+      ) : null}
+      {view === "rules" ? (
+        <>
+          <Rules data={data} onSave={savePlan} />
+          <Notes data={data} />
+          <section className="card">
+            <div className="card-body">
+              <MarketExample people={data.people} />
+            </div>
+          </section>
+          {data.params.kidem_step ? <Seniority data={data} /> : null}
+          <History data={data} />
+          <details className="card cp-details">
+            <summary className="card-head">
+              <h2>Maaş yükü hesabı ve ödeme kayıtları</h2>
+              <span className="muted">net → brüt → işveren maliyeti; kayıt ekle / düzelt</span>
+            </summary>
+            <div className="card-body">
+              <PayrollTab {...props} tick={tick + local} />
+            </div>
+          </details>
+        </>
+      ) : null}
 
       {editing ? (
         <PersonPlanForm
@@ -399,6 +417,7 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
   const [co, setCo] = useState<"" | CompanyId>("");
   const [unit, setUnit] = useState("");
   const [q, setQ] = useState("");
+  const [open, setOpen] = useState<string | null>(null);
   const units = [...new Set(data.people.map((p) => p.unit || "Birimsiz"))].sort((a, b) => a.localeCompare(b, "tr"));
   const cos = [...new Set(data.people.flatMap((p) => p.companies))];
   const needle = q.trim().toLocaleLowerCase("tr");
@@ -444,142 +463,111 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
               <tr>
                 <th>Kişi</th>
                 <th>Bugün</th>
-                <th className="num" title="2026 aylık ortalama prim (havuz + satış), USD">
-                  2026 prim / ay
-                </th>
-                <th>2027 prim</th>
-                <th className="num" title="Türkiye'de yaşayan: eline geçenin TL karşılığı, 2026 ortalamasından 2027 ortalamasına (dövizle alan da TL alan da aynı ölçü). Almanya: euro, brüt.">
+                <th>{data.year}</th>
+                <th className="num" title="Türkiye'de: eline geçenin TL karşılığı (2026 ortalaması → 2027 ortalaması), dövizle alan da TL alan da aynı ölçü. Almanya: euro.">
                   Zam
                 </th>
-                <th>2027</th>
-                <th title="Bugünkü maaş + multinet, pozisyonun yaşadığı ülkedeki ortalamasına göre (prim hariç)">Piyasa</th>
-                <th className="num">Maliyet / ay</th>
-                <th>Gerekçe</th>
+                <th title="Bugünkü maaş, pozisyonun yaşadığı ülkedeki ortalamasına göre (prim hariç)">Piyasa</th>
                 <th />
               </tr>
             </thead>
             <tbody>
               {rows.map((p) => {
-                const pr = primText(p);
                 const m = p.market;
+                const isOpen = open === p.person;
+                const pr = primText(p);
                 return (
-                  <tr key={p.person}>
-                    <td className="fin-desc">
-                      <b>{p.person}</b>
-                      <div className="sub">
-                        {p.unit || "Birimsiz"} · {p.companies.map((c) => COMPANY_SHORT[c]).join(" + ")}
-                      </div>
-                    </td>
-                    <td>
-                      {p.package ? (
-                        <div>
-                          <b>{usd(p.package.usd_now)}</b> paket
-                          <div className="sub">AŞ {p.lines.map((l) => payText(l, l.amount)).join(" + LLC ")}</div>
-                        </div>
-                      ) : (
-                        p.lines.map((l) => (
-                          <div key={l.id}>
-                            {payText(l, l.amount)}
-                            {l.meal ? <div className="sub">+ {money(l.meal, "TRY")} multinet</div> : null}
-                          </div>
-                        ))
-                      )}
-                    </td>
-                    <td className="num">
-                      {p.c_level ? (
-                        <>
-                          {p.prim_12m_usd ? usd(p.prim_12m_usd) : "—"}
-                          <div className="sub">son 12 ay</div>
-                        </>
-                      ) : p.prim_2026_usd ? (
-                        usd(p.prim_2026_usd)
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td>
-                      {pr.main}
-                      {pr.sub ? <div className="sub">{pr.sub}</div> : null}
-                    </td>
-                    <td className="num">
-                      {p.open ? (
-                        <>
-                          <b>—</b>
-                          <div className="sub">elle girilir</div>
-                        </>
-                      ) : (
-                        <b>{pct(p.rate_tl ?? p.rate)}</b>
-                      )}
-                      {p.open ? null : p.rate_tl != null && Math.abs(p.rate_tl - p.rate) > 0.0005 ? (
+                  <Fragment key={p.person}>
+                    <tr className="cp-row" onClick={() => setOpen(isOpen ? null : p.person)} aria-expanded={isOpen}>
+                      <td className="fin-desc">
+                        <b>{p.person}</b>
                         <div className="sub">
-                          {p.lines.some((l) => l.new_currency === "USD") ? "USD" : "EUR"} {pct(p.rate)}
+                          {p.unit || "Birimsiz"} · {p.companies.map((c) => COMPANY_SHORT[c]).join(" + ")}
                         </div>
-                      ) : p.germany ? (
-                        <div className="sub">EUR</div>
-                      ) : null}
-                    </td>
-                    <td>
-                      {p.open ? (
-                        <span className="muted">“Ayarla”dan zam yüzdesi girin</span>
-                      ) : p.package ? (
-                        <div>
-                          <b>{usd(p.package.usd_27)}</b> paket
-                          <div className="sub">AŞ payı asgari ücretle, kalanı LLC</div>
-                        </div>
-                      ) : null}
-                      {p.open ? null : p.lines.map((l) => (
-                        <div key={l.id} className={p.package ? "sub" : undefined}>
-                          {l.new_amount === 0 && l.amount ? <span className="muted">{l.label ?? "ödeme"} biter</span> : payText(l, l.new_amount, l.new_currency)}
-                          {l.new_currency !== l.currency ? <span className="badge neutral">USD'ye bağlandı</span> : null}
-                          {l.new_meal ? <div className="sub">+ {money(l.new_meal, "TRY")} multinet</div> : null}
-                        </div>
-                      ))}
-                    </td>
-                    <td>
-                      {m ? (
-                        <span title={`${m.country === "de" ? "Almanya brüt" : "Türkiye net"} ortalama ${money(m.median, m.currency)} · ${m.src}`}>
-                          <span className={`badge ${MARKET_TONE[m.label]}`}>{m.label}</span>
-                          <div className="sub">{m.title}</div>
-                          <div className="sub">
-                            ortalamanın {pct(m.ratio, 0)}'i{m.country === "de" ? " (DE)" : ""}
+                      </td>
+                      <td>{p.package ? `${usd(p.package.usd_now)} paket` : p.lines.filter((l) => l.amount).map((l) => <div key={l.id}>{payText(l, l.amount)}</div>)}</td>
+                      <td>
+                        {p.open ? (
+                          <span className="muted">elle girilir</span>
+                        ) : p.package ? (
+                          <b>{usd(p.package.usd_27)} paket</b>
+                        ) : (
+                          p.lines
+                            .filter((l) => l.new_amount)
+                            .map((l) => (
+                              <div key={l.id}>
+                                <b>{payText(l, l.new_amount, l.new_currency)}</b>
+                                {l.new_currency !== l.currency ? <span className="sub"> · USD'ye bağlandı</span> : null}
+                              </div>
+                            ))
+                        )}
+                      </td>
+                      <td className="num">{p.open ? "—" : <b>{pct(p.rate_tl ?? p.rate)}</b>}</td>
+                      <td>{m ? <span className={`badge ${MARKET_TONE[m.label]}`} title={`${m.title} · ortalamanın ${pct(m.ratio, 0)}'i`}>{m.label}</span> : "—"}</td>
+                      <td>
+                        <button
+                          className="btn sm"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onEdit(p);
+                          }}
+                        >
+                          Ayarla
+                        </button>
+                      </td>
+                    </tr>
+                    {isOpen ? (
+                      <tr className="cp-detail">
+                        <td colSpan={6}>
+                          <div className="cp-detail-grid">
+                            <div>
+                              <b>Neden</b>
+                              {p.reasons.map((r) => (
+                                <div key={r}>{r}</div>
+                              ))}
+                            </div>
+                            <div>
+                              <b>Ödeme kalemleri</b>
+                              {p.lines.map((l) => (
+                                <div key={l.id}>
+                                  {COMPANY_SHORT[l.company_id]}: {payText(l, l.amount)}
+                                  {l.new_amount !== l.amount || l.new_currency !== l.currency ? ` → ${l.new_amount === 0 ? "biter" : payText(l, l.new_amount, l.new_currency)}` : ""}
+                                  {l.meal ? ` · multinet ${money(l.meal, "TRY")} → ${money(l.new_meal, "TRY")}` : ""}
+                                </div>
+                              ))}
+                              {p.rate_tl != null && Math.abs(p.rate_tl - p.rate) > 0.0005 ? <div>Döviz cinsinden artış: {pct(p.rate)}</div> : null}
+                            </div>
+                            <div>
+                              <b>Prim ve maliyet</b>
+                              <div>
+                                {pr.main}
+                                {pr.sub ? ` (${pr.sub})` : ""}
+                              </div>
+                              <div>
+                                Ortalama prim: {p.c_level ? `${p.prim_12m_usd ? usd(p.prim_12m_usd) : "—"} / ay (son 12 ay)` : `${p.prim_2026_usd ? usd(p.prim_2026_usd) : "—"} / ay (2026)`}
+                              </div>
+                              <div>
+                                İşveren maliyeti: {usd(p.cost_usd)} → {usd(p.cost27_usd)} / ay
+                              </div>
+                              {m ? (
+                                <div>
+                                  Piyasa: {m.title}, ortalama {money(m.median, m.currency)}, kendisi ortalamanın {pct(m.ratio, 0)}'i
+                                </div>
+                              ) : null}
+                            </div>
                           </div>
-                        </span>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td className="num">
-                      {usd(p.cost_usd)} → {usd(p.cost27_usd)}
-                    </td>
-                    <td className="cp-why">
-                      {p.reasons.map((r) => (
-                        <div key={r}>{r}</div>
-                      ))}
-                      {p.flags?.map((r) => (
-                        <div key={r} className="cp-flag">
-                          {r}
-                        </div>
-                      ))}
-                    </td>
-                    <td>
-                      <button className="btn sm" onClick={() => onEdit(p)}>
-                        Ayarla
-                      </button>
-                    </td>
-                  </tr>
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
                 );
               })}
             </tbody>
           </table>
         </div>
         <p className="muted fin-note">
-          Bugün: ödenen tutar (Türkiye'de net, Almanya'da brüt, sözleşmede fatura). 2027: önerilen tutar; LLC'den TL alanlar USD'ye bağlandı. Zam: Türkiye'de
-          yaşayanlarda eline geçenin TL karşılığı, 2026 ortalamasından 2027 ortalamasına; dövizle alan da TL alan da aynı ölçüyle (altında döviz cinsinden
-          artış). Almanya'da euro. Piyasa: bugünkü maaş + multinet (prim hariç), Türkiye'de yaşayan için Türkiye net
-          ortalamasına, Almanya'da yaşayan için Almanya brüt ortalamasına göre; %85 altı düşük, %85–115 denk, %115–150 yüksek, üstü çok yüksek. Rozetin
-          altında piyasada denk düşülen ünvan; kaynak için rozetin üstüne gelin. Maliyet: işverene aylık toplam, USD.
+          Satıra tıklayınca gerekçe, ödeme kalemleri, prim ve maliyet açılır. Türkiye'de net, Almanya'da brüt. LLC'den TL alanlar {data.year}'de USD'ye bağlanır.
         </p>
-        <MarketExample people={data.people} />
       </div>
     </section>
   );
