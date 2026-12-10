@@ -37,6 +37,9 @@ _DATE = re.compile(r"(?<![\d.,])(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?![\d,])")
 # TR biçimi: binlik nokta (OCR bazen boşluk okur), ondalık virgül, 2 hane. OCR
 # virgülü nokta okuyabilir: son ayırıcı hangisiyse ardındaki 2 hane kuruştur.
 _AMOUNT = re.compile(r"(?<![\d.,])([+-]?)\s?(\d{1,3}(?:[.\s]\d{3})*|\d+)[,.](\d{2})(?![\d])(\s?-)?")
+# OCR para birimine yapışık tutarın virgülünü düşürebilir ("25999TL" = 259,99 TL,
+# "21.33149TL" = 21.331,49 TL): ekranda tutar hep kuruşlu, son 2 hane kuruştur.
+_GLUED = re.compile(r"(?<![\d.,])(\d+(?:\.\d{3})*)(\d{2})(?=\s?(?:TL|₺))")
 _TIME = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b")
 _CURRENCY = re.compile(r"\b(?:TL|TRY|TI|T1)\b|₺")
 # Gerçek açıklamada en az bir 3+ harf/rakamlık sözcük vardır
@@ -177,12 +180,15 @@ def _clean(text: str) -> str:
     return cleaned if _WORD.search(cleaned) else ""
 
 
-def text_rows(text: str, bank: bool) -> list[list[object]]:
+def text_rows(text: str, bank: bool, screen: bool = False) -> list[list[object]]:
     """[tarih, açıklama, tutar, bakiye] satırları.
 
     Tarihli satır hareket başlatır. Tutar aynı satırdan ya da ilk tutarlı alt
-    satırdan alınır; hareketin tutarı varken gelen başka bir tutarlı satır (tarihi
-    okunamamış başka hareket) atılır, yanlış harekete eklenmez. Banka ekstresinde
+    satırdan alınır; hareketin tutarı varken ya da açıklama satırından sonra gelen
+    başka bir tutarlı satır (tarihi okunamamış başka hareket) atılır, yanlış
+    harekete eklenmez (açıklama kuralı yalnız ekran görüntüsünde: orada tutar
+    açıklamanın üstünde ya da yanındadır; Word/PDF tablosunda sonda olabilir).
+    Banka ekstresinde
     iki tutar varsa sondaki bakiyedir; kartta (bonus, tutar) son tutar alınır.
     """
     items: list[dict[str, object]] = []
@@ -196,11 +202,11 @@ def text_rows(text: str, bank: bool) -> list[list[object]]:
         if found:
             booked = _ocr_date(*(int(g) for g in found.groups()))
         # Tarihler önce çıkar: "06.12.2026" tutar (6,12) sanılmasın
-        rest = _DATE.sub(" ", line)
+        rest = _GLUED.sub(r"\1,\2", _DATE.sub(" ", line))
         amounts = [_amount(m) for m in _AMOUNT.finditer(rest)]
         rest = _AMOUNT.sub(" ", rest)
         if booked is not None:
-            current = {"date": booked, "text": [], "amounts": amounts, "closed": False}
+            current = {"date": booked, "text": [], "amounts": amounts, "closed": False, "described": False}
             items.append(current)
             if _clean(rest):
                 current["text"].append(_clean(rest))  # type: ignore[union-attr]
@@ -208,12 +214,15 @@ def text_rows(text: str, bank: bool) -> list[list[object]]:
         if current is None or current["closed"]:
             continue
         if amounts:
-            if current["amounts"]:
+            # Ekranda açıklamadan sonra gelen tutar tarihi okunamamış sonraki harekettir
+            if current["amounts"] or (screen and current["described"]):
                 current["closed"] = True
                 continue
             current["amounts"] = amounts
-        if _clean(rest) and len(current["text"]) < 2:  # type: ignore[arg-type]
-            current["text"].append(_clean(rest))  # type: ignore[union-attr]
+        if _clean(rest):
+            current["described"] = True
+            if len(current["text"]) < 2:  # type: ignore[arg-type]
+                current["text"].append(_clean(rest))  # type: ignore[union-attr]
     rows: list[list[object]] = []
     for item in items:
         amounts: list[Decimal] = item["amounts"]  # type: ignore[assignment]
@@ -269,8 +278,8 @@ def merge_reads(reads: list[list[list[object]]]) -> list[list[object]]:
     return [[row[0], longest[(row[0], row[2])], row[2], row[3]] for day in order for row in by_day[day]]
 
 
-def to_sheet(texts: list[str], bank: bool) -> Sheet:
-    rows = merge_reads([text_rows(t, bank) for t in texts])
+def to_sheet(texts: list[str], bank: bool, screen: bool = False) -> Sheet:
+    rows = merge_reads([text_rows(t, bank, screen) for t in texts])
     if not rows:
         raise StatementError("Metinde tarih ve tutar bulunamadı")
     return Sheet(header=list(HEADER), rows=rows, header_index=0)  # type: ignore[arg-type]
