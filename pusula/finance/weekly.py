@@ -13,6 +13,7 @@ kalır. Kilitlenen hafta değişmez.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date, timedelta
@@ -21,9 +22,11 @@ from decimal import Decimal
 import psycopg
 
 from pusula.db.models import FinAccount, FinReceivable, FinSnapshotLine, FinTaxSettings, FinTransaction, FinWallet
-from pusula.finance import loans, store, tax
+from pusula.finance import loans, payroll, store, tax
 from pusula.finance.fx import FxTable, load_fx
 from pusula.finance.snapshot import DraftLine, build_week_lines, intercompany_balances, previous_snapshot, section_of, week_end
+
+logger = logging.getLogger(__name__)
 
 
 class WeekExists(Exception):
@@ -49,7 +52,8 @@ def create_week(
     refresh: bool = False,
 ) -> list[int]:
     """Yeni hafta: hesap bakiyeleri + açık planlı kalemler + cüzdanlar + ödeme
-    kuruluşunda bekleyen tahsilat + tahmini vergi + önceki elle girilenler.
+    kuruluşunda bekleyen tahsilat + tahmini vergi + birikmiş maaş ve prim +
+    önceki elle girilenler.
 
     Bilanço tarihi (haftanın pazarı) bugünden önceyse hesap bakiyeleri o günün
     sonuna geri hesaplanır (güncel bakiye − sonraki hareketler), cüzdanlar o
@@ -88,6 +92,8 @@ def create_week(
     receivables = store.load_receivables(conn)
     loan_entries = loans.load_entries(conn)
     tax_settings = {c: store.load_tax_settings(conn, c) for c in ids}
+    # Anlık bilançoda bugün, geçmiş haftada bilanço tarihi
+    salaries = payroll_due(conn, as_of or today)
     created: list[int] = []
     for company_id in ids:
         previous: list[FinSnapshotLine] = []
@@ -120,6 +126,7 @@ def create_week(
             ),
             balances=balances,
             loans=loans.open_usd(loan_entries, company_id, fx_table, as_of),
+            payroll=salaries.get(company_id, []),
         )
         if refresh:
             snapshot_id = current[company_id].id
@@ -132,6 +139,33 @@ def create_week(
             store.insert_line(conn, snapshot_id, line.__dict__)
         created.append(snapshot_id)
     return created
+
+
+def payroll_due(conn: psycopg.Connection, day: date) -> dict[str, list[tuple[str, Decimal, str]]]:
+    """Şirket başına 'day' gün sonundaki maaş ve prim borcu (etiket, tutar, para birimi).
+
+    Prim ay başından o güne kazanılan primdir (TL), maaşla aynı şirketten ödenir.
+    Satış verisine ulaşılamazsa prim satırı atlanır, maaş satırları kalır."""
+    lines = payroll.load_payroll(conn)
+    out = {c: payroll.accrued_payroll(lines, c, day) for c in {line.company_id for line in lines}}
+    if payroll.accrued_share(day) == 0:
+        return out
+    try:
+        from pusula.commission import as_of_moment, load_commission
+
+        reps = load_commission(day, as_of_moment(day), asof=day)["reps"]
+    except Exception:  # satış veritabanı / tablo yoksa bilanço yine kurulur
+        logger.warning("Birikmiş prim okunamadı", exc_info=True)
+        return out
+    owner = payroll.prim_companies(lines)
+    prim: dict[str, Decimal] = {}
+    for rep in reps:
+        if rep["prim"] > 0:
+            company = owner.get(str(rep["name"]).strip().casefold(), "tr")
+            prim[company] = prim.get(company, Decimal("0")) + Decimal(str(rep["prim"]))
+    for company, amount in prim.items():
+        out.setdefault(company, []).append((payroll.PRIM_LABEL, amount, "TRY"))
+    return out
 
 
 def receivables_on(rows: Sequence[FinReceivable], company_id: str, day: date | None) -> list[FinReceivable]:

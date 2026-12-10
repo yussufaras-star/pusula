@@ -129,3 +129,46 @@ def test_gmbh_minijob() -> None:
     cost = line_cost(_line(company_id="gmbh", currency="EUR", amount=Decimal("539.84"), basis="net", label="Minijob"))
     assert round(cost.brut, 2) == 560 and round(cost.net, 2) == 539.84
     assert round(cost.employer, 2) == round(560 * 0.3147, 2)
+
+
+# --- bilançoda birikmiş maaş ------------------------------------------------------------
+
+
+def _pay(**k):
+    base = {"person": "A", "company_id": "tr", "kind": "bordro", "currency": "TRY", "amount": Decimal("50000")}
+    return payroll.FinPayroll(**{**base, **k})
+
+
+def test_accrued_payroll_half_month_and_prior_withholding() -> None:
+    """15 Aralık: net maaşın 15/31'i + kesintilerin 15/31'i + Kasım kesintilerinin tamamı (26'sına kadar)."""
+    line = _pay()
+    cost = payroll.line_cost(line)
+    out = {label: amount for label, amount, _ in payroll.accrued_payroll([line], "tr", date(2026, 12, 15))}
+    share = 15 / 31
+    held = cost.employee + cost.employer
+    assert float(out[payroll.NET_LABEL]) == pytest.approx(cost.net * share, abs=0.01)
+    assert float(out[payroll.WITHHOLDING_LABEL]) == pytest.approx(held * share + held, abs=0.01)
+    # 26'sından sonra Kasım kesintileri ödenmiştir
+    late = {label: amount for label, amount, _ in payroll.accrued_payroll([line], "tr", date(2026, 12, 27))}
+    assert float(late[payroll.WITHHOLDING_LABEL]) == pytest.approx(held * 27 / 31, abs=0.01)
+
+
+def test_accrued_payroll_on_payday_only_withholding_remains() -> None:
+    line = _pay()
+    cost = payroll.line_cost(line)
+    out = payroll.accrued_payroll([line], "tr", date(2026, 12, 31))
+    assert [(label, float(amount)) for label, amount, _ in out] == [
+        (payroll.WITHHOLDING_LABEL, pytest.approx(cost.employee + cost.employer, abs=0.01))
+    ]
+
+
+def test_accrued_payroll_contract_and_scope() -> None:
+    """Sözleşmelide kesinti yok; başka şirket, pasif ve henüz başlamamış satır sayılmaz."""
+    lines = [
+        _pay(company_id="llc", kind="sozlesme", currency="USD", amount=Decimal("3100")),
+        _pay(company_id="llc", kind="sozlesme", currency="USD", amount=Decimal("999"), active=False),
+        _pay(company_id="llc", kind="sozlesme", currency="USD", amount=Decimal("999"), start_date=date(2027, 1, 1)),
+        _pay(),
+    ]
+    out = payroll.accrued_payroll(lines, "llc", date(2026, 12, 10))
+    assert out == [(payroll.NET_LABEL, Decimal("1000.0"), "USD")]

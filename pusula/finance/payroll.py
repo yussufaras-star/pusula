@@ -21,6 +21,7 @@ Parametreler tek yerde (TR, DE); yıl değişince burası güncellenir.
 
 from __future__ import annotations
 
+import calendar
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
@@ -257,6 +258,66 @@ def line_cost(line: FinPayroll, tr: TrParams = TR, de: DeParams = DE) -> LineCos
     employer = min(brut, tr.sgk_tavan) * tr.sgk_isveren
     severance = min(brut, tr.kidem_tavan) / 12
     return LineCost(net, brut, brut - net, employer, meal, severance, brut + employer + meal + severance)
+
+
+# --- bilançoda birikmiş maaş ---------------------------------------------------------------
+#
+# Maaş ve prim ayın son günü ödenir; o güne kadar çalışılan günlerin hak edişi
+# borçtur (tahakkuk). Çalışan kesintileri ve işveren payı ödenen ayın ertesi
+# ayında bu güne kadar ödenir: TR muhtasar + SGK 26'sı, DE Lohnsteuer 10'u.
+# Yemek kartı ayın 1'inde peşin yüklenir, borç doğurmaz. Kıdem karşılığı dahil değil.
+WITHHOLDING_DUE_DAY = {"tr": 26, "gmbh": 10}
+NET_LABEL = "Personele borçlar · birikmiş net maaş"
+WITHHOLDING_LABEL = "Ödenecek vergi ve SGK · maaş kesintileri"
+PRIM_LABEL = "Personele borçlar · birikmiş prim"
+
+
+def month_days(day: date) -> int:
+    return calendar.monthrange(day.year, day.month)[1]
+
+
+def accrued_share(day: date) -> float:
+    """Ödenmemiş maaşın ay payı (gün sonu): ayın son günü maaş ödendiği için 0."""
+    days = month_days(day)
+    return 0.0 if day.day == days else day.day / days
+
+
+def accrued_payroll(lines: list[FinPayroll], company_id: str, day: date) -> list[tuple[str, Decimal, str]]:
+    """Şirketin 'day' gün sonundaki maaş borcu, para birimi başına (etiket, tutar, para birimi).
+
+    Net: bu ayın çalışılan günleri. Kesintiler: bu ayın payı + son ödenen ayın
+    kesintileri ödeme gününe kadar (ayın son günü ödenen ayın tamamı)."""
+    share = accrued_share(day)
+    due = WITHHOLDING_DUE_DAY.get(company_id)
+    # Son ödenen ayın kesintileri: ödeme gününden önceysek ya da maaş bugün ödendiyse
+    prior = due is not None and (share == 0 or day.day < due)
+    net: dict[str, float] = {}
+    held: dict[str, float] = {}
+    for line in lines:
+        if not line.active or line.company_id != company_id or (line.start_date and line.start_date > day):
+            continue
+        cost = line_cost(line)
+        net[line.currency] = net.get(line.currency, 0.0) + cost.net * share
+        withheld = cost.employee + cost.employer
+        held[line.currency] = held.get(line.currency, 0.0) + withheld * share + (withheld if prior else 0.0)
+    out = []
+    for label, values in ((NET_LABEL, net), (WITHHOLDING_LABEL, held)):
+        for currency in sorted(values):
+            amount = Decimal(str(_r(values[currency])))
+            if amount > 0:
+                out.append((label, amount, currency))
+    return out
+
+
+def prim_companies(lines: list[FinPayroll]) -> dict[str, str]:
+    """Kişi (küçük harf) → primin ödendiği şirket: maaşla birlikte ödenir, kişinin
+    en büyük ödeme kanalı."""
+    best: dict[str, FinPayroll] = {}
+    for line in lines:
+        key = line.person.strip().casefold()
+        if line.active and (key not in best or line.amount > best[key].amount):
+            best[key] = line
+    return {key: line.company_id for key, line in best.items()}
 
 
 # --- görünüm ---------------------------------------------------------------------------

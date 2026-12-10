@@ -164,7 +164,7 @@ export interface SnapshotLine {
   label: string;
   amount: number;
   currency: string;
-  origin: "account" | "planned" | "intercompany" | "wallet" | "receivable" | "tax" | "loan" | "manual";
+  origin: "account" | "planned" | "intercompany" | "wallet" | "receivable" | "tax" | "loan" | "payroll" | "manual";
   sort: number;
 }
 

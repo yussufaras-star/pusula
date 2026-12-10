@@ -95,6 +95,7 @@ def test_us_tax_only_on_us_company(monkeypatch) -> None:
     monkeypatch.setattr(weekly, "intercompany_balances", lambda *a: [])
     monkeypatch.setattr(weekly.loans, "load_entries", lambda conn: [])
     monkeypatch.setattr(weekly, "tax_due", lambda *a: [("ABD vergisi", 1)])
+    monkeypatch.setattr(weekly, "payroll_due", lambda conn, day: {})
     monkeypatch.setattr(
         weekly, "build_week_lines", lambda company_id, *a, tax_due, **k: seen.setdefault(company_id, list(tax_due)) and []
     )
@@ -134,3 +135,24 @@ def test_refresh_keeps_manual_lines_over_auto() -> None:
         ("Girişimci alacakları · 9 kişi", Decimal("34279"), "loan", 0),
         ("Mercury", Decimal("90"), "manual", 1),
     ]
+
+
+def test_payroll_due_adds_month_to_date_prim_to_paying_company(monkeypatch) -> None:
+    """Prim kişinin maaşının ödendiği şirkete; ay sonunda (maaş günü) prim borcu yok."""
+    from decimal import Decimal
+
+    from pusula import commission
+    from pusula.finance.payroll import PRIM_LABEL, FinPayroll
+
+    lines = [
+        FinPayroll(person="Ayşe Kaya", company_id="tr", kind="bordro", currency="TRY", amount=Decimal("28075.50")),
+        FinPayroll(person="Ayşe Kaya", company_id="llc", kind="sozlesme", currency="TRY", amount=Decimal("48000")),
+    ]
+    monkeypatch.setattr(weekly.payroll, "load_payroll", lambda conn: lines)
+    reps = [{"name": "Ayşe Kaya", "prim": 1500.0}, {"name": "Yeni Kişi", "prim": 0.0}]
+    monkeypatch.setattr(commission, "load_commission", lambda month, now, asof=None: {"reps": reps})
+    out = weekly.payroll_due(object(), date(2026, 12, 15))
+    assert (PRIM_LABEL, Decimal("1500.0"), "TRY") in out["llc"]
+    assert all(label != PRIM_LABEL for label, _, _ in out["tr"])
+    month_end = weekly.payroll_due(object(), date(2026, 12, 31))
+    assert all(label != PRIM_LABEL for rows in month_end.values() for label, _, _ in rows)
