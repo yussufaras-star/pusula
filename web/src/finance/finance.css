@@ -1078,3 +1078,40 @@
     gap: 10px;
   }
 }
+
+/* Tatiller: öne alma nedeni ve takvimdeki tatil satırları (uyarı tonu, kırmızı değil). */
+.seyir-reason {
+  color: var(--ink-2);
+}
+.seyir-reason.us {
+  color: var(--warning-ink, var(--ink));
+  background: var(--warning-wash);
+  padding: 1px 8px;
+  border-radius: 999px;
+}
+.seyir-upcoming {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 10px 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+.seyir-off-chip {
+  font-size: 12.5px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+.seyir-off {
+  margin: 8px 0 4px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--warning-wash);
+  font-size: 13px;
+  font-weight: 550;
+}
+.seyir-off.half {
+  background: var(--surface-2);
+  font-weight: 500;
+}

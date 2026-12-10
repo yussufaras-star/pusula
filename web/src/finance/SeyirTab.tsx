@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { api, ApiError } from "../api";
 import { addDays, dayS, when } from "./format";
-import type { Seyir, SeyirCadence, SeyirStop, SeyirTask } from "./types";
+import type { Seyir, SeyirCadence, SeyirCalendar, SeyirHoliday, SeyirStop, SeyirTask } from "./types";
 import { Field, Loading, Modal, useFin } from "./ui";
 
 // Finans operasyonunun tekrar eden işleri: bugün yapılacaklar, ayın rotası, iş listesi.
@@ -10,6 +10,12 @@ import { Field, Loading, Modal, useFin } from "./ui";
 
 const WEEKDAYS = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"];
 const CADENCE_LABEL: Record<SeyirCadence, string> = { aylik: "Aylık", haftalik: "Haftalık", gunluk: "Her iş günü" };
+const CALENDAR_LABEL: Record<SeyirCalendar, string> = {
+  tr: "Türkiye",
+  us: "ABD bankası (Mercury, USD transfer)",
+  "tr+us": "Türkiye ve ABD",
+};
+const REGION: Record<SeyirHoliday["region"], string> = { tr: "TR", us: "ABD" };
 const EARLY_DAYS = 7; // sunucu da bu kadar erken işaretlemeye izin verir
 
 const longDay = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", weekday: "long", timeZone: "UTC" });
@@ -94,7 +100,11 @@ export function SeyirTab({ tick }: { tick: number }) {
             {showWhen ? <span>{span(s)}</span> : null}
             {s.status === "gecikti" ? <span className="badge critical">gecikti</span> : null}
             {s.status === "bugun" && s.until > data.today ? <span className="badge neutral">{daysLeft(data.today, s.until)}</span> : null}
-            {s.shown !== s.due ? <span className="muted">hafta sonundan öne alındı</span> : null}
+            {s.reason ? (
+              <span className={`seyir-reason${s.reason.startsWith("ABD") ? " us" : ""}`}>{s.reason}</span>
+            ) : s.shown !== s.due ? (
+              <span className="muted">hafta sonundan öne alındı</span>
+            ) : null}
             {s.done ? (
               <span className="seyir-done">
                 ✓ {s.done.name ?? person(s.done.by)} · {when(s.done.at)}
@@ -106,9 +116,12 @@ export function SeyirTab({ tick }: { tick: number }) {
     );
   };
 
-  // Ayın rotası: görünen güne göre gruplu
+  // Ayın rotası: görünen güne göre gruplu; tatil günleri de kendi satırında
   const days = new Map<string, SeyirStop[]>();
   for (const s of data.stops) days.set(s.shown, [...(days.get(s.shown) ?? []), s]);
+  const offs = new Map<string, SeyirHoliday[]>();
+  for (const h of data.holidays) offs.set(h.date, [...(offs.get(h.date) ?? []), h]);
+  const routeDays = [...new Set([...days.keys(), ...offs.keys()])].sort();
   const monthDone = data.stops.filter((s) => s.done).length;
 
   return (
@@ -140,6 +153,17 @@ export function SeyirTab({ tick }: { tick: number }) {
             </div>
           ) : null}
         </div>
+        {data.upcoming.length ? (
+          <div className="seyir-upcoming">
+            <span className="fin-eyebrow">Yaklaşan tatiller</span>
+            {holidayList(data.upcoming).map((h) => (
+              <span key={h.key} className="seyir-off-chip">
+                <b>{dayS(h.date)}</b> {h.name}
+                <span className="muted"> · {h.label}</span>
+              </span>
+            ))}
+          </div>
+        ) : null}
         {data.todays.length ? <ul className="seyir-list">{data.todays.map((s) => row(s, s.status === "gecikti" || s.until !== s.due))}</ul> : null}
       </section>
 
@@ -164,15 +188,28 @@ export function SeyirTab({ tick }: { tick: number }) {
           </div>
         </div>
         <div className="card-body">
-          {days.size ? (
+          {data.uncovered.length ? (
+            <div className="banner">
+              {data.uncovered.join(", ")} için Türkiye'nin bayram tarihleri tabloda yok; Ramazan ve Kurban bayramı bu yıl hesaba katılmıyor.
+            </div>
+          ) : null}
+          {routeDays.length ? (
             <ol className="seyir-route">
-              {[...days.entries()].map(([d, list]) => (
+              {routeDays.map((d) => (
                 <li key={d} className={`seyir-day${d === data.today ? " is-today" : ""}${d < data.today ? " is-past" : ""}`}>
                   <div className="seyir-date">
                     <b>{utc(d).getUTCDate()}</b>
                     <span>{weekdayShort.format(utc(d))}</span>
                   </div>
-                  <ul className="seyir-list">{list.map((s) => row(s, s.until !== s.due))}</ul>
+                  <div>
+                    {holidayList(offs.get(d) ?? []).map((h) => (
+                      <div key={h.key} className={`seyir-off${h.half ? " half" : ""}`}>
+                        {h.name}
+                        <span className="muted"> · {h.label}</span>
+                      </div>
+                    ))}
+                    {days.has(d) ? <ul className="seyir-list">{days.get(d)!.map((s) => row(s, s.until !== s.due))}</ul> : null}
+                  </div>
                 </li>
               ))}
             </ol>
@@ -210,7 +247,10 @@ export function SeyirTab({ tick }: { tick: number }) {
                         <b>{t.title}</b>
                         {t.note ? <div className="sub">{t.note}</div> : null}
                       </td>
-                      <td>{rhythm(t)}</td>
+                      <td>
+                        {rhythm(t)}
+                        {t.calendar !== "tr" ? <div className="sub">{CALENDAR_LABEL[t.calendar]} takvimi</div> : null}
+                      </td>
                       <td>{person(t.owner) ?? <span className="muted">—</span>}</td>
                       <td>
                         <button className="btn sm" onClick={() => setEditing(t)}>
@@ -242,6 +282,21 @@ export function SeyirTab({ tick }: { tick: number }) {
   );
 }
 
+/** Aynı gün iki bölgede aynı tatil (Yılbaşı) tek satır: "TR, ABD bankaları kapalı". */
+function holidayList(list: SeyirHoliday[]) {
+  const out = new Map<string, { key: string; date: string; name: string; half: boolean; regions: string[] }>();
+  for (const h of list) {
+    const key = `${h.date}:${h.name}`;
+    const item = out.get(key) ?? { key, date: h.date, name: h.name, half: h.half, regions: [] };
+    item.regions.push(REGION[h.region]);
+    out.set(key, item);
+  }
+  return [...out.values()].map((h) => ({
+    ...h,
+    label: h.half ? `${h.regions.join(", ")} bankaları öğlene kadar` : `${h.regions.join(", ")} bankaları kapalı`,
+  }));
+}
+
 function span(s: SeyirStop): string {
   return s.until !== s.due ? `${dayS(s.due)} – ${dayS(s.until)}` : dayS(s.due);
 }
@@ -259,6 +314,7 @@ function TaskForm({ task, onClose, onSaved }: { task: SeyirTask | null; onClose:
     day_from: task?.day_from ? String(task.day_from) : "1",
     day_to: task?.day_to ? String(task.day_to) : "",
     owner: task?.owner ?? "",
+    calendar: task?.calendar ?? ("tr" as SeyirCalendar),
   });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -274,6 +330,7 @@ function TaskForm({ task, onClose, onSaved }: { task: SeyirTask | null; onClose:
       day_from: f.cadence === "gunluk" ? null : Number(f.day_from),
       day_to: f.cadence === "aylik" && f.day_to ? Number(f.day_to) : null,
       owner: f.owner.trim() || null,
+      calendar: f.calendar,
     };
     try {
       await api(task ? `/api/finance/seyir/tasks/${task.id}` : "/api/finance/seyir/tasks", {
@@ -345,6 +402,15 @@ function TaskForm({ task, onClose, onSaved }: { task: SeyirTask | null; onClose:
             </select>
           </Field>
         ) : null}
+        <Field label="Banka takvimi" hint="Vade bu takvimin tatiline denk gelirse iş bir önceki iş gününe alınır">
+          <select className="f-input" value={f.calendar} onChange={(e) => set("calendar", e.target.value)}>
+            {(Object.keys(CALENDAR_LABEL) as SeyirCalendar[]).map((c) => (
+              <option key={c} value={c}>
+                {CALENDAR_LABEL[c]}
+              </option>
+            ))}
+          </select>
+        </Field>
         <Field label="Sorumlu (e-posta)" hint="İsteğe bağlı">
           <input className="f-input" type="email" value={f.owner} onChange={(e) => set("owner", e.target.value)} placeholder="ad.soyad@rexven.com" />
         </Field>

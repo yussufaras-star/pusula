@@ -6,9 +6,11 @@ Bir iş üç ritimden birine sahiptir:
 - aylik: ayın bir günü (day_from) ya da gün aralığı (day_from–day_to). Ayda o
   gün yoksa (31 Şubat) ayın son günü sayılır.
 
-Her tekrar bir "durak"tır; anahtarı vadesi (due). Hafta sonuna denk gelen aylık
-ya da haftalık durak bir önceki Cuma'ya alınır (shown) ki iş kaçmasın; anahtar
-değişmez. İşaretleme (fin_seyir_done) iş + vade başınadır.
+Her tekrar bir "durak"tır; anahtarı vadesi (due). Hafta sonuna ya da işin
+takvimindeki banka tatiline (calendar: tr, us ya da tr+us; bkz. tatiller) denk
+gelen aylık ya da haftalık durak bir önceki iş gününe alınır (shown) ve nedeni
+yazılır (reason); anahtar değişmez. Günlük iş tatilde düşmez. İşaretleme
+(fin_seyir_done) iş + vade başınadır.
 """
 
 from __future__ import annotations
@@ -20,11 +22,14 @@ from typing import Any, Literal
 
 from psycopg.rows import dict_row
 
+from pusula import tatiller
 from pusula.config import get_org_id
 from pusula.panel_data import connect
 
 Cadence = Literal["gunluk", "haftalik", "aylik"]
 CADENCES: tuple[Cadence, ...] = ("gunluk", "haftalik", "aylik")
+CALENDARS: dict[str, tuple[tatiller.Region, ...]] = {"tr": ("tr",), "us": ("us",), "tr+us": ("tr", "us")}
+UPCOMING_DAYS = 14
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS fin_seyir_tasks (
@@ -50,11 +55,12 @@ CREATE TABLE IF NOT EXISTS fin_seyir_done (
     done_at    timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (task_id, due)
 );
+ALTER TABLE fin_seyir_tasks ADD COLUMN IF NOT EXISTS calendar text NOT NULL DEFAULT 'tr';
 ALTER TABLE fin_seyir_tasks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE fin_seyir_done ENABLE ROW LEVEL SECURITY;
 """
 
-TASK_COLS = "id, title, note, cadence, day_from, day_to, owner, active"
+TASK_COLS = "id, title, note, cadence, day_from, day_to, owner, calendar, active"
 
 _ready = False
 
@@ -68,14 +74,16 @@ class Task:
     day_to: int | None = None
     note: str | None = None
     owner: str | None = None
+    calendar: str = "tr"
 
 
 @dataclass(frozen=True)
 class Stop:
     task_id: int
     due: date  # anahtar: işaretleme bu tarihe yazılır
-    shown: date  # takvimde göründüğü gün (hafta sonu → Cuma)
+    shown: date  # takvimde göründüğü gün (hafta sonu / tatil → önceki iş günü)
     until: date  # aralığın son günü (tek günlükte due)
+    reason: str | None = None  # neden öne alındı ya da neye dikkat
 
 
 def validate(cadence: str, day_from: int | None, day_to: int | None) -> tuple[int | None, int | None]:
@@ -95,10 +103,37 @@ def validate(cadence: str, day_from: int | None, day_to: int | None) -> tuple[in
     raise ValueError(f"Bilinmeyen ritim: {cadence}")
 
 
-def _workday_before(d: date) -> date:
-    while d.weekday() >= 5:
+def _closed(d: date, regions: tuple[tatiller.Region, ...]) -> tuple[tatiller.Region, str] | None:
+    for region in regions:
+        name = tatiller.closed(d, region)
+        if name:
+            return region, name
+    return None
+
+
+def business_day_before(d: date, calendar: str = "tr") -> tuple[date, str | None]:
+    """d iş günüyse kendisi; değilse önceki iş günü ve nedeni."""
+    regions = CALENDARS.get(calendar, ("tr",))
+    reason: str | None = None
+    while True:
+        holiday = _closed(d, regions)
+        if holiday is None and d.weekday() < 5:
+            break
+        if holiday and reason is None:
+            region, name = holiday
+            reason = (
+                f"ABD banka tatili ({name}): transferi bir iş günü önce çıkar"
+                if region == "us"
+                else f"{name}: bir iş günü öne alındı"
+            )
         d -= timedelta(days=1)
-    return d
+    for region in regions:
+        eve = tatiller.half_day(d, region)
+        if eve:
+            reason = f"{reason} · " if reason else ""
+            reason += f"{eve}: bankalar öğlene kadar"
+            break
+    return d, reason
 
 
 def _month_day(year: int, month: int, day: int) -> date:
@@ -111,13 +146,14 @@ def stops(task: Task, start: date, end: date) -> list[Stop]:
     if task.cadence == "gunluk":
         d = start
         while d <= end:
-            if d.weekday() < 5:
+            if d.weekday() < 5 and _closed(d, CALENDARS.get(task.calendar, ("tr",))) is None:
                 out.append(Stop(task.id, d, d, d))
             d += timedelta(days=1)
     elif task.cadence == "haftalik" and task.day_from:
         d = start + timedelta(days=(task.day_from - 1 - start.weekday()) % 7)
         while d <= end:
-            out.append(Stop(task.id, d, _workday_before(d), d))
+            shown, reason = business_day_before(d, task.calendar)
+            out.append(Stop(task.id, d, shown, d, reason))
             d += timedelta(days=7)
     elif task.cadence == "aylik" and task.day_from:
         y, m = start.year, start.month
@@ -125,7 +161,11 @@ def stops(task: Task, start: date, end: date) -> list[Stop]:
             due = _month_day(y, m, task.day_from)
             until = _month_day(y, m, task.day_to) if task.day_to else due
             if start <= due <= end:
-                out.append(Stop(task.id, due, _workday_before(due) if until == due else due, until))
+                if until == due:
+                    shown, reason = business_day_before(due, task.calendar)
+                    out.append(Stop(task.id, due, shown, until, reason))
+                else:
+                    out.append(Stop(task.id, due, due, until))
             y, m = (y + 1, 1) if m == 12 else (y, m + 1)
     return out
 
@@ -175,29 +215,37 @@ def load_done(task_ids: list[int], start: date, end: date) -> dict[tuple[int, da
     return {(r["task_id"], r["due"]): r for r in rows}
 
 
+def _calendar(calendar: str) -> str:
+    if calendar not in CALENDARS:
+        raise ValueError(f"Bilinmeyen takvim: {calendar}")
+    return calendar
+
+
 def create_task(*, title: str, cadence: str, day_from: int | None, day_to: int | None,
-                note: str | None, owner: str | None, created_by: str) -> int:
+                note: str | None, owner: str | None, created_by: str, calendar: str = "tr") -> int:
     day_from, day_to = validate(cadence, day_from, day_to)
+    calendar = _calendar(calendar)
     with connect() as conn:
         _ensure(conn)
         row = conn.execute(
-            "INSERT INTO fin_seyir_tasks (org_id, title, note, cadence, day_from, day_to, owner, created_by) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
-            (get_org_id(), title, note, cadence, day_from, day_to, owner, created_by),
+            "INSERT INTO fin_seyir_tasks (org_id, title, note, cadence, day_from, day_to, owner, calendar, created_by) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+            (get_org_id(), title, note, cadence, day_from, day_to, owner, calendar, created_by),
         ).fetchone()
         conn.commit()
     return int(row[0])
 
 
 def update_task(task_id: int, *, title: str, cadence: str, day_from: int | None, day_to: int | None,
-                note: str | None, owner: str | None) -> None:
+                note: str | None, owner: str | None, calendar: str = "tr") -> None:
     day_from, day_to = validate(cadence, day_from, day_to)
+    calendar = _calendar(calendar)
     with connect() as conn:
         _ensure(conn)
         cur = conn.execute(
             "UPDATE fin_seyir_tasks SET title = %s, note = %s, cadence = %s, day_from = %s, day_to = %s, "
-            "owner = %s, updated_at = now() WHERE org_id = %s AND id = %s AND active",
-            (title, note, cadence, day_from, day_to, owner, get_org_id(), task_id),
+            "owner = %s, calendar = %s, updated_at = now() WHERE org_id = %s AND id = %s AND active",
+            (title, note, cadence, day_from, day_to, owner, calendar, get_org_id(), task_id),
         )
         conn.commit()
     if cur.rowcount == 0:
@@ -246,7 +294,15 @@ def unmark(task_id: int, due: date) -> None:
 
 
 def _task(row: dict[str, Any]) -> Task:
-    return Task(row["id"], row["title"], row["cadence"], row["day_from"], row["day_to"], row["note"], row["owner"])
+    return Task(row["id"], row["title"], row["cadence"], row["day_from"], row["day_to"], row["note"], row["owner"],
+                row.get("calendar") or "tr")
+
+
+def _holidays(start: date, end: date) -> list[dict[str, Any]]:
+    return [
+        {"date": d, "region": region, "name": name, "half": half}
+        for d, region, name, half in tatiller.between(start, end, ("tr", "us"))
+    ]
 
 
 def view(month_start: date, today: date) -> dict[str, Any]:
@@ -270,6 +326,7 @@ def view(month_start: date, today: date) -> dict[str, Any]:
             "shown": stop.shown,
             "until": stop.until,
             "status": status(stop, mark_row is not None, today),
+            "reason": stop.reason,
             "done": None if mark_row is None else {
                 "by": mark_row["done_by"], "name": mark_row["done_name"], "at": mark_row["done_at"], "note": mark_row["note"],
             },
@@ -294,4 +351,15 @@ def view(month_start: date, today: date) -> dict[str, Any]:
     order = {"gecikti": 0, "bugun": 1, "done": 2}
     todays.sort(key=lambda x: (order.get(x["status"], 3), x["shown"], x["task_id"]))
 
-    return {"today": today, "month": month_start, "tasks": rows, "stops": month, "todays": todays}
+    years = {month_start.year, today.year, (today + timedelta(days=UPCOMING_DAYS)).year}
+    return {
+        "today": today,
+        "month": month_start,
+        "tasks": rows,
+        "stops": month,
+        "todays": todays,
+        "holidays": _holidays(month_start, month_end),
+        "upcoming": _holidays(today, today + timedelta(days=UPCOMING_DAYS)),
+        # Türkiye'nin dini bayramları bu yıl tabloda yoksa ekranda uyarı
+        "uncovered": sorted(y for y in years if not tatiller.covered(y)),
+    }
