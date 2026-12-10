@@ -79,7 +79,7 @@ from pusula.web.auth import (
 )
 from pusula.marketing import load_marketing
 from pusula.sales_bridge import aligned_ranges, build_bridge, mix_rows, sonar_stats, won_by_package
-from pusula.sales_overview import SPANS as OVERVIEW_SPANS, load_ciro_lead, load_sales_overview
+from pusula.sales_overview import SPANS as OVERVIEW_SPANS, load_ciro_lead, load_sales_overview, load_year_over_year
 from pusula.sales_report import REPORT_START, SOURCE_DIMS, build_sales_report, source_yield
 from pusula.web.ceo import router as ceo_router
 from pusula.web.conversations import router as conversations_router
@@ -876,6 +876,18 @@ def sales_overview(span: str = "6", user: AuthUser = Depends(need(panel_perms.SA
         ("sales-overview", span, today.isoformat(), data_as_of()),
         REPORT_TTL,
         lambda: jsonable_encoder(load_sales_overview(span, today)),
+    )
+
+
+@app.get("/api/sales-yoy")
+def sales_yoy(user: AuthUser = Depends(need(panel_perms.SALES_OVERVIEW))) -> Any:
+    """Satış genel bakışı · geçen yılla: aylık edinme (Premium/Plus/Premium-Kamp) ve Re-Co."""
+    require_database()
+    today = _now().date()
+    return cache.cached(
+        ("sales-yoy", today.isoformat(), data_as_of()),
+        REPORT_TTL,
+        lambda: jsonable_encoder(load_year_over_year(today)),
     )
 
 

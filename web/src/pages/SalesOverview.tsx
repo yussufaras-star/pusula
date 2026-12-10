@@ -5,8 +5,9 @@ import { Change } from "../components/CiroTrend";
 import { CiroLeadChart, type CiroPick } from "../components/CiroLeadChart";
 import { Loader } from "../components/Loader";
 import { SyncButton } from "../components/SyncButton";
+import { YoyChart } from "../components/YoyChart";
 import { ago, int, num, pct, tl, tlShort } from "../format";
-import type { OverviewSpan, SalesOverview } from "../types";
+import type { OverviewSpan, SalesOverview, SalesYoy } from "../types";
 
 const SPANS: { key: OverviewSpan; label: string; since: string }[] = [
   { key: "3", label: "3 ay", since: "son 3 ay" },
@@ -50,6 +51,8 @@ export function SalesOverviewPage() {
     `/api/sales-overview?span=${span}`,
     0,
   );
+  const [yoy, setYoy] = useState(() => remember("pusula.satis.yoy", "0", ["0", "1"] as const) === "1");
+  const yoyData = usePolling<SalesYoy>(yoy ? "/api/sales-yoy" : null, 0);
   const spanDef = SPANS.find((s) => s.key === span) ?? SPANS[1];
 
   return (
@@ -89,10 +92,21 @@ export function SalesOverviewPage() {
       ) : !data.available ? (
         <div className="empty">Lead oluşma zamanları ilk saatlik güncellemeyle gelecek.</div>
       ) : (
-        <Body data={data} scope={scope} span={span} spanDef={spanDef} onSpan={(s) => {
-          setSpan(s);
-          store("pusula.satis.span", s);
-        }} />
+        <Body
+          data={data}
+          scope={scope}
+          span={span}
+          spanDef={spanDef}
+          onSpan={(s) => {
+            setSpan(s);
+            store("pusula.satis.span", s);
+          }}
+          yoy={yoy ? (yoyData.data ?? (yoyData.error ? "error" : "loading")) : null}
+          onYoy={(on) => {
+            setYoy(on);
+            store("pusula.satis.yoy", on ? "1" : "0");
+          }}
+        />
       )}
     </>
   );
@@ -104,12 +118,16 @@ function Body({
   span,
   spanDef,
   onSpan,
+  yoy,
+  onYoy,
 }: {
   data: SalesOverview;
   scope: CiroPick;
   span: OverviewSpan;
   spanDef: (typeof SPANS)[number];
   onSpan: (s: OverviewSpan) => void;
+  yoy: SalesYoy | "loading" | "error" | null;
+  onYoy: (on: boolean) => void;
 }) {
   const m = data.bu_ay;
   const hero =
@@ -142,49 +160,66 @@ function Body({
               <b>{tl(hero.prev)}</b> geçen ay aynı güne kadar ({d(m.onceki_bas)} – {d(m.onceki_bit)})
             </div>
           </div>
-          <div className="seg small" role="tablist" aria-label="Dönem">
-            {SPANS.map((s) => (
-              <button key={s.key} role="tab" aria-selected={span === s.key} onClick={() => onSpan(s.key)}>
-                {s.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <CiroLeadChart weeks={data.seri} pick={scope} showLead={scope !== "elde"} className="bleed" />
-        <div className="gn-strip four">
-          <div>
-            <span>Ciro · {spanDef.since}</span>
-            <b>{tlShort(spanCiro)}</b>
-            {scope === "ciro" ? (
-              <small>
-                edinme {tlShort(t.edinme)} · elde {tlShort(t.elde)}
-              </small>
+          <div className="so-chart-controls">
+            {yoy === null ? (
+              <div className="seg small" role="tablist" aria-label="Dönem">
+                {SPANS.map((s) => (
+                  <button key={s.key} role="tab" aria-selected={span === s.key} onClick={() => onSpan(s.key)}>
+                    {s.label}
+                  </button>
+                ))}
+              </div>
             ) : null}
-          </div>
-          {scope === "elde" ? (
-            <div>
-              <span>Yenileme · {spanDef.since}</span>
-              <b>{int(t.yenileme)}</b>
-              <small>Re-Co satışı</small>
-            </div>
-          ) : (
-            <div>
-              <span>Gelen lead · {spanDef.since}</span>
-              <b>{int(t.lead)}</b>
-              <small>lead başı edinme {tl(t.lead_basi_ciro)}</small>
-            </div>
-          )}
-          <div>
-            <span>Ücretli churn · son 12 ay</span>
-            <b className={e.churn !== null && e.churn !== undefined && e.churn >= 50 ? "fin-neg" : ""}>{pct(e.churn)}</b>
-            <small>tam churn {pct(e.tam_churn)}</small>
-          </div>
-          <div>
-            <span>Vadesi {e.yaklasan_gun ?? 60} günde dolacak</span>
-            <b>{e.yaklasan === undefined ? "—" : int(e.yaklasan)}</b>
-            <small>henüz yenilemeyen abonelik</small>
+            <button className={`chip${yoy !== null ? " on" : ""}`} aria-pressed={yoy !== null} onClick={() => onYoy(yoy === null)}>
+              Geçen yılla
+            </button>
           </div>
         </div>
+        {yoy === "loading" ? (
+          <Loader />
+        ) : yoy === "error" ? (
+          <div className="banner error">Geçen yılla kıyas alınamadı.</div>
+        ) : yoy ? (
+          <YoyChart data={yoy} pick={scope} />
+        ) : (
+          <>
+            <CiroLeadChart weeks={data.seri} pick={scope} showLead={scope !== "elde"} className="bleed" />
+            <div className="gn-strip four">
+              <div>
+                <span>Ciro · {spanDef.since}</span>
+                <b>{tlShort(spanCiro)}</b>
+                {scope === "ciro" ? (
+                  <small>
+                    edinme {tlShort(t.edinme)} · elde {tlShort(t.elde)}
+                  </small>
+                ) : null}
+              </div>
+              {scope === "elde" ? (
+                <div>
+                  <span>Yenileme · {spanDef.since}</span>
+                  <b>{int(t.yenileme)}</b>
+                  <small>Re-Co satışı</small>
+                </div>
+              ) : (
+                <div>
+                  <span>Gelen lead · {spanDef.since}</span>
+                  <b>{int(t.lead)}</b>
+                  <small>lead başı edinme {tl(t.lead_basi_ciro)}</small>
+                </div>
+              )}
+              <div>
+                <span>Ücretli churn · son 12 ay</span>
+                <b className={e.churn !== null && e.churn !== undefined && e.churn >= 50 ? "fin-neg" : ""}>{pct(e.churn)}</b>
+                <small>tam churn {pct(e.tam_churn)}</small>
+              </div>
+              <div>
+                <span>Vadesi {e.yaklasan_gun ?? 60} günde dolacak</span>
+                <b>{e.yaklasan === undefined ? "—" : int(e.yaklasan)}</b>
+                <small>henüz yenilemeyen abonelik</small>
+              </div>
+            </div>
+          </>
+        )}
       </section>
 
       <aside className="card gn-side">

@@ -3,7 +3,7 @@
 from datetime import date
 
 from pusula import panel_perms
-from pusula.sales_overview import acquisition_only, alerts, build, month_to_date, series, span_start
+from pusula.sales_overview import acquisition_only, alerts, build, month_to_date, series, span_start, year_over_year
 
 TODAY = date(2026, 12, 5)  # cumartesi
 
@@ -83,3 +83,34 @@ def test_acquisition_only_hides_renewals() -> None:
     last = out["seri"][-1]
     assert last["edinme"] == 10_000.0 and last["lead"] == 4
     assert "elde" not in last and "ciro" not in last and "yenileme" not in last
+
+
+def test_year_over_year_same_day_and_missing_months() -> None:
+    d = deals(
+        d2025_11_10=[2, 60_000.0, 1, 5_000.0],
+        d2026_11_20=[1, 30_000.0, 2, 20_000.0],
+        d2025_12_3=[1, 10_000.0, 0, 0.0],
+        d2025_12_20=[1, 99_000.0, 0, 0.0],  # geçen yıl 5 Aralık'tan sonra: sayılmaz
+        d2026_12_2=[1, 15_000.0, 0, 0.0],
+        d2026_12_20=[1, 7_000.0, 0, 0.0],  # ileri tarihli: bugüne kadar kıyasta yok
+    )
+    out = year_over_year(d, TODAY)
+    months = out["aylar"]
+    assert len(months) == 12 and months[0]["ay"] == date(2026, 1, 1) and months[-1]["ay"] == date(2026, 12, 1)
+    # Ekim 2025 öncesi kayıt yok: sıfır değil "veri yok".
+    assert months[0]["ciro"]["onceki_ciro"] is None and months[0]["edinme"]["degisim"] is None
+    nov = months[10]
+    assert nov["edinme"] == {"ciro": 30_000.0, "adet": 1, "onceki_ciro": 60_000.0, "onceki_adet": 2, "degisim": -50.0}
+    assert nov["elde"]["onceki_ciro"] == 5_000.0 and nov["ciro"]["ciro"] == 50_000.0 and nov["ciro"]["onceki_ciro"] == 65_000.0
+    dec = months[11]
+    assert dec["suruyor"] and dec["bit"] == TODAY and dec["onceki_bit"] == date(2025, 12, 5)
+    assert dec["edinme"]["ciro"] == 15_000.0 and dec["edinme"]["onceki_ciro"] == 10_000.0
+    t = out["toplam"]
+    assert t["ay_sayisi"] == 3 and t["bas"] == date(2026, 10, 1) and t["bit"] == TODAY
+    assert t["edinme"]["ciro"] == 45_000.0 and t["edinme"]["onceki_ciro"] == 70_000.0
+
+
+def test_year_over_year_leap_day() -> None:
+    out = year_over_year({}, date(2028, 2, 29))
+    feb = out["aylar"][-1]
+    assert feb["onceki_bit"] == date(2027, 2, 28) and feb["edinme"]["degisim"] is None

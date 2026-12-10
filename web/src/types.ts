@@ -1123,6 +1123,34 @@ export interface OverviewAlert {
   tutar?: number;
 }
 
+/** Geçen yılla kıyasın bir kısmı; önceki değerler geçen yıl kaydı yoksa null. */
+export interface YoyPart {
+  ciro: number;
+  adet: number;
+  onceki_ciro: number | null;
+  onceki_adet: number | null;
+  degisim: number | null;
+}
+
+export interface YoyMonth {
+  ay: string;
+  bit: string;
+  onceki_ay: string;
+  onceki_bit: string;
+  suruyor: boolean;
+  ciro: YoyPart;
+  edinme: YoyPart;
+  elde: YoyPart;
+}
+
+/** Satış genel · geçen yılla: edinme = Premium/Plus/Premium-Kamp, elde = Re-Co. */
+export interface SalesYoy {
+  available: boolean;
+  ilk: string;
+  aylar: YoyMonth[];
+  toplam: { bas: string | null; bit: string | null; ay_sayisi: number; ciro: YoyPart; edinme: YoyPart; elde: YoyPart };
+}
+
 export interface SalesOverview {
   available: boolean;
   span: OverviewSpan;
