@@ -73,6 +73,35 @@ def test_own_store_sale_is_internal_cost_stays() -> None:
     assert agg.suppliers[(day, "trendyol", "magaza", "TRY", 186)][0] == 0
 
 
+def test_own_amazon_store_orders_forced_to_platform_and_cargo_kept_in_store() -> None:
+    logs = order("514634559", "10.00", "9.00", cargo="6.00", seller=7) + order("4239280001", "20.00", "16.00", cargo="5.00")
+    agg = platforms.aggregate(logs, own=frozenset({7}), store_platform={7: "amazon"})
+    day = date(2026, 11, 20)
+    assert agg.days[(day, "amazon", "magaza", "USD", "ic_transfer")] == D("10.00")
+    assert agg.days[(day, "amazon", "magaza", "USD", "urun_maliyet")] == D("9.00")
+    # Kargo ücreti mağazada kalır (banka kargo maliyetinden pay tabanı), girişimci kargosuna ve sipariş eşleşmesine girmez
+    assert agg.days[(day, "amazon", "magaza", "USD", "kargo_gelir")] == D("6.00")
+    assert agg.days[(day, "etsy", "girisimci", "USD", "kargo_gelir")] == D("5.00")
+    assert list(agg.orders) == [(day, "4239280001", "etsy")]
+    assert (day, "514634559") not in agg.seller_of
+
+
+def test_own_platforms_from_env(monkeypatch) -> None:
+    monkeypatch.setenv("PLATFORM_OWN_SELLERS", "19,145584, 7=amazon,8=bogus")
+    assert platforms.own_sellers() == frozenset({19, 145584, 7, 8})
+    assert platforms.own_platforms() == {7: "amazon"}
+
+
+def test_own_store_payout_only_payment_entities() -> None:
+    assert platforms.is_own_store_payout("gmbh", D("823.50"), "HSBC BANK PLC AMAZON PMTS US", "Amazon Services LLC")
+    assert platforms.is_own_store_payout("gmbh", D("73.19"), "AMAZON PAYMENTS EUROPE S.C.A.", "AMAZON PAYMENTS EUROPE S.C.A.")
+    assert platforms.is_own_store_payout("tr", D("5000"), "TRENDYOL Marketplace hakediş", None)
+    # Kartla alışverişin iadesi, giden ödeme ve başka şirket hakediş değildir
+    assert not platforms.is_own_store_payout("gmbh", D("611.62"), "Karte AMAZON. ZG0WU92J4", "Commerzbank AG")
+    assert not platforms.is_own_store_payout("gmbh", D("-46.41"), "Amazon *Mktplce EU-DE", "Amazon *Mktplce EU-DE")
+    assert not platforms.is_own_store_payout("llc", D("100"), "", "Amazon Services LLC")
+
+
 def test_duplicate_log_ids_counted_once() -> None:
     logs = order("4239280001", "20.00", "16.00")
     agg = platforms.aggregate(logs + logs)

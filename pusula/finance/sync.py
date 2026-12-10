@@ -229,7 +229,7 @@ def sync_platforms(http: httpx.Client, now: datetime) -> dict[str, Any]:
         def fetch(a: date, b: date, page: int) -> Any:
             return rexven.wallet_logs(http, a, b, page)
 
-        rows = platforms.scan(connect, fetch, span[0], span[1], platforms.own_sellers())
+        rows = platforms.scan(connect, fetch, span[0], span[1], platforms.own_sellers(), store_platform=platforms.own_platforms())
         with connect() as conn:
             platforms.save_names(conn, platforms.wallet_names(rexven.wallet_list(http)))
         return {"ok": True, "rows": rows, "until": span[1].isoformat()}

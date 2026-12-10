@@ -55,7 +55,7 @@ function sums(rows: PlatformMonth[], inUsd: boolean): Sums {
   for (const r of rows) {
     s.satis += v(r, "urun_satis") + v(r, "tasarim_satis") + v(r, "hediye_satis");
     s.maliyet += v(r, "urun_maliyet") + v(r, "tasarim_maliyet") + v(r, "hediye_maliyet");
-    s.magaza += v(r, "magaza_urun_maliyet") + v(r, "magaza_tasarim_maliyet") + v(r, "magaza_hediye_maliyet");
+    s.magaza += v(r, "magaza_urun_maliyet") + v(r, "magaza_tasarim_maliyet") + v(r, "magaza_hediye_maliyet") + (r.magaza_kargo_maliyet_usd ?? 0);
     s.duzeltme += v(r, "duzeltme");
     s.kargoGelir += v(r, "kargo_gelir");
     s.kargoMaliyet += r.kargo_maliyet_usd ?? 0;
@@ -161,7 +161,7 @@ function ProductView({ data, rows, active, inUsd, cur }: { data: PlatformScreen;
             label="Net (mağaza + cüzdan dışı kalemlerle)"
             value={money(t.net, cur)}
             tone={t.net >= 0 ? "good" : "critical"}
-            expected="Rexven Trendyol Mağazası maliyeti ve elle eklenen kalemler dahil"
+            expected="Rexven mağazalarının (Trendyol, Amazon) maliyeti, hakedişi ve elle eklenen kalemler dahil"
           />
         ) : null}
       </div>
@@ -185,10 +185,10 @@ function ProductView({ data, rows, active, inUsd, cur }: { data: PlatformScreen;
                     <th className="num">Marj %</th>
                     {hasStore ? (
                       <>
-                        <th className="num" title="Rexven Trendyol Mağazası siparişlerinde üreticiye yazılan">
+                        <th className="num" title="Rexven mağazalarının (Trendyol, Amazon) siparişlerinde üreticiye yazılan ve kargo etiketi payı">
                           Rexven mağazası maliyeti
                         </th>
-                        <th className="num" title="Mağaza geliri, cüzdan öncesi dönem, personel gibi elle eklenen kalemler">
+                        <th className="num" title="Mağaza hakedişi (bankadan), cüzdan öncesi dönem, personel gibi kalemler">
                           Cüzdan dışı
                         </th>
                         <th className="num">Net</th>

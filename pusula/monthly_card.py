@@ -53,7 +53,7 @@ def render_html(r: dict[str, Any]) -> str:
     income += [
         _row("Platform gelirleri", p["toplam"], "Rexven cüzdanları", strong=True),
         _row("Ürün marjı", p["urun"]),
-        _row("Rexven Trendyol Mağazası kârı", p["magaza"], neg=p["magaza"] < 0),
+        _row("Rexven mağazaları kârı (Trendyol, Amazon)", p["magaza"], neg=p["magaza"] < 0),
         _row("Kargo marjı", p["kargo"], kargo_note, neg=p["kargo"] < 0),
         _row("Affiliate gelirleri", r["affiliate"], "Clemta, Mercury referans, Kittl", strong=True),
     ]
