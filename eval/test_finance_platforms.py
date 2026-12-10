@@ -94,7 +94,9 @@ def test_own_platforms_from_env(monkeypatch) -> None:
 
 def test_own_store_payout_only_payment_entities() -> None:
     assert platforms.is_own_store_payout("gmbh", D("823.50"), "HSBC BANK PLC AMAZON PMTS US", "Amazon Services LLC")
-    assert platforms.is_own_store_payout("gmbh", D("73.19"), "AMAZON PAYMENTS EUROPE S.C.A.", "AMAZON PAYMENTS EUROPE S.C.A.")
+    assert platforms.is_own_store_payout("gmbh", D("2246.11"), "JPMorgan Chase Bank AMAZON PAYMENTS, INC/US", "AMAZON PAYMENTS, INC")
+    # Mağaza yalnız ABD'de: Lüksemburg'daki Amazon Payments Europe sayılmaz
+    assert not platforms.is_own_store_payout("gmbh", D("73.19"), "AMAZON PAYMENTS EUROPE S.C.A.", "AMAZON PAYMENTS EUROPE S.C.A.")
     assert platforms.is_own_store_payout("tr", D("5000"), "TRENDYOL Marketplace hakediş", None)
     # Kartla alışverişin iadesi, giden ödeme ve başka şirket hakediş değildir
     assert not platforms.is_own_store_payout("gmbh", D("611.62"), "Karte AMAZON. ZG0WU92J4", "Commerzbank AG")
