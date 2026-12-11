@@ -110,6 +110,16 @@ def test_person_decision_overrides_rule() -> None:
     assert view["plan_people"]["A"]["pct"] == 0
 
 
+def test_amount_decision_sets_2027_pay() -> None:
+    # Tutar kararı: yüzde kendiliğinden bulunur, listedeki 2027 tutarı yazılanla aynı
+    plan = CompPlan(params=TL, people={"A": PersonPlan(amount=120000, note="tutar")})
+    a = _person(_view([_line()], plan))
+    assert a["pay27"] == {"currency": "TRY", "amount": pytest.approx(120000, abs=1)}
+    assert a["rate"] == pytest.approx(0.2, abs=1e-4)
+    assert a["reasons"][0].startswith("Karar: tutar 120.000")
+    assert _person(_view([_line()], CompPlan(params=TL)))["pay27"]["amount"] == pytest.approx(130000)
+
+
 def test_seniority_flag_same_unit_only() -> None:
     view = _view(
         [
