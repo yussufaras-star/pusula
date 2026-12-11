@@ -1231,3 +1231,10 @@ WHERE company_id = 'llc' AND amount > 0 AND user_edited_at IS NULL AND counterpa
 INSERT INTO fin_categories (id, name, kind, sort) VALUES
     ('personel_avans', 'Personel avansı / Çalışana borç', 'out', 12)
 ON CONFLICT (id) DO NOTHING;
+
+-- Ara depo / depolama hizmeti (fulfillment, antrepo): muhasebede 760 Pazarlama
+-- Satış ve Dağıtım Giderleri altında depolama gideri. Kargodan ayrı tutulur;
+-- kargo platform marjının içinde, depo işletme gideridir.
+INSERT INTO fin_categories (id, name, kind, sort) VALUES
+    ('depo', 'Depolama / Ara depo hizmeti', 'out', 11)
+ON CONFLICT (id) DO NOTHING;
