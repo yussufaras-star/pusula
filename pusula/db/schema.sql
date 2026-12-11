@@ -1231,3 +1231,34 @@ WHERE company_id = 'llc' AND amount > 0 AND user_edited_at IS NULL AND counterpa
 INSERT INTO fin_categories (id, name, kind, sort) VALUES
     ('personel_avans', 'Personel avansı / Çalışana borç', 'out', 12)
 ON CONFLICT (id) DO NOTHING;
+
+-- Ofis faturaları: elektrik, doğalgaz, su (muhasebede 770 Genel Yönetim Giderleri,
+-- enerji ve su). İnternet telekom kategorisinde; Superonline kuralı tek fatura
+-- numarasına bağlıydı, sonraki faturalar kategorisiz kalıyordu.
+INSERT INTO fin_categories (id, name, kind, sort) VALUES
+    ('ofis_fatura', 'Elektrik / Doğalgaz / Su', 'out', 17)
+ON CONFLICT (id) DO NOTHING;
+UPDATE fin_categories SET name = 'Telekom / İnternet / Çağrı merkezi' WHERE id = 'telekom';
+UPDATE fin_transactions SET category_rule_id = NULL
+WHERE category_rule_id IN (SELECT id FROM fin_category_rules WHERE category_id = 'telekom' AND match_type = 'exact' AND pattern LIKE 'superonline%');
+DELETE FROM fin_category_rules WHERE category_id = 'telekom' AND match_type = 'exact' AND pattern LIKE 'superonline%';
+
+INSERT INTO fin_category_rules (company_id, direction, match_type, pattern, category_id, source)
+SELECT 'tr', 'out', 'contains', v.pattern, v.category_id, 'system'
+FROM (VALUES
+    ('superonline', 'telekom'),
+    ('turk telekom', 'telekom'),
+    ('turknet', 'telekom'),
+    ('vodafone', 'telekom'),
+    ('enerjisa', 'ofis_fatura'),
+    ('ck bogazici', 'ofis_fatura'),
+    ('igdas', 'ofis_fatura'),
+    ('iski', 'ofis_fatura'),
+    ('dogalgaz', 'ofis_fatura'),
+    ('elektrik fatura', 'ofis_fatura'),
+    ('su fatura', 'ofis_fatura')
+) AS v(pattern, category_id)
+ON CONFLICT DO NOTHING;
+UPDATE fin_transactions t SET category_id = 'telekom'
+WHERE company_id = 'tr' AND amount < 0 AND category_id IS NULL AND user_edited_at IS NULL
+  AND counterparty_company_id IS NULL AND description ILIKE 'superonline%';
