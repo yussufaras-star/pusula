@@ -5919,6 +5919,85 @@ details.cp-details[open] > summary h2::before {
   padding-top: 4px;
 }
 
+.yoy-sub {
+  margin-top: 10px;
+  border-top: 1px dashed var(--grid);
+  padding-top: 6px;
+}
+
+.yoy-sub .cl-strip-head {
+  padding: 0 0 4px;
+}
+
+.yoy-bars.yoy-lead {
+  height: 64px;
+  margin-bottom: 8px;
+}
+
+.yoy-bar.lead {
+  background: var(--series-2);
+}
+
+.yoy-month.partial .yoy-bar.lead {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--series-2) 0 4px,
+    color-mix(in srgb, var(--series-2) 35%, var(--surface)) 4px 7px
+  );
+}
+
+.yoy-gap {
+  width: min(18px, 42%);
+}
+
+.yoy-rates {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 4px;
+}
+
+.yoy-rate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 4px 0;
+  border-radius: 6px;
+  min-width: 0;
+}
+
+.yoy-rate.on {
+  background: var(--surface-2);
+}
+
+.yoy-rate b {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.yoy-rate.partial b {
+  opacity: 0.6;
+}
+
+.yoy-rate small {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+@media (max-width: 600px) {
+  .yoy-rates {
+    gap: 1px;
+  }
+  .yoy-rate b {
+    font-size: 9.5px;
+  }
+  .yoy-rate small {
+    font-size: 9px;
+  }
+}
+
 .yoy-findings {
   margin: 0 -24px -24px;
   padding: 16px 24px 20px;
