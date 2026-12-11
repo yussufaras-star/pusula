@@ -469,7 +469,9 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
                 <th className="num" title="Türkiye'de: eline geçenin TL karşılığı (2026 ortalaması → 2027 ortalaması), dövizle alan da TL alan da aynı ölçü. Almanya: euro.">
                   Zam
                 </th>
-                <th title="Bugünkü maaş, pozisyonun yaşadığı ülkedeki ortalamasına göre (prim hariç)">Piyasa</th>
+                <th className="num" title="2026'da ödenen primin aylık ortalaması (prim tablosundan), USD">
+                  Ort. prim (2026, aylık)
+                </th>
                 <th className="num" title="Brüt + SGK / sosyal sigorta + multinet; sözleşmelide (LLC contractor) ödenen tutar. USD, bugünkü kurla; yeni yıl beklenen kurla.">
                   İşverene aylık maliyet
                 </th>
@@ -490,12 +492,12 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
                           {p.unit || "Birimsiz"} · {p.companies.map((c) => COMPANY_SHORT[c]).join(" + ")}
                         </div>
                       </td>
-                      <td>{p.package ? `${usd(p.package.usd_now)} paket` : p.lines.filter((l) => l.amount).map((l) => <div key={l.id}>{payText(l, l.amount, l.currency, l.meal)}</div>)}</td>
+                      <td>{p.package ? usd(p.package.usd_now) : p.lines.filter((l) => l.amount).map((l) => <div key={l.id}>{payText(l, l.amount, l.currency, l.meal)}</div>)}</td>
                       <td>
                         {p.open ? (
                           <span className="muted">elle girilir</span>
                         ) : p.package ? (
-                          <b>{usd(p.package.usd_27)} paket</b>
+                          <b>{usd(p.package.usd_27)}</b>
                         ) : (
                           p.lines
                             .filter((l) => l.new_amount)
@@ -508,7 +510,7 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
                         )}
                       </td>
                       <td className="num">{p.open ? "—" : <b>{pct(p.rate_tl ?? p.rate)}</b>}</td>
-                      <td>{m ? <span className={`badge ${MARKET_TONE[m.label]}`} title={`${m.title} · ortalamanın ${pct(m.ratio, 0)}'i`}>{m.label}</span> : "—"}</td>
+                      <td className="num">{p.prim_2026_usd ? usd(p.prim_2026_usd) : "—"}</td>
                       <td className="num">
                         <b>{usd(p.cost27_usd)}</b>
                         <div className="sub">bugün {usd(p.cost_usd)}</div>
