@@ -12,6 +12,12 @@ Seri haftalık (pazartesi başlar); süren hafta işaretli. Nisan 2026 öncesi C
 taşıma dönemi, satış verisi güvenilmez: seri oradan önce başlamaz. "Aynı güne
 kadar": bu ay 1→bugün ile geçen ay 1→aynı gün (süren ayı tam ayla kıyaslamak
 yanıltır).
+
+Geçen yılla kıyas (year_over_year): aylık, yalnız paket satışı. Edinme = Rexven
+Premium, Plus ve Premium-Kamp; elde tutma = Re-Co. Zoho CRM Ekim 2025'te canlıya
+geçti. Ocak–Ağustos 2025 edinmesi satış ekibinin aylık takip tablosundan
+(sales_history tablosu; rakamlar repoda değil, veritabanında); Eylül 2025 ve o dönemin Re-Co'su hiçbir yerde yok, "ölçülemedi"
+döner (sıfır değil).
 """
 
 from __future__ import annotations
@@ -23,13 +29,30 @@ from typing import Any
 from pusula.ciro_trend import change, same_day_last_month, week_start
 from pusula.config import get_org_id
 from pusula.lead_ciro import SERIES_START, split_imports
-from pusula.panel_ciro import REAL_SALES_START, add_months, month_first
+from pusula.panel_ciro import REAL_SALES_START, add_months, month_first, month_last
 from pusula.panel_data import connect
 from pusula.sifir_satis import WON_STAGE
 
 SPANS = ("3", "6", "12", "yil")
 LEAD_DROP = -15.0  # geçen hafta gelen lead, önceki haftaya göre %
 CIRO_DROP = -15.0  # bu ay aynı güne kadar ciro, geçen aya göre %
+YOY_START = date(2025, 10, 1)  # Zoho CRM canlı; öncesinin satış kaydı yok
+YOY_MONTHS = 12
+EDINME_PACKAGES = ("Rexven-Premium", "Rexven-Plus", "Rexven-Premium-Kamp")
+# Zoho öncesi aylık satış: "AYLIK SATIŞ TAKİBİ" › AYLIK PAKET DAĞILIMI (Tedarik Premium + Premium+Kamp
+# + Plus). Tabloda Re-Co yok; elde tutma o aylarda ölçülemez. Satırlar elle yüklenir.
+HISTORY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS sales_history (
+    org_id text NOT NULL,
+    ay     date NOT NULL,
+    kisim  text NOT NULL,
+    adet   integer NOT NULL,
+    ciro   numeric NOT NULL,
+    kaynak text NOT NULL,
+    PRIMARY KEY (org_id, ay, kisim)
+);
+ALTER TABLE sales_history ENABLE ROW LEVEL SECURITY;
+"""
 UPCOMING_ALERT_DAYS = 14
 LOST_ALERT_DAYS = 30
 
@@ -211,6 +234,102 @@ def build(
         "elde": elde,
         "uyarilar": alerts(rows, mtd, churn, sonar),
     }
+
+
+Prev = tuple[float, float, str] | None  # (adet, ciro, kaynak)
+
+
+def _part(n: float, c: float, prev: Prev) -> dict[str, Any]:
+    out: dict[str, Any] = {"ciro": round(c, 2), "adet": int(n)}
+    if prev is None:
+        return {**out, "onceki_ciro": None, "onceki_adet": None, "degisim": None, "kaynak": None}
+    pn, pc, src = prev
+    return {**out, "onceki_ciro": round(pc, 2), "onceki_adet": int(pn), "degisim": change(c, pc), "kaynak": src}
+
+
+def year_over_year(deals: Deals, today: date, sheet: dict[date, tuple[float, float]] | None = None) -> dict[str, Any]:
+    """Saf: son 12 ay, her ay geçen yılın aynı ayıyla. Süren ay iki yılda da aynı güne kadar.
+    sheet: Zoho öncesi aylık edinme (ay → adet, ciro), Pusula kaydı olmayan aylar için.
+    Geçen yılın ayı ölçülemiyorsa önceki değerler None; toplam her kısım için yalnız kıyaslanabilir aylar."""
+    sheet = sheet or {}
+    rows = []
+    sums: dict[str, list[float]] = {k: [0.0] * 4 for k in ("edinme", "elde", "ciro")}
+    months: dict[str, list[dict[str, Any]]] = {k: [] for k in sums}
+    first = add_months(month_first(today), -(YOY_MONTHS - 1))
+    for i in range(YOY_MONTHS):
+        m = add_months(first, i)
+        running = m == month_first(today)
+        end = today if running else month_last(m)
+        pm = add_months(m, -12)
+        pend = pm.replace(day=min(end.day, month_last(pm).day))
+        s, e, rn, k = _sum(deals, m, end)
+        p = _sum(deals, pm, pend) if pm >= YOY_START else None
+        hist = sheet.get(pm) if not running else None  # tablo tam ay; süren ayla kıyaslanmaz
+        cur = {"edinme": (s, e), "elde": (rn, k), "ciro": (s + rn, e + k)}
+        prev: dict[str, Prev] = {
+            "edinme": (p[0], p[1], "pusula") if p else (*hist, "tablo") if hist else None,
+            "elde": (p[2], p[3], "pusula") if p else None,
+            "ciro": (p[0] + p[2], p[1] + p[3], "pusula") if p else None,
+        }
+        row: dict[str, Any] = {"ay": m, "bit": end, "onceki_ay": pm, "onceki_bit": pend, "suruyor": running}
+        for key, (n, c) in cur.items():
+            row[key] = _part(n, c, prev[key])
+            pv = prev[key]
+            if pv is not None:
+                acc = sums[key]
+                acc[0] += n
+                acc[1] += c
+                acc[2] += pv[0]
+                acc[3] += pv[1]
+                months[key].append(row)
+        rows.append(row)
+    toplam = {}
+    for key, (n, c, pn, pc) in sums.items():
+        got = months[key]
+        srcs = {r[key]["kaynak"] for r in got}
+        toplam[key] = {
+            **_part(n, c, (pn, pc, "tablo" if "tablo" in srcs else "pusula") if got else None),
+            "ay_sayisi": len(got),
+            "bas": got[0]["ay"] if got else None,
+            "bit": got[-1]["bit"] if got else None,
+        }
+    return {"available": True, "ilk": YOY_START, "aylar": rows, "toplam": toplam}
+
+
+def load_package_deals(first: date, last: date) -> Deals:
+    """Geçen yılla kıyas için: edinme yalnız Premium/Plus/Premium-Kamp, elde Re-Co. Diğer paketler yok."""
+    with connect() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT {_WON_DAY}, package ILIKE 'Re-Co%%', count(*)::int, coalesce(sum(amount), 0)::float
+            FROM deal_packages
+            WHERE org_id = %s AND stage = %s AND {_WON_DAY} BETWEEN %s AND %s
+              AND (package = ANY(%s) OR package ILIKE 'Re-Co%%')
+            GROUP BY 1, 2
+            """,
+            (get_org_id(), WON_STAGE, first, last, list(EDINME_PACKAGES)),
+        ).fetchall()
+    out: Deals = defaultdict(lambda: [0.0] * 4)
+    for day, reco, n, c in rows:
+        i = 2 if reco else 0
+        out[day][i] += n
+        out[day][i + 1] += c
+    return dict(out)
+
+
+def load_history() -> dict[date, tuple[float, float]]:
+    with connect() as conn:
+        conn.execute(HISTORY_SCHEMA)
+        rows = conn.execute(
+            "SELECT ay, adet, ciro::float FROM sales_history WHERE org_id = %s AND kisim = 'edinme'",
+            (get_org_id(),),
+        ).fetchall()
+    return {ay: (float(n), c) for ay, n, c in rows}
+
+
+def load_year_over_year(today: date) -> dict[str, Any]:
+    first = add_months(month_first(today), -(YOY_MONTHS - 1 + 12))
+    return year_over_year(load_package_deals(max(first, YOY_START), today), today, load_history())
 
 
 def load_deals(first: date, last: date) -> Deals:

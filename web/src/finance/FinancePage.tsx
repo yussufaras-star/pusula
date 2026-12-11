@@ -88,7 +88,7 @@ export function FinancePage({ tab, alerts = false }: { tab: FinanceTab; alerts?:
           <h1>{title}</h1>
           <div className="sub">
             {sub}
-            {meta.data?.fx_date ? ` · kur ${day(meta.data.fx_date)} (ECB)` : ""}
+            {meta.data?.fx_date && tab !== "seyir" ? ` · kur ${day(meta.data.fx_date)} (ECB)` : ""}
           </div>
         </div>
         {tab === "seyir" ? null : <div className="controls">

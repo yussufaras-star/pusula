@@ -1123,6 +1123,42 @@ export interface OverviewAlert {
   tutar?: number;
 }
 
+/** Geçen yılla kıyasın bir kısmı; geçen yıl ölçülemediyse önceki değerler null.
+ * kaynak: "tablo" = Ocak–Ağustos 2025 edinmesi satış takip tablosundan. */
+export interface YoyPart {
+  ciro: number;
+  adet: number;
+  onceki_ciro: number | null;
+  onceki_adet: number | null;
+  degisim: number | null;
+  kaynak: "pusula" | "tablo" | null;
+}
+
+export interface YoyTotal extends YoyPart {
+  ay_sayisi: number;
+  bas: string | null;
+  bit: string | null;
+}
+
+export interface YoyMonth {
+  ay: string;
+  bit: string;
+  onceki_ay: string;
+  onceki_bit: string;
+  suruyor: boolean;
+  ciro: YoyPart;
+  edinme: YoyPart;
+  elde: YoyPart;
+}
+
+/** Satış genel · geçen yılla: edinme = Premium/Plus/Premium-Kamp, elde = Re-Co. */
+export interface SalesYoy {
+  available: boolean;
+  ilk: string;
+  aylar: YoyMonth[];
+  toplam: { ciro: YoyTotal; edinme: YoyTotal; elde: YoyTotal };
+}
+
 export interface SalesOverview {
   available: boolean;
   span: OverviewSpan;
