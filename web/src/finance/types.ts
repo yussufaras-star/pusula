@@ -505,7 +505,6 @@ export interface CompassParams {
   kidem_cap: number;
   kur_artis: number | null;
   kpi_units: string[];
-  prim_floor: boolean;
   llc_usd: boolean;
   bagkur_end: boolean;
 }
@@ -567,6 +566,19 @@ export interface CompassPerson {
   plan: CompassPersonPlan;
   /** listenin 2027 sütunu: tek para biriminde değilse null */
   pay27: { currency: string; amount: number } | null;
+  /** listenin sütunları: bugün net + prim → taban × kural × ek */
+  table: {
+    now_currency: string;
+    now_net: number;
+    prim: number;
+    currency: string;
+    base: number;
+    folded: boolean;
+    rule: number;
+    adj: number;
+    decision: boolean;
+    net: number;
+  } | null;
   germany: boolean;
   prim_2026_usd: number | null;
   raise_2026: { old: number; new: number; rate: number } | null;
@@ -585,10 +597,6 @@ export interface CompassPrimFold {
   share: number;
   /** kuralın önerdiği artış (ödeme para biriminde) */
   rule: number;
-  /** zamda primin dışındaki kısım */
-  extra: number;
-  /** prim kural artışından büyük: zam prim kadar */
-  floored: boolean;
 }
 
 export interface CompassMarket {

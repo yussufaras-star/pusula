@@ -17,8 +17,8 @@ Kurallar (yıl bazlı, 1 Ocak'ta yürürlüğe girer):
   taban artışı çalışılan aya oranlanır (maaşları giriş ayının fiyatlarıyla kuruldu).
 - Kişiye özel karar (zam yok, eşitlik düzeltmesi) kuralı geçersiz kılar.
 - Prim (2027): satış ve mentorlar KPI primi alır; C-Level aylık prim almaz (yıl sonu
-  toplu prim); kalanın 2026 aylık ortalama primi maaşa katılır ve zammın içinden
-  düşülür. Prim kural artışından büyükse zam prim kadar olur (maaş + prim korunur).
+  toplu prim); kalanın 2026 aylık ortalama primi önce maaşa eklenir, kural zammı ve
+  kişiye özel ek zam bunun üstüne uygulanır.
 - LLC'den TL karşılığı alanlar USD'ye bağlanır: dolar maaşı, yıl ortalamasında TL
   karşılığı kuralın TL artışına eşit olacak şekilde (2027 ortası beklenen kurla).
 - Piyasa: bugünkü maaş, pozisyonun yaşanan ülkedeki ortalamasına göre.
@@ -83,9 +83,8 @@ class PlanParams(BaseModel):
     kidem_cap: Annotated[int, Field(ge=0, le=10)] = 3
     kur_artis: Rate | None = None  # yıllık TL değer kaybı; None → son 12 ay
     # 2027 prim düzeni: bu birimler KPI primi alır; C-Level yıl sonu toplu prim; kalanın
-    # 2026 primi maaşa katılır ve zammın içinden düşülür
+    # 2026 primi maaşa eklenir, zam üstüne
     kpi_units: list[Annotated[str, Field(max_length=60)]] = ["Satış", "Mentor"]
-    prim_floor: bool = True  # prim kural artışından büyükse zam prim kadar (maaş + prim korunur)
     llc_usd: bool = True  # LLC'den TL karşılığı alanlar USD'ye bağlanır
     bagkur_end: bool = True  # şirket 2027'de kimsenin Bağ-Kur'unu ödemez
 
@@ -222,6 +221,54 @@ def _try_avg_2026(fx: FxTable, currency: str, start: date | None, today: date) -
     return sum(vals) / len(vals) if vals else 0.0
 
 
+def pay_now(row: dict[str, Any]) -> dict[str, Any] | None:
+    """Bugün eline geçen (TR net multinet dahil, Almanya net, paket USD): tek para biriminde değilse None."""
+    if row["package"]:
+        return {"currency": "USD", "amount": row["package"]["usd_now"]}
+    vals: dict[str, float] = defaultdict(float)
+    for x in row["lines"]:
+        if x["asgari"] or not x["amount"]:
+            continue
+        if x["company_id"] == "gmbh" and x["kind"] == "bordro":
+            vals[x["currency"]] += x["net"]
+        else:
+            vals[x["currency"]] += x["amount"] + (x["meal"] if x["currency"] == "TRY" else 0.0)
+    if len(vals) != 1:
+        return None
+    (cur, v), = vals.items()
+    return {"currency": cur, "amount": round(v, 2)}
+
+
+def table_row(row: dict[str, Any], prim_usd: float | None, fx: FxTable) -> dict[str, Any] | None:
+    """Listenin tek bakışta okunan sütunları: bugün net + prim → 2027 taban (maaş + prim) × kural × ek."""
+    now, nxt = pay_now(row), row.get("pay27")
+    if not now or not nxt:
+        return None
+    to_now = _usd(fx, now["currency"])
+    to_27 = _usd(fx, nxt["currency"])
+    prim_now = prim_usd / to_now if prim_usd and to_now else 0.0
+    folded = row["prim_fold"] is not None
+    base = now["amount"] * to_now / to_27 if to_27 else 0.0
+    if folded and to_27:
+        base += prim_usd / to_27
+    plan = row["plan"]
+    decision = plan.get("pct") is not None or plan.get("amount") is not None
+    adj = 0.0 if decision or row["open"] else float(plan.get("adj") or 0.0)
+    rule = nxt["amount"] / base / (1 + adj) - 1 if base else 0.0
+    return {
+        "now_currency": now["currency"],
+        "now_net": now["amount"],
+        "prim": round(prim_now, 2),
+        "currency": nxt["currency"],
+        "base": round(base, 2),
+        "folded": folded,
+        "rule": round(rule, 4),
+        "adj": adj,
+        "decision": decision,
+        "net": nxt["amount"],
+    }
+
+
 def pay_27(row: dict[str, Any]) -> dict[str, Any] | None:
     """Listenin 2027 sütunundaki tutar: tek para biriminde değilse None."""
     if row["package"]:
@@ -230,8 +277,8 @@ def pay_27(row: dict[str, Any]) -> dict[str, Any] | None:
     for x in row["lines"]:
         if x["asgari"] or not x["new_amount"]:
             continue
-        if x["new_brut"] is not None and x["kind"] == "bordro":
-            vals[x["new_currency"]] += x["new_brut"]
+        if x["new_net"] is not None and x["kind"] == "bordro":
+            vals[x["new_currency"]] += x["new_net"]
         else:
             vals[x["new_currency"]] += x["new_amount"] + (x["new_meal"] if x["new_currency"] == "TRY" else 0.0)
     if len(vals) != 1:
@@ -355,8 +402,7 @@ def _plan_person(
     for idx, line in enumerate(lines):
         rates[idx] = asgari if _is_asgari(line) else base_rate(line) * prorate + bonus
 
-    # Prim maaşa katılır: kural artışının içinden düşülür; prim daha büyükse zam prim kadar
-    # (2026 maaş + prim toplamı korunur). Kişiye özel düzeltme bunun üstüne.
+    # Prim maaşa eklenir, kural zammı (maaş + prim) üstüne; kişiye özel ek zam bunun da üstüne.
     fold: dict[str, Any] | None = None
     usd_floor = False
     # Almanya: yalnız Almanya tabanı, 2026 primi maaşa katılmaz
@@ -367,17 +413,10 @@ def _plan_person(
         conv = _converts(line, c_level, p)
         step = usd_step if conv else 1.0
         rule = (1 + rates[i]) * step - 1  # ödeme para biriminde (USD'ye bağlananda USD)
-        # Kişiye özel düzeltme (eşitlik) tabanı değiştirir; prim payı o tabana göre
-        share = _prim_local(line, prim_usd, fx) / (amount * (1 + own.adj)) if amount else 0.0
-        final = max(rule, share) if p.prim_floor else rule
+        share = _prim_local(line, prim_usd, fx) / amount if amount else 0.0
+        final = (1 + share) * (1 + rule) - 1
         rates[i] = (1 + final) / step - 1
-        fold = {
-            "prim_usd": round(prim_usd, 2),
-            "share": round(share, 4),
-            "rule": round(rule, 4),
-            "extra": round(final - share, 4),
-            "floored": share > rule and p.prim_floor,
-        }
+        fold = {"prim_usd": round(prim_usd, 2), "share": round(share, 4), "rule": round(rule, 4)}
 
     for idx, line in enumerate(lines):
         if own.pct is not None and not _is_asgari(line):
@@ -462,6 +501,8 @@ def _plan_person(
                 # Almanya brüt gösterilir (sözleşme brüt konuşulur)
                 "brut": round(cost.brut, 2) if line.company_id == "gmbh" else None,
                 "new_brut": round(line_cost(line.model_copy(update={"amount": new_amount})).brut, 2) if line.company_id == "gmbh" else None,
+                # Almanya listede net yazılır (diğer şirketlerle aynı ölçü)
+                "new_net": round(line_cost(line.model_copy(update={"amount": new_amount})).net, 2) if line.company_id == "gmbh" else None,
                 "cost_usd": round(line_now, 2),
                 "cost27_usd": round(line_27, 2),
             }
@@ -516,10 +557,7 @@ def _plan_person(
         if usd_floor:
             reasons.append("Dolar maaşı bugünkü dolar karşılığının altına inmez (Ocak'ta TL'de kayıp olmasın)")
         if fold:
-            if fold["floored"]:
-                reasons.append(f"Prim ({_pct(fold['share'])}) kural artışından ({_pct(fold['rule'])}) büyük: zam prim kadar, 2026 maaş + prim korunur")
-            else:
-                reasons.append(f"Prim maaşa katıldı: zamın {_pct(fold['share'])}'i prim, {_pct(fold['extra'])}'i ek artış")
+            reasons.append(f"2026 ortalama primi maaşa eklendi (+{_pct(fold['share'])}), kural zammı {_pct(fold['rule'])} bunun üstüne")
         if own.adj:
             reasons.append(f"Düzeltme {'+' if own.adj > 0 else ''}{_pct(own.adj)}" + (f" — {own.note}" if own.note else ""))
         elif own.note:
@@ -738,6 +776,7 @@ def compass_view(
         prim = norm_prim.get(_norm(person))
         row = plan_person(person, plines, plan, fx, kur_artis, try_usd_27, today, prim or 0.0)
         row["prim_2026_usd"] = prim
+        row["table"] = table_row(row, prim, fx)
         row["prim_12m_usd"] = norm_12m.get(_norm(person))
         row["raise_2026"] = norm_raise.get(_norm(person))
         people.append(row)
