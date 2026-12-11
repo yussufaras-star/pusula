@@ -71,7 +71,7 @@ ALTER TABLE fin_seller_loan_reminders ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE fin_snapshot_lines DROP CONSTRAINT IF EXISTS fin_snapshot_lines_origin_check;
 ALTER TABLE fin_snapshot_lines ADD CONSTRAINT fin_snapshot_lines_origin_check
-    CHECK (origin IN ('account', 'planned', 'intercompany', 'wallet', 'receivable', 'tax', 'loan', 'manual'));
+    CHECK (origin IN ('account', 'planned', 'intercompany', 'wallet', 'receivable', 'tax', 'loan', 'payroll', 'manual'));
 """
 
 

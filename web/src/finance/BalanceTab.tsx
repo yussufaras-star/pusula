@@ -15,6 +15,7 @@ const ORIGIN: Record<SnapshotLine["origin"], string> = {
   receivable: "tahsilatı bekleyen",
   tax: "tahmini vergi",
   loan: "girişimci borcu",
+  payroll: "birikmiş maaş",
   manual: "elle",
 };
 // Hafta seçicide anlık bilanço (kaydedilmez, o anki bakiyeler)

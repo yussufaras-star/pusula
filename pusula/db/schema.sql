@@ -675,7 +675,7 @@ CREATE INDEX IF NOT EXISTS idx_fin_snapshot_lines_snapshot ON fin_snapshot_lines
 ALTER TABLE fin_snapshot_lines ADD COLUMN IF NOT EXISTS section text;
 ALTER TABLE fin_snapshot_lines DROP CONSTRAINT IF EXISTS fin_snapshot_lines_origin_check;
 ALTER TABLE fin_snapshot_lines ADD CONSTRAINT fin_snapshot_lines_origin_check
-    CHECK (origin IN ('account', 'planned', 'intercompany', 'wallet', 'receivable', 'tax', 'loan', 'manual'));
+    CHECK (origin IN ('account', 'planned', 'intercompany', 'wallet', 'receivable', 'tax', 'loan', 'payroll', 'manual'));
 ALTER TABLE fin_snapshot_lines DROP CONSTRAINT IF EXISTS fin_snapshot_lines_section_check;
 ALTER TABLE fin_snapshot_lines ADD CONSTRAINT fin_snapshot_lines_section_check
     CHECK (
