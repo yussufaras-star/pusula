@@ -24,6 +24,11 @@ function Delta({ v }: { v: number | null }) {
 const ratio = (cur: number, prev: number | null): number | null =>
   prev ? Math.round((1000 * (cur - prev)) / prev) / 10 : null;
 
+// Take rate: ayın edinme satışı / aynı ayın gelen lead'i (yüzde).
+const rate = (sales: number | null, leads: number | null): number | null =>
+  sales !== null && leads ? (100 * sales) / leads : null;
+const pctText = (v: number | null) => (v === null ? "—" : `%${v.toFixed(1).replace(".", ",")}`);
+
 /** Aylık geçen yılla kıyas: her ayda bu yıl ve geçen yılın aynı ayı yan yana. Geçen yılı ölçülemeyen
  * aylarda yalnız bu yılın çubuğu ve "ölçülemedi"; süren ay iki yılda da aynı güne kadar. */
 export function YoyChart({ data, pick }: { data: SalesYoy; pick: CiroPick }) {
@@ -34,6 +39,13 @@ export function YoyChart({ data, pick }: { data: SalesYoy; pick: CiroPick }) {
   const tp = data.toplam[pick];
   const count = pick === "elde" ? "yenileme" : pick === "edinme" ? "satış" : "paket";
   const findings = data.tespitler.filter((f) => pick === "ciro" || f.kisim === pick);
+  // Lead ve take rate yalnız edinmeyle ilgili; Re-Co'da gösterilmez.
+  const showLead = pick !== "elde";
+  const leadMax = Math.max(...data.aylar.flatMap((r) => [r.lead.sayi, r.lead.onceki ?? 0]), 1);
+  const cellClass = (base: string, i: number, running: boolean) =>
+    `${base}${hover === i ? " on" : ""}${running ? " partial" : ""}`;
+  const mRate = rate(m.edinme.adet, m.lead.sayi);
+  const mPrevRate = m.lead.onceki === null ? null : rate(m.edinme.onceki_adet, m.lead.onceki);
 
   return (
     <>
@@ -69,6 +81,46 @@ export function YoyChart({ data, pick }: { data: SalesYoy; pick: CiroPick }) {
             );
           })}
         </div>
+        {showLead ? (
+          <div className="yoy-sub">
+            <div className="cl-strip-head">
+              <span>
+                <span className="sw" /> Gelen lead · aylık (gri: geçen yıl)
+              </span>
+              <span>en çok {int(leadMax)}</span>
+            </div>
+            <div className="yoy-bars yoy-lead" role="img" aria-label="Aylık gelen lead, geçen yılla">
+              {data.aylar.map((row, i) => (
+                <div key={row.ay} className={cellClass("yoy-month", i, row.suruyor)} onMouseEnter={() => setHover(i)}>
+                  <div className="yoy-pair">
+                    {row.lead.onceki === null ? (
+                      <span className="yoy-gap" />
+                    ) : (
+                      <span className="yoy-bar prev" style={{ height: `${(row.lead.onceki / leadMax) * 100}%` }} />
+                    )}
+                    <span className="yoy-bar lead" style={{ height: `${(row.lead.sayi / leadMax) * 100}%` }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="cl-strip-head">
+              <span>Take rate · edinme satışı / gelen lead (alt satır: geçen yıl)</span>
+            </div>
+            <div className="yoy-rates">
+              {data.aylar.map((row, i) => {
+                const r = rate(row.edinme.adet, row.lead.sayi);
+                const pr = row.lead.onceki === null ? null : rate(row.edinme.onceki_adet, row.lead.onceki);
+                const tone = r === null || pr === null ? "" : r >= pr ? "fin-pos" : "fin-neg";
+                return (
+                  <div key={row.ay} className={cellClass("yoy-rate", i, row.suruyor)} onMouseEnter={() => setHover(i)}>
+                    <b className={tone}>{pctText(r)}</b>
+                    <small>{pctText(pr)}</small>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
         <span className="cl-max">{tlShort(max / 1.08)}</span>
         <div className="yoy-read">
           <b>
@@ -85,9 +137,11 @@ export function YoyChart({ data, pick }: { data: SalesYoy; pick: CiroPick }) {
             {p.kaynak === "tablo" ? " · aylık satış takip tablosundan" : ""}
           </span>
           <Delta v={p.degisim} />
-          {pick !== "elde" && m.lead.onceki !== null ? (
+          {showLead ? (
             <span className="muted">
-              gelen lead {int(m.lead.sayi)}, geçen yıl {int(m.lead.onceki)}
+              {int(m.lead.sayi)} lead{m.lead.onceki === null ? "" : ` (geçen yıl ${int(m.lead.onceki)})`} · take rate{" "}
+              {pctText(mRate)}
+              {mPrevRate === null ? "" : ` (geçen yıl ${pctText(mPrevRate)})`}
             </span>
           ) : null}
         </div>
