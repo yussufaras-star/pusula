@@ -1253,7 +1253,6 @@ FROM (VALUES
     ('enerjisa', 'ofis_fatura'),
     ('ck bogazici', 'ofis_fatura'),
     ('igdas', 'ofis_fatura'),
-    ('iski', 'ofis_fatura'),
     ('dogalgaz', 'ofis_fatura'),
     ('elektrik fatura', 'ofis_fatura'),
     ('su fatura', 'ofis_fatura')
