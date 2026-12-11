@@ -954,8 +954,6 @@ export interface MonthlyResult {
   kategorisiz: { ad: string; usd: number }[];
   gider: number;
   kar: number;
-  ortak: number;
-  kar_sonrasi: number;
   kur_eksik: string[];
 }
 
