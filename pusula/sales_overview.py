@@ -197,6 +197,13 @@ def alerts(
                 "metin": "Henüz yenilemediler; Re-Co listesinden ara.",
                 "href": "#/elde-tutma", "kisim": "elde", "tutar": round(sum(r.get("tutar") or 0 for r in soon), 2),
             })
+        after = churn.get("kayip_sonrasi") or {}
+        if after.get("premium_fiyat"):
+            out.append({
+                "ton": "warning", "baslik": f"{after['premium_fiyat']} eski abone hâlâ premium fiyatında",
+                "metin": "Ücretli paketi bıraktı ama ürünü hâlâ %15'in altında marjla alıyor; Rexven'de paketini düşür.",
+                "href": "#/elde-tutma", "kisim": "elde",
+            })
         lost = [r for r in churn.get("kaybedilen") or [] if 0 <= r["gecen_gun"] <= LOST_ALERT_DAYS]
         if lost:
             out.append({
@@ -227,6 +234,8 @@ def build(
         year = churn.get("son_12_ay") or {}
         elde = {
             "churn": year.get("churn"), "tam_churn": year.get("tam_churn"),
+            "vadesi_dolan": year.get("yeniledi", 0) + year.get("kaybedildi", 0), "kaybedildi": year.get("kaybedildi", 0),
+            "ucretsiz": year.get("ucretsiz", 0), "tamamen": year.get("tamamen", 0),
             "yaklasan": len(churn.get("yaklasan") or []), "yaklasan_gun": churn.get("yaklasan_gun"),
             "olcum": churn.get("olcum"),
         }

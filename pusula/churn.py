@@ -59,10 +59,21 @@ dolanların tamamı görünen aylardan hesaplanır.
 - CRM öncesi müşterinin ilk vadesi, ilk CRM satışının kendisinden kurulur ve hep
   "yeniledi" çıkar (yenilemeyen eşi görünmez): orana girmez.
 - Süren ay orana girmez (vade günü gelmemişler yalnız erken yenileyenleri gösterir).
+
+Kayıp sonrası ürün marjı (yönetici, 11 Aralık): ücretsize düşen müşteri abonelik
+ödemez ama ürün göndermeye devam eder; Premium / Re-Co üye ürünü üretici
+maliyetinin %10 fazlasına alır, ücretsiz pakette fiyat daha yüksektir. Yani kayıp
+olmayabilir. Ölçüm: CRM kişisi Rexven satıcısına adıyla eşlenir (tek eşleşme),
+vadeden sonraki siparişlerin marjı (fin_platform_order_products, USD) premium
+fiyatındaki %10 marjla kıyaslanır. Fazla marj − kaybedilen aylık abonelik = net.
+Kayıptan sonra da %15'in altında marjla alan müşteri Rexven'de hâlâ premium
+fiyatındadır: paketi Rexven'de düşürülmeli.
 """
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from collections import defaultdict
 from datetime import date, timedelta
 from typing import Any, Iterable
@@ -311,6 +322,126 @@ def action_lists(
     return {"yaklasan": upcoming, "kaybedilen": lost}
 
 
+# Premium / Re-Co üyenin ürün fiyatı: üretici maliyeti + %10.
+PREMIUM_MARKUP = 0.10
+# Kayıptan sonraki son 30 günde marj bunun altındaysa hâlâ premium fiyatından alıyor.
+PREMIUM_PRICE_MAX = 0.15
+PRICE_WINDOW = 30
+PRICE_MIN_ORDERS = 5
+# Kayıptan sonra bundan kısa süre geçtiyse aylık rakam oynak: özete girmez.
+MIN_AFTER_DAYS = 14
+DAYS_PER_MONTH = 30.4
+
+Orders = list[tuple[date, float, float, int]]  # (gün, satış $, üretici maliyeti $, sipariş)
+
+
+def name_key(name: str | None) -> str:
+    """Saf: CRM kişi adı ↔ Rexven satıcı adı eşlemesi için sade biçim."""
+    s = (name or "").replace("İ", "i").replace("I", "ı").lower().translate(str.maketrans("ıçğöşü", "icgosu"))
+    s = "".join(ch for ch in unicodedata.normalize("NFKD", s) if not unicodedata.combining(ch))
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z ]", " ", s)).strip()
+
+
+def _sums(xs: Orders) -> tuple[float, float, int]:
+    return sum(x[1] for x in xs), sum(x[2] for x in xs), sum(x[3] for x in xs)
+
+
+def after_churn_margin(lost: list[dict[str, Any]], orders: dict[int, Orders], try_per_usd: float, end: date) -> dict[str, Any]:
+    """Saf: ücretsize düşen müşterilerin kayıptan sonraki ürün marjı ↔ kaybedilen abonelik.
+
+    lost: {contact_id, musteri, sahip, vade, tutar (TL, yıllık abonelik), seller_ids}.
+    orders: Rexven satıcısı → siparişler (USD); end: sipariş verisinin son günü.
+    Tutarlar TL (güncel kurla); aylık = kayıptan sonra geçen güne bölünmüş.
+    """
+    rows: list[dict[str, Any]] = []
+    for item in lost:
+        vade = item["vade"]
+        sids = item.get("seller_ids") or []
+        gun = (end - vade).days
+        base = {k: item.get(k) for k in ("contact_id", "musteri", "sahip", "vade", "tutar")}
+        abonelik_ay = (item.get("tutar") or 0) / 12
+        if len(sids) != 1 or gun < 0:
+            rows.append({**base, "eslesti": len(sids) == 1, "gun": gun, "abonelik_ay": round(abonelik_ay)})
+            continue
+        own = orders.get(sids[0], [])
+        sb, kb, nb = _sums([o for o in own if vade - timedelta(days=90) <= o[0] < vade])
+        sa, ka, na = _sums([o for o in own if vade <= o[0] <= end])
+        sr, kr, nr = _sums([o for o in own if vade <= o[0] <= end and o[0] > end - timedelta(days=PRICE_WINDOW)])
+        marj = (sa - ka) * try_per_usd
+        fazla = (sa - ka * (1 + PREMIUM_MARKUP)) * try_per_usd
+        months = gun / DAYS_PER_MONTH
+        fazla_ay = fazla / months if gun >= MIN_AFTER_DAYS else None
+        rows.append({
+            **base,
+            "eslesti": True,
+            "gun": gun,
+            "siparis_once": nb,
+            "marj_once": round(100 * (sb - kb) / kb, 1) if kb else None,
+            "siparis": na,
+            "marj_orani": round(100 * (sa - ka) / ka, 1) if ka else None,
+            "marj": round(marj),
+            "fazla": round(fazla),
+            "abonelik_ay": round(abonelik_ay),
+            "marj_ay": round(marj / months) if fazla_ay is not None else None,
+            "fazla_ay": round(fazla_ay) if fazla_ay is not None else None,
+            "net_ay": round(fazla_ay - abonelik_ay) if fazla_ay is not None else None,
+            "premium_fiyat": nr >= PRICE_MIN_ORDERS and kr > 0 and (sr - kr) / kr < PREMIUM_PRICE_MAX,
+        })
+    rows.sort(key=lambda r: (r.get("net_ay") is None, -(r.get("net_ay") or 0), r["musteri"] or ""))
+    counted = [r for r in rows if r.get("net_ay") is not None]
+    abonelik = sum(r["abonelik_ay"] for r in counted)
+    fazla_ay = sum(r["fazla_ay"] for r in counted)
+    return {
+        "musteri": len(lost),
+        "eslesen": sum(1 for r in rows if r["eslesti"]),
+        "gonderen": sum(1 for r in rows if r.get("siparis")),
+        "olculen": len(counted),
+        "abonelik_ay": round(abonelik),
+        "marj_ay": round(sum(r["marj_ay"] for r in counted)),
+        "fazla_ay": round(fazla_ay),
+        "net_ay": round(fazla_ay - abonelik),
+        "karsilama": round(100 * fazla_ay / abonelik, 1) if abonelik else None,
+        "kazandiran": sum(1 for r in counted if r["net_ay"] > 0),
+        "premium_fiyat": sum(1 for r in rows if r.get("premium_fiyat")),
+        "premium_marj": round(100 * PREMIUM_MARKUP),
+        "kur": round(try_per_usd, 2),
+        "veri_son": end,
+        "satirlar": rows,
+    }
+
+
+def load_after_churn(conn: Any, lost: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Ücretsize düşenlerin Rexven siparişleri; sipariş tablosu ya da kur yoksa None."""
+    from pusula.finance.fx import load_fx
+
+    ok = conn.execute(
+        "SELECT to_regclass('fin_platform_order_products') IS NOT NULL AND to_regclass('fin_platform_sellers') IS NOT NULL"
+    ).fetchone()
+    if not lost or not ok or not ok[0]:
+        return None
+    end = conn.execute("SELECT max(day) FROM fin_platform_order_products").fetchone()[0]
+    rate = load_fx(conn, end - timedelta(days=30)).rate("TRY") if end else None
+    if not end or not rate:
+        return None
+    sellers: dict[str, list[int]] = defaultdict(list)
+    for sid, name in conn.execute("SELECT seller_id, name FROM fin_platform_sellers").fetchall():
+        sellers[name_key(name)].append(int(sid))
+    lost = [{**i, "seller_ids": sellers.get(name_key(i["musteri"]), [])} for i in lost]
+    ids = sorted({i["seller_ids"][0] for i in lost if len(i["seller_ids"]) == 1})
+    orders: dict[int, Orders] = defaultdict(list)
+    for sid, day, satis, maliyet, n in conn.execute(
+        """
+        SELECT seller_id, day, sum(satis)::float, sum(maliyet)::float, count(*) FILTER (WHERE satis > 0)::int
+        FROM fin_platform_order_products
+        WHERE currency = 'USD' AND seller_id = ANY(%s)
+        GROUP BY 1, 2
+        """,
+        [ids],
+    ).fetchall():
+        orders[int(sid)].append((day, satis, maliyet, n))
+    return after_churn_margin(lost, orders, 1 / float(rate), end)
+
+
 def load_contacts(conn: Any, owner: str | None = None) -> dict[str, dict[str, Any]]:
     """Abonelik müşterileri: contact_id → {name, owner, sales, amounts, paket, bas,
     free_since, son1, pre}. contact_events / action_lists girdisi."""
@@ -388,18 +519,25 @@ def load_churn(today: date, owner: str | None = None) -> dict[str, Any]:
             """,
             [REFUND_STAGE, WON_STAGE, list(SUBSCRIPTION_PACKAGES), org_id, *([owner] if owner else [])],
         ).fetchall()
-    events = []
-    pre_count = 0
-    for info in contacts.values():
-        pre_count += 1 if info.get("pre") else 0
-        for i, e in enumerate(contact_events(info, today)):
-            if i == 0 and info.get("pre") and info["sales"]:
-                continue  # vade = ilk CRM satışı: hep "yeniledi", yenilemeyen eşi görünmez
-            # İlk yenileme: CRM'de satışı görülen müşterinin ilk vadesi (CRM öncesi değil).
-            e = {**e, "ilk": i == 0 and not info.get("pre")}
-            if e["sonuc"] == "kaybedildi":
-                e = {**e, "durum": lost_state(info, e), "tutar": sale_amount(info, e["vade"])}
-            events.append(e)
+        events = []
+        free_lost: list[dict[str, Any]] = []
+        pre_count = 0
+        for cid, info in contacts.items():
+            pre_count += 1 if info.get("pre") else 0
+            for i, e in enumerate(contact_events(info, today)):
+                if i == 0 and info.get("pre") and info["sales"]:
+                    continue  # vade = ilk CRM satışı: hep "yeniledi", yenilemeyen eşi görünmez
+                # İlk yenileme: CRM'de satışı görülen müşterinin ilk vadesi (CRM öncesi değil).
+                e = {**e, "ilk": i == 0 and not info.get("pre")}
+                if e["sonuc"] == "kaybedildi":
+                    e = {**e, "durum": lost_state(info, e), "tutar": sale_amount(info, e["vade"])}
+                    if e["durum"] == "ucretsiz" and MEASURE_START <= e["vade"] < month_first(today):
+                        free_lost.append(
+                            {"contact_id": cid, "musteri": info.get("name"), "sahip": info.get("owner"), "vade": e["vade"], "tutar": e["tutar"]}
+                        )
+                events.append(e)
+        # Karttaki "ücretsize düştü" ile aynı küme: kapanmış ölçüm ayları.
+        after_churn = load_after_churn(conn, free_lost)
     months = monthly_churn(events, today, since=MEASURE_START)
     closed = month_first(today)
     first_renewal = {
@@ -432,4 +570,5 @@ def load_churn(today: date, owner: str | None = None) -> dict[str, Any]:
         "yaklasan_gun": UPCOMING_DAYS,
         "kaybedilen_gun": LOST_DAYS,
         "packages": SUBSCRIPTION_PACKAGES,
+        "kayip_sonrasi": after_churn,
     }

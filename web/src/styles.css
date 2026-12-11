@@ -2405,6 +2405,22 @@ table.meet-list {
   margin: 14px 0 6px;
 }
 
+/* Kayıp sonrası ürün marjı: churn panosunun içinde ikinci başlık. */
+.churn-sub {
+  margin: 22px 0 2px;
+  font-size: 15px;
+}
+
+.tiles.four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 640px) {
+  .tiles.four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .churn-list td.name {
   white-space: normal;
   min-width: 160px;

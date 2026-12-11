@@ -254,3 +254,48 @@ def test_measure_start_drops_unobservable_months():
     rows = monthly_churn(ev, today, since=MEASURE_START)
     assert rows[0]["ay"] == date(2026, 10, 1)
     assert sum(r["yeniledi"] for r in rows) == 0 and rows[0]["churn"] == 100.0
+
+
+def test_name_key_matches_turkish_and_spacing() -> None:
+    from pusula.churn import name_key
+
+    assert name_key("  Şükrü  ÖZTÜRK ") == name_key("sukru ozturk")
+    assert name_key("İbrahim Işık") == "ibrahim isik"
+
+
+def test_after_churn_margin_extra_over_premium_vs_subscription() -> None:
+    from pusula.churn import after_churn_margin
+
+    end = date(2026, 12, 10)
+    vade = date(2026, 11, 10)  # 30 gün önce ≈ 1 ay
+    lost = [
+        # Kayıptan sonra maliyet 1000 $, satış 1250 $ (%25 marj): fazla = 1250 − 1100 = 150 $.
+        {"contact_id": "a", "musteri": "A", "sahip": None, "vade": vade, "tutar": 12000, "seller_ids": [1]},
+        # Kayıptan sonra hâlâ %10 marjla alıyor: premium fiyatında.
+        {"contact_id": "b", "musteri": "B", "sahip": None, "vade": vade, "tutar": 24000, "seller_ids": [2]},
+        {"contact_id": "c", "musteri": "C", "sahip": None, "vade": vade, "tutar": 12000, "seller_ids": []},
+    ]
+    orders = {
+        1: [(date(2026, 11, 1), 110.0, 100.0, 3), (date(2026, 12, 1), 1250.0, 1000.0, 10)],
+        2: [(date(2026, 12, 5), 1100.0, 1000.0, 8)],
+    }
+    out = after_churn_margin(lost, orders, try_per_usd=10.0, end=end)
+    rows = {r["contact_id"]: r for r in out["satirlar"]}
+    a = rows["a"]
+    assert (a["siparis_once"], a["marj_once"], a["siparis"], a["marj_orani"]) == (3, 10.0, 10, 25.0)
+    assert a["fazla"] == 1500 and a["abonelik_ay"] == 1000
+    assert a["fazla_ay"] == round(1500 / (30 / 30.4)) and a["net_ay"] > 0
+    assert not a["premium_fiyat"] and rows["b"]["premium_fiyat"] and rows["b"]["fazla"] == 0
+    assert rows["c"]["eslesti"] is False and "net_ay" not in rows["c"]
+    assert (out["musteri"], out["eslesen"], out["gonderen"], out["olculen"]) == (3, 2, 2, 2)
+    assert out["abonelik_ay"] == 3000 and out["kazandiran"] == 1 and out["premium_fiyat"] == 1
+
+
+def test_after_churn_margin_recent_loss_not_monthly() -> None:
+    from pusula.churn import after_churn_margin
+
+    end = date(2026, 12, 10)
+    lost = [{"contact_id": "a", "musteri": "A", "sahip": None, "vade": date(2026, 12, 1), "tutar": 12000, "seller_ids": [1]}]
+    out = after_churn_margin(lost, {1: [(date(2026, 12, 5), 130.0, 100.0, 1)]}, 10.0, end)
+    r = out["satirlar"][0]
+    assert r["fazla"] == 200 and r["net_ay"] is None and out["olculen"] == 0 and out["karsilama"] is None

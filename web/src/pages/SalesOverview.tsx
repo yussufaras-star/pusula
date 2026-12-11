@@ -22,6 +22,13 @@ const SCOPES: { key: CiroPick; label: string }[] = [
   { key: "elde", label: "Elde tutma" },
 ];
 
+const shortMonth = new Intl.DateTimeFormat("tr-TR", { month: "short", timeZone: "UTC" });
+const churnSpan = (o: { bas: string | null; bit: string | null } | undefined) => {
+  if (!o?.bas || !o.bit) return "ölçülen aylar";
+  const f = (iso: string) => shortMonth.format(new Date(`${iso}T00:00:00Z`));
+  return o.bas === o.bit ? f(o.bas) : `${f(o.bas)}–${f(o.bit)}`;
+};
+
 const dayFmt = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", timeZone: "UTC" });
 const d = (iso: string) => dayFmt.format(new Date(`${iso}T00:00:00Z`));
 
@@ -207,10 +214,15 @@ function Body({
                   <small>lead başı edinme {tl(t.lead_basi_ciro)}</small>
                 </div>
               )}
-              <div>
-                <span>Ücretli churn · son 12 ay</span>
-                <b className={e.churn !== null && e.churn !== undefined && e.churn >= 50 ? "fin-neg" : ""}>{pct(e.churn)}</b>
-                <small>tam churn {pct(e.tam_churn)}</small>
+              <div title="Elde tutma raporlarıyla aynı: büyük rakam müşteri adedi, yüzde vadesi dolanın payı">
+                <span>Yenilemeyen · {churnSpan(e.olcum)}</span>
+                <b>
+                  {e.kaybedildi === undefined ? "—" : int(e.kaybedildi)}
+                  <small> / {int(e.vadesi_dolan)} · {pct(e.churn)}</small>
+                </b>
+                <small>
+                  {int(e.ucretsiz)} ücretsizde satışa devam · {int(e.tamamen)} tamamen gitti
+                </small>
               </div>
               <div>
                 <span>Vadesi {e.yaklasan_gun ?? 60} günde dolacak</span>
