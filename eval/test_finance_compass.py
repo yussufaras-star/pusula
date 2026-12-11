@@ -120,6 +120,19 @@ def test_amount_decision_sets_2027_pay() -> None:
     assert _person(_view([_line()], CompPlan(params=TL)))["pay27"]["amount"] == pytest.approx(130000)
 
 
+def test_minimum_wage_only_person_gets_prim_and_table() -> None:
+    # Tek satırı asgari ücret olan Türkiye'dedir: prim maaşa eklenir, ek zam uygulanır, tablo dolar
+    prim = [{"month": date(2026, 1, 1), "person": "N", "kind": "havuz_prim", "currency": "USD", "amount": 40.0}]
+    line = _line(person="N", unit="Operasyon", company_id="tr", kind="bordro", amount=Decimal("28075.50"), meal=Decimal("7260"))
+    plan = CompPlan(params=TL, people={"N": PersonPlan(adj=0.05)})
+    n = _person(_view([line], plan, prim), "N")
+    assert not n["germany"] and n["prim_fold"] is not None
+    t = n["table"]
+    assert t["now_net"] == pytest.approx(35335.5) and t["prim"] == pytest.approx(2000) and t["folded"]
+    assert t["base"] == pytest.approx(37335.5) and t["adj"] == 0.05
+    assert not any("Asgari" in x for x in n["reasons"])
+
+
 def test_seniority_flag_same_unit_only() -> None:
     view = _view(
         [
