@@ -391,13 +391,15 @@ function Companies({ data }: { data: CompassPayload }) {
 
 // --- 2027 maaş listesi: tek liste, şirket / pozisyon / kişi filtresi -----------------------
 
-function payText(l: CompassPerson["lines"][number], amount: number, currency = l.currency): string {
+function payText(l: CompassPerson["lines"][number], amount: number, currency = l.currency, meal = 0): string {
   if (l.company_id === "gmbh" && l.kind === "bordro") {
     // Almanya brüt yazılır
     const brut = amount === l.amount ? l.brut : amount === l.new_amount ? l.new_brut : null;
     if (brut != null) return `${money(brut, currency)} brüt${l.label ? ` ${l.label}` : ""}`;
   }
   const tag = l.label ? ` ${l.label}` : l.kind === "bordro" ? (l.basis === "brut" ? " brüt" : " net") : "";
+  // Listede Türkiye neti multinetle birlikte yazılır (ele geçen toplam); ayrıntıda ayrı gösterilir
+  if (meal && currency === "TRY") return `${money(amount + meal, currency)}${tag} (multinet dahil)`;
   return `${money(amount, currency)}${tag}`;
 }
 
@@ -485,7 +487,7 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
                           {p.unit || "Birimsiz"} · {p.companies.map((c) => COMPANY_SHORT[c]).join(" + ")}
                         </div>
                       </td>
-                      <td>{p.package ? `${usd(p.package.usd_now)} paket` : p.lines.filter((l) => l.amount).map((l) => <div key={l.id}>{payText(l, l.amount)}</div>)}</td>
+                      <td>{p.package ? `${usd(p.package.usd_now)} paket` : p.lines.filter((l) => l.amount).map((l) => <div key={l.id}>{payText(l, l.amount, l.currency, l.meal)}</div>)}</td>
                       <td>
                         {p.open ? (
                           <span className="muted">elle girilir</span>
@@ -496,7 +498,7 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
                             .filter((l) => l.new_amount)
                             .map((l) => (
                               <div key={l.id}>
-                                <b>{payText(l, l.new_amount, l.new_currency)}</b>
+                                <b>{payText(l, l.new_amount, l.new_currency, l.new_meal)}</b>
                                 {l.new_currency !== l.currency ? <span className="sub"> · USD'ye bağlandı</span> : null}
                               </div>
                             ))
