@@ -1149,6 +1149,15 @@ export interface YoyMonth {
   ciro: YoyPart;
   edinme: YoyPart;
   elde: YoyPart;
+  lead: { sayi: number; onceki: number | null; degisim: number | null };
+}
+
+/** Geçen yılla kıyasın tespiti; kisim panodaki kapsam (konsolidede hepsi görünür). */
+export interface YoyFinding {
+  ton: "good" | "bad";
+  kisim: "ciro" | "edinme" | "elde";
+  baslik: string;
+  metin: string;
 }
 
 /** Satış genel · geçen yılla: edinme = Premium/Plus/Premium-Kamp, elde = Re-Co. */
@@ -1157,6 +1166,7 @@ export interface SalesYoy {
   ilk: string;
   aylar: YoyMonth[];
   toplam: { ciro: YoyTotal; edinme: YoyTotal; elde: YoyTotal };
+  tespitler: YoyFinding[];
 }
 
 export interface SalesOverview {

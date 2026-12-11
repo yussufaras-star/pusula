@@ -29,8 +29,9 @@ from typing import Any
 from pusula.ciro_trend import change, same_day_last_month, week_start
 from pusula.config import get_org_id
 from pusula.lead_ciro import SERIES_START, split_imports
-from pusula.panel_ciro import REAL_SALES_START, add_months, month_first, month_last
+from pusula.panel_ciro import REAL_SALES_START, add_months, fmt_tl, month_first, month_last
 from pusula.panel_data import connect
+from pusula.sales_bridge import MONTHS, tl_short
 from pusula.sifir_satis import WON_STAGE
 
 SPANS = ("3", "6", "12", "yil")
@@ -247,11 +248,18 @@ def _part(n: float, c: float, prev: Prev) -> dict[str, Any]:
     return {**out, "onceki_ciro": round(pc, 2), "onceki_adet": int(pn), "degisim": change(c, pc), "kaynak": src}
 
 
-def year_over_year(deals: Deals, today: date, sheet: dict[date, tuple[float, float]] | None = None) -> dict[str, Any]:
+def year_over_year(
+    deals: Deals,
+    today: date,
+    sheet: dict[date, tuple[float, float]] | None = None,
+    leads: dict[date, float] | None = None,
+) -> dict[str, Any]:
     """Saf: son 12 ay, her ay geçen yılın aynı ayıyla. Süren ay iki yılda da aynı güne kadar.
     sheet: Zoho öncesi aylık edinme (ay → adet, ciro), Pusula kaydı olmayan aylar için.
+    leads: günlük gelen lead (toplu aktarımsız); kaydı SERIES_START'ta başlar.
     Geçen yılın ayı ölçülemiyorsa önceki değerler None; toplam her kısım için yalnız kıyaslanabilir aylar."""
     sheet = sheet or {}
+    lead_rows: list[tuple[dict[str, Any], tuple[float, float, int, int]]] = []
     rows = []
     sums: dict[str, list[float]] = {k: [0.0] * 4 for k in ("edinme", "elde", "ciro")}
     months: dict[str, list[dict[str, Any]]] = {k: [] for k in sums}
@@ -272,6 +280,11 @@ def year_over_year(deals: Deals, today: date, sheet: dict[date, tuple[float, flo
             "ciro": (p[0] + p[2], p[1] + p[3], "pusula") if p else None,
         }
         row: dict[str, Any] = {"ay": m, "bit": end, "onceki_ay": pm, "onceki_bit": pend, "suruyor": running}
+        ln = _leads(leads, m, end) if leads is not None else 0
+        pl = _leads(leads, pm, pend) if leads is not None and pm >= SERIES_START and p else None
+        row["lead"] = {"sayi": ln, "onceki": pl, "degisim": change(ln, pl) if pl is not None else None}
+        if pl is not None and p:
+            lead_rows.append((row, (e, p[1], int(s), int(p[0]))))
         for key, (n, c) in cur.items():
             row[key] = _part(n, c, prev[key])
             pv = prev[key]
@@ -293,7 +306,120 @@ def year_over_year(deals: Deals, today: date, sheet: dict[date, tuple[float, flo
             "bas": got[0]["ay"] if got else None,
             "bit": got[-1]["bit"] if got else None,
         }
-    return {"available": True, "ilk": YOY_START, "aylar": rows, "toplam": toplam}
+    toplam["lead"] = _lead_total(lead_rows)
+    return {"available": True, "ilk": YOY_START, "aylar": rows, "toplam": toplam, "tespitler": yoy_findings(toplam)}
+
+
+def _lead_total(got: list[tuple[dict[str, Any], tuple[float, float, int, int]]]) -> dict[str, Any]:
+    """Lead kaydı iki yılda da olan aylar: gelen lead, edinme satışı, dönüşüm ve lead başı ciro."""
+    if not got:
+        return {"ay_sayisi": 0}
+    n = sum(r["lead"]["sayi"] for r, _ in got)
+    pn = sum(r["lead"]["onceki"] for r, _ in got)
+    c, pc, sat, psat = (sum(x[i] for _, x in got) for i in range(4))
+
+    def rate(a: float, b: float) -> float | None:
+        return round(100 * a / b, 2) if b else None
+
+    return {
+        "ay_sayisi": len(got), "bas": got[0][0]["ay"], "bit": got[-1][0]["bit"],
+        "sayi": n, "onceki": pn, "degisim": change(n, pn),
+        "satis": int(sat), "onceki_satis": int(psat),
+        "donusum": rate(sat, n), "onceki_donusum": rate(psat, pn),
+        "lead_basi": round(c / n, 2) if n else None, "onceki_lead_basi": round(pc / pn, 2) if pn else None,
+    }
+
+
+def _span_label(a: date, b: date) -> str:
+    if (a.year, a.month) == (b.year, b.month):
+        return f"{MONTHS[a.month - 1]} {a.year}"
+    return f"{MONTHS[a.month - 1]}–{MONTHS[b.month - 1]} {b.year}"
+
+
+def _n(v: int) -> str:
+    return f"{v:,}".replace(",", ".")
+
+
+def _pct1(v: float) -> str:
+    return "%" + f"{v:.1f}".replace(".", ",")
+
+
+def _direction(ch: float, up: str, down: str) -> str:
+    return f"{_pct(ch)} {up if ch >= 0 else down}"
+
+
+def yoy_findings(toplam: dict[str, Any]) -> list[dict[str, Any]]:
+    """Saf: geçen yılla kıyasın tespitleri (en önemli önce). ton: good | bad; kisim panodaki kapsam."""
+    out: list[dict[str, Any]] = []
+    e, k, t, ld = toplam["edinme"], toplam["elde"], toplam["ciro"], toplam["lead"]
+    if e["degisim"] is not None:
+        src = (
+            " Ocak–Ağustos 2025 satış ekibinin aylık takip tablosundan (yenilemeler yok); Eylül 2025 ölçülemedi."
+            if e["kaynak"] == "tablo" else ""
+        )
+        out.append({
+            "ton": "good" if e["degisim"] >= 0 else "bad", "kisim": "edinme",
+            "baslik": f"Edinme cirosu geçen yılın {_direction(e['degisim'], 'önünde', 'gerisinde')}",
+            "metin": f"{_span_label(e['bas'], e['bit'])}, {e['ay_sayisi']} ay: {tl_short(e['ciro'])}, geçen yıl "
+                     f"{tl_short(e['onceki_ciro'])}. TL, enflasyondan arındırılmamış.{src}",
+        })
+        ach = change(e["adet"], e["onceki_adet"])
+        if ach is not None and e["adet"]:
+            per, pper = e["ciro"] / e["adet"], e["onceki_ciro"] / e["onceki_adet"]
+            out.append({
+                "ton": "good" if ach >= 0 else "bad", "kisim": "edinme",
+                "baslik": f"Satış adedi {_direction(ach, 'fazla', 'az')}",
+                "metin": f"{_n(e['adet'])} satış, geçen yıl {_n(e['onceki_adet'])}. Satış başına ciro {fmt_tl(pper)} → "
+                         f"{fmt_tl(per)} ({_direction(change(per, pper) or 0, 'yüksek', 'düşük')}).",
+            })
+    if ld["ay_sayisi"] and ld["degisim"] is not None:
+        span = _span_label(ld["bas"], ld["bit"])
+        out.append({
+            "ton": "good" if ld["degisim"] >= 0 else "bad", "kisim": "edinme",
+            "baslik": f"Gelen lead {_direction(ld['degisim'], 'arttı', 'azaldı')}",
+            "metin": f"{span}: {_n(ld['sayi'])} lead, geçen yıl {_n(ld['onceki'])}. Lead kaydı Ekim 2025'te başladı; "
+                     "toplu aktarım günleri sayılmaz.",
+        })
+        a, b = ld["onceki_donusum"], ld["donusum"]
+        if a is not None and b is not None:
+            expected = round(ld["sayi"] * a / 100)
+            better = b > a
+            text = (
+                f"{span}: {_n(ld['satis'])} satış / {_n(ld['sayi'])} lead; geçen yıl {_n(ld['onceki_satis'])} / {_n(ld['onceki'])}. "
+                f"Lead başı edinme cirosu {fmt_tl(ld['onceki_lead_basi'])} → {fmt_tl(ld['lead_basi'])}. "
+                f"Geçen yılın oranıyla bu yılın lead'inden ~{expected} satış çıkardı, gerçekleşen {ld['satis']}."
+            )
+            if better and ld["degisim"] < 0:
+                text += (
+                    " Ekip lead'i daha iyi satışa çeviriyor; ancak lead azalınca oran kısmen kendiliğinden yükselir "
+                    "(lead başına daha çok zaman, zayıf lead'ler önce düşer). Gelişimi kesinleştirmek için oranı "
+                    "lead hacmi toparlandığında da izle."
+                )
+            out.append({
+                "ton": "good" if better else "bad", "kisim": "edinme",
+                "baslik": f"Lead'den satışa dönüşüm {_pct1(a)} → {_pct1(b)}", "metin": text,
+            })
+    if k["degisim"] is not None:
+        ratio = k["ciro"] / k["onceki_ciro"] if k["onceki_ciro"] else None
+        size = (
+            f"{ratio:.1f}".replace(".", ",") + " katına çıktı"
+            if ratio and ratio >= 2 else _direction(k["degisim"], "arttı", "azaldı")
+        )
+        out.append({
+            "ton": "good" if k["degisim"] >= 0 else "bad", "kisim": "elde",
+            "baslik": f"Re-Co yenileme cirosu {size}",
+            "metin": f"{_span_label(k['bas'], k['bit'])}: {tl_short(k['ciro'])} ({k['adet']} yenileme), geçen yıl "
+                     f"{tl_short(k['onceki_ciro'])} ({k['onceki_adet']}). Ocak–Eylül 2025 Re-Co kaydı yok.",
+        })
+    if t["degisim"] is not None:
+        lead_by_reco = k["degisim"] is not None and e["degisim"] is not None and k["degisim"] > e["degisim"]
+        out.append({
+            "ton": "good" if t["degisim"] >= 0 else "bad", "kisim": "ciro",
+            "baslik": f"Toplam (edinme + Re-Co) {_direction(t['degisim'], 'önde', 'geride')}",
+            "metin": f"{_span_label(t['bas'], t['bit'])}: {tl_short(t['ciro'])}, geçen yıl {tl_short(t['onceki_ciro'])}."
+                     + (" Artışın kaynağı Re-Co; edinme daha zayıf." if lead_by_reco else ""),
+        })
+    return out
 
 
 def load_package_deals(first: date, last: date) -> Deals:
@@ -329,7 +455,9 @@ def load_history() -> dict[date, tuple[float, float]]:
 
 def load_year_over_year(today: date) -> dict[str, Any]:
     first = add_months(month_first(today), -(YOY_MONTHS - 1 + 12))
-    return year_over_year(load_package_deals(max(first, YOY_START), today), today, load_history())
+    return year_over_year(
+        load_package_deals(max(first, YOY_START), today), today, load_history(), load_leads(today) or {}
+    )
 
 
 def load_deals(first: date, last: date) -> Deals:

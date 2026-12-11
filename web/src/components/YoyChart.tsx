@@ -33,6 +33,7 @@ export function YoyChart({ data, pick }: { data: SalesYoy; pick: CiroPick }) {
   const p = m[pick];
   const tp = data.toplam[pick];
   const count = pick === "elde" ? "yenileme" : pick === "edinme" ? "satış" : "paket";
+  const findings = data.tespitler.filter((f) => pick === "ciro" || f.kisim === pick);
 
   return (
     <>
@@ -84,6 +85,11 @@ export function YoyChart({ data, pick }: { data: SalesYoy; pick: CiroPick }) {
             {p.kaynak === "tablo" ? " · aylık satış takip tablosundan" : ""}
           </span>
           <Delta v={p.degisim} />
+          {pick !== "elde" && m.lead.onceki !== null ? (
+            <span className="muted">
+              gelen lead {int(m.lead.sayi)}, geçen yıl {int(m.lead.onceki)}
+            </span>
+          ) : null}
         </div>
       </div>
       <div className="gn-strip four">
@@ -121,6 +127,24 @@ export function YoyChart({ data, pick }: { data: SalesYoy; pick: CiroPick }) {
           </small>
         </div>
       </div>
+      {findings.length ? (
+        <div className="yoy-findings">
+          <h3>Tespitler</h3>
+          <ul className="alerts">
+            {findings.map((f) => (
+              <li key={f.baslik} className={f.ton === "good" ? "good" : "warning"}>
+                <span className="ico" aria-hidden>
+                  {f.ton === "good" ? "↑" : "↓"}
+                </span>
+                <div>
+                  <div className="a-title">{f.baslik}</div>
+                  <div className="a-text">{f.metin}</div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
     </>
   );
 }

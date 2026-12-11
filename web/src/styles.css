@@ -5919,6 +5919,18 @@ details.cp-details[open] > summary h2::before {
   padding-top: 4px;
 }
 
+.yoy-findings {
+  margin: 0 -24px -24px;
+  padding: 16px 24px 20px;
+  border-top: 1px solid var(--border);
+}
+
+.yoy-findings h3 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .yoy-read {
   display: flex;
   flex-wrap: wrap;
