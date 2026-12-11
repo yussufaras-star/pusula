@@ -72,7 +72,7 @@ body {{ margin: 0; background: #eef1f6; font-family: "Segoe UI", "Inter", "Helve
 .top .t {{ font-size: 13px; letter-spacing: .08em; text-transform: uppercase; opacity: .8; }}
 .top .d {{ font-size: 24px; font-weight: 700; margin-top: 2px; }}
 .top .s {{ font-size: 13px; opacity: .85; margin-top: 2px; }}
-.kpis {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 16px; }}
+.kpis {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 16px; }}
 .kpi {{ background: rgba(255,255,255,.14); border-radius: 12px; padding: 12px 14px; }}
 .kpi .v {{ font-size: 22px; font-weight: 800; line-height: 1.15; }}
 .kpi .l {{ font-size: 12px; opacity: .85; margin-top: 2px; }}
@@ -95,7 +95,6 @@ tr.sub-row td {{ padding-top: 10px; }}
       <div class="kpi"><div class="v">{usd(r["gelir"])}</div><div class="l">gelen (gelir)</div></div>
       <div class="kpi"><div class="v">{usd(r["gider"])}</div><div class="l">giden (gider)</div></div>
       <div class="kpi"><div class="v">{usd(r["kar"], sign=True)}</div><div class="l">kabaca kâr · {escape(margin)}</div></div>
-      <div class="kpi"><div class="v">{usd(r["kar_sonrasi"], sign=True)}</div><div class="l">ortak ödemesi sonrası · ortaklara {usd(r["ortak"])}</div></div>
     </div>
   </div>
   <div class="section"><div class="h">Gelirler</div><table>{"".join(income)}</table></div>

@@ -52,11 +52,6 @@ export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
           <div className={`gn-kpi-value ${data.kar >= 0 ? "" : "fin-neg"}`}>{money(data.kar)}</div>
           <div className={`gn-kpi-foot ${data.kar >= 0 ? "accent" : "fin-neg"}`}>{margin !== null ? `Marj %${margin.toLocaleString("tr-TR")}` : "—"}</div>
         </div>
-        <div className="card gn-kpi">
-          <div className="gn-label">Ortak ödemesi sonrası</div>
-          <div className="gn-kpi-value">{money(data.kar_sonrasi)}</div>
-          <div className="gn-kpi-foot">ortaklara {money(data.ortak)}</div>
-        </div>
       </div>
       <section className="card">
         <div className="card-head month-head">

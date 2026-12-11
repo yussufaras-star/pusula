@@ -31,7 +31,6 @@ ZERO = Decimal("0")
 NOT_EXPENSE = frozenset({"cuzdan", "cuzdan_iade", "uretici", "kargo"})
 # Hizmet ücreti iadesi gider değil, hizmet gelirinden düşer
 SERVICE_REFUND = "hizmet_iade"
-PARTNER = "ortak"
 OTHER_INCOME = frozenset({"diger_gir"})
 # Clemta (Startup Law Consultancy), Mercury referans bonusları, Kittl
 AFFILIATE = "affiliate"
@@ -183,7 +182,6 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
 
     # --- giderler ---
     expenses: dict[str, Decimal] = defaultdict(Decimal)
-    partner = ZERO
     loose: dict[str, Decimal] = defaultdict(Decimal)
     for t in live:
         if t.amount >= 0 or t.category_id in NOT_EXPENSE or t.category_id == SERVICE_REFUND:
@@ -192,9 +190,7 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
         if t.category_id is None and OWN_NAME in who.lower():
             continue
         v = -_usd(fx, t.amount, t.currency, t.booked_at)
-        if t.category_id == PARTNER:
-            partner += v
-        elif t.category_id is None:
+        if t.category_id is None:
             # İhtiyatlı: gider sayılır, kartta ayrıca listelenir (sınıflandırılınca yerine geçer)
             expenses[UNCATEGORIZED] += v
             loose[who[:50] or "?"] += v
@@ -230,8 +226,6 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
         "gider": q(expense),
         "kategorisiz": [{"ad": k, "usd": q(v)} for k, v in sorted(loose.items(), key=lambda kv: -kv[1])[:6]],
         "kar": q(profit),
-        "ortak": q(partner),
-        "kar_sonrasi": q(profit - partner),
         "kur_eksik": sorted(fx.missing),
     }
 
