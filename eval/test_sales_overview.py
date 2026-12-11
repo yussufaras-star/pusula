@@ -125,3 +125,25 @@ def test_year_over_year_leap_day() -> None:
     out = year_over_year({}, date(2028, 2, 29))
     feb = out["aylar"][-1]
     assert feb["onceki_bit"] == date(2027, 2, 28) and feb["edinme"]["degisim"] is None
+
+
+def test_year_over_year_leads_and_findings() -> None:
+    d = deals(
+        d2025_11_10=[4, 100_000.0, 1, 10_000.0],
+        d2026_11_20=[3, 90_000.0, 3, 40_000.0],
+    )
+    leads = {date(2025, 11, 3): 200.0, date(2026, 11, 4): 100.0, date(2025, 9, 1): 999.0}
+    out = year_over_year(d, TODAY, None, leads)
+    nov = out["aylar"][10]
+    assert nov["lead"] == {"sayi": 100, "onceki": 200, "degisim": -50.0}
+    # Lead kaydı Ekim 2025'te başlar: Eylül 2026'nın geçen yılı ölçülemez.
+    assert out["aylar"][8]["lead"]["onceki"] is None
+    ld = out["toplam"]["lead"]
+    assert (ld["donusum"], ld["onceki_donusum"], ld["lead_basi"], ld["onceki_lead_basi"]) == (3.0, 2.0, 900.0, 500.0)
+    found = {f["baslik"]: f for f in out["tespitler"]}
+    assert "Gelen lead %50 azaldı" in found
+    conv = found["Lead'den satışa dönüşüm %2,0 → %3,0"]
+    assert conv["ton"] == "good" and "~2 satış" in conv["metin"] and "kendiliğinden" in conv["metin"]
+    assert "Satış adedi %25 az" in found and found["Satış adedi %25 az"]["ton"] == "bad"
+    assert found["Re-Co yenileme cirosu 4,0 katına çıktı"]["kisim"] == "elde"
+    assert "Artışın kaynağı Re-Co" in found["Toplam (edinme + Re-Co) %18 önde"]["metin"]
