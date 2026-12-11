@@ -3,7 +3,9 @@
 from datetime import date
 
 from pusula import panel_perms
-from pusula.sales_overview import acquisition_only, alerts, build, month_to_date, series, span_start, year_over_year
+from pusula.sales_overview import (
+    acquisition_only, alerts, build, history_note, month_to_date, series, span_start, year_over_year,
+)
 
 TODAY = date(2026, 12, 5)  # cumartesi
 
@@ -95,13 +97,13 @@ def test_year_over_year_same_day_and_missing_months() -> None:
         d2026_12_20=[1, 7_000.0, 0, 0.0],  # ileri tarihli: bugüne kadar kıyasta yok
         d2026_1_15=[2, 80_000.0, 1, 9_000.0],
     )
-    sheet = {date(2025, 1, 1): (4.0, 100_000.0), date(2025, 2, 1): (3.0, 90_000.0)}
+    sheet = {date(2025, 1, 1): (4.0, 100_000.0, None, "tablo"), date(2025, 2, 1): (3.0, 90_000.0, None, "tablo")}
     out = year_over_year(d, TODAY, sheet)
     months = out["aylar"]
     assert len(months) == 12 and months[0]["ay"] == date(2026, 1, 1) and months[-1]["ay"] == date(2026, 12, 1)
     # Ocak 2025 edinmesi takip tablosundan; Re-Co'su ve konsolide ölçülemez (sıfır değil).
     jan = months[0]
-    assert jan["edinme"]["kaynak"] == "tablo" and jan["edinme"]["onceki_adet"] == 4 and jan["edinme"]["ciro"] == 80_000.0
+    assert jan["edinme"]["kaynak"] == "tablo" and not jan["kesik"] and jan["edinme"]["onceki_adet"] == 4 and jan["edinme"]["ciro"] == 80_000.0
     assert jan["elde"]["onceki_ciro"] is None and jan["ciro"]["degisim"] is None and jan["elde"]["kaynak"] is None
     # Tabloda olmayan ay (Mart, Eylül…) ölçülemedi.
     assert months[2]["edinme"]["onceki_ciro"] is None and months[8]["edinme"]["onceki_ciro"] is None
@@ -115,7 +117,7 @@ def test_year_over_year_same_day_and_missing_months() -> None:
     assert dec["edinme"]["ciro"] == 15_000.0 and dec["edinme"]["onceki_ciro"] == 10_000.0
     t = out["toplam"]
     # Edinme: Ocak–Şubat (tablo) + Ekim–Aralık = 5 ay; elde ve konsolide yalnız Ekim–Aralık.
-    assert t["edinme"]["ay_sayisi"] == 5 and t["edinme"]["bas"] == date(2026, 1, 1) and t["edinme"]["kaynak"] == "tablo"
+    assert t["edinme"]["ay_sayisi"] == 5 and t["edinme"]["bas"] == date(2026, 1, 1) and t["edinme"]["kaynak"] == "gecmis"
     assert t["edinme"]["ciro"] == 125_000.0
     assert t["elde"]["ay_sayisi"] == 3 and t["elde"]["bas"] == date(2026, 10, 1) and t["elde"]["bit"] == TODAY
     assert t["ciro"]["onceki_ciro"] == 75_000.0
@@ -147,3 +149,24 @@ def test_year_over_year_leads_and_findings() -> None:
     assert "Satış adedi %25 az" in found and found["Satış adedi %25 az"]["ton"] == "bad"
     assert found["Re-Co yenileme cirosu 4,0 katına çıktı"]["kisim"] == "elde"
     assert "Artışın kaynağı Re-Co" in found["Toplam (edinme + Re-Co) %18 önde"]["metin"]
+
+
+def test_history_cut_month_and_note() -> None:
+    sheet = {
+        date(2025, 6, 1): (10.0, 300_000.0, None, "tablo"),
+        date(2025, 7, 1): (6.0, 200_000.0, None, "verimor"),
+        date(2025, 8, 1): (5.0, 150_000.0, date(2025, 8, 21), "verimor"),
+    }
+    assert history_note(sheet) == (
+        "Haziran 2025 satış takip tablosundan, Temmuz–21 Ağustos 2025 Verimor CRM'den; "
+        "22 Ağustos–30 Eylül 2025 ölçülemedi."
+    )
+    d = deals(d2026_8_10=[1, 40_000.0, 0, 0.0], d2026_8_25=[1, 99_000.0, 0, 0.0])
+    out = year_over_year(d, TODAY, sheet)
+    aug = out["aylar"][7]
+    # Ağustos 2025 kaydı 21'inde bitiyor: 2026 da 1–21 Ağustos (25'indeki satış sayılmaz).
+    assert aug["kesik"] and aug["bit"] == date(2026, 8, 21) and aug["onceki_bit"] == date(2025, 8, 21)
+    assert aug["edinme"]["ciro"] == 40_000.0 and aug["edinme"]["onceki_ciro"] == 150_000.0
+    assert aug["edinme"]["kaynak"] == "verimor" and out["aylar"][5]["edinme"]["kaynak"] == "tablo"
+    assert out["toplam"]["edinme"]["kaynak"] == "gecmis" and out["gecmis_notu"].startswith("Haziran 2025")
+    assert "Verimor" in out["tespitler"][0]["metin"]

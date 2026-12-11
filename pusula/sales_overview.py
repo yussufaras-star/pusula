@@ -15,9 +15,10 @@ yanıltır).
 
 Geçen yılla kıyas (year_over_year): aylık, yalnız paket satışı. Edinme = Rexven
 Premium, Plus ve Premium-Kamp; elde tutma = Re-Co. Zoho CRM Ekim 2025'te canlıya
-geçti. Ocak–Ağustos 2025 edinmesi satış ekibinin aylık takip tablosundan
-(sales_history tablosu; rakamlar repoda değil, veritabanında); Eylül 2025 ve o dönemin Re-Co'su hiçbir yerde yok, "ölçülemedi"
-döner (sıfır değil).
+geçti; öncesinin edinmesi sales_history tablosunda (rakamlar repoda değil): Ocak–Haziran
+2025 satış ekibinin aylık takip tablosundan, Temmuz–21 Ağustos 2025 eski CRM Verimor'dan.
+Kayıt ay ortasında bitiyorsa (bit) o ay iki yılda da aynı güne kadar kıyaslanır. Kaydı
+olmayan günler ve o dönemin Re-Co'su "ölçülemedi" döner (sıfır değil).
 """
 
 from __future__ import annotations
@@ -52,8 +53,12 @@ CREATE TABLE IF NOT EXISTS sales_history (
     kaynak text NOT NULL,
     PRIMARY KEY (org_id, ay, kisim)
 );
+ALTER TABLE sales_history ADD COLUMN IF NOT EXISTS bit date;
 ALTER TABLE sales_history ENABLE ROW LEVEL SECURITY;
 """
+HISTORY_SOURCES = {"tablo": "satış takip tablosundan", "verimor": "Verimor CRM'den"}
+# ay → (adet, ciro, kaydın son günü ya da None = tam ay, kaynak)
+History = dict[date, tuple[float, float, "date | None", str]]
 UPCOMING_ALERT_DAYS = 14
 LOST_ALERT_DAYS = 30
 
@@ -251,11 +256,11 @@ def _part(n: float, c: float, prev: Prev) -> dict[str, Any]:
 def year_over_year(
     deals: Deals,
     today: date,
-    sheet: dict[date, tuple[float, float]] | None = None,
+    sheet: History | None = None,
     leads: dict[date, float] | None = None,
 ) -> dict[str, Any]:
     """Saf: son 12 ay, her ay geçen yılın aynı ayıyla. Süren ay iki yılda da aynı güne kadar.
-    sheet: Zoho öncesi aylık edinme (ay → adet, ciro), Pusula kaydı olmayan aylar için.
+    sheet: Zoho öncesi aylık edinme (History), Pusula kaydı olmayan aylar için.
     leads: günlük gelen lead (toplu aktarımsız); kaydı SERIES_START'ta başlar.
     Geçen yılın ayı ölçülemiyorsa önceki değerler None; toplam her kısım için yalnız kıyaslanabilir aylar."""
     sheet = sheet or {}
@@ -270,16 +275,21 @@ def year_over_year(
         end = today if running else month_last(m)
         pm = add_months(m, -12)
         pend = pm.replace(day=min(end.day, month_last(pm).day))
+        hist = sheet.get(pm) if not running else None  # geçmiş kayıt; süren ayla kıyaslanmaz
+        cut = hist[2] if hist and hist[2] and hist[2] < month_last(pm) else None
+        if cut:  # kayıt ay ortasında bitiyor: bu yıl da aynı güne kadar
+            end, pend = m.replace(day=cut.day), cut
         s, e, rn, k = _sum(deals, m, end)
         p = _sum(deals, pm, pend) if pm >= YOY_START else None
-        hist = sheet.get(pm) if not running else None  # tablo tam ay; süren ayla kıyaslanmaz
         cur = {"edinme": (s, e), "elde": (rn, k), "ciro": (s + rn, e + k)}
         prev: dict[str, Prev] = {
-            "edinme": (p[0], p[1], "pusula") if p else (*hist, "tablo") if hist else None,
+            "edinme": (p[0], p[1], "pusula") if p else (hist[0], hist[1], hist[3]) if hist else None,
             "elde": (p[2], p[3], "pusula") if p else None,
             "ciro": (p[0] + p[2], p[1] + p[3], "pusula") if p else None,
         }
-        row: dict[str, Any] = {"ay": m, "bit": end, "onceki_ay": pm, "onceki_bit": pend, "suruyor": running}
+        row: dict[str, Any] = {
+            "ay": m, "bit": end, "onceki_ay": pm, "onceki_bit": pend, "suruyor": running, "kesik": cut is not None,
+        }
         ln = _leads(leads, m, end) if leads is not None else 0
         pl = _leads(leads, pm, pend) if leads is not None and pm >= SERIES_START and p else None
         row["lead"] = {"sayi": ln, "onceki": pl, "degisim": change(ln, pl) if pl is not None else None}
@@ -301,13 +311,47 @@ def year_over_year(
         got = months[key]
         srcs = {r[key]["kaynak"] for r in got}
         toplam[key] = {
-            **_part(n, c, (pn, pc, "tablo" if "tablo" in srcs else "pusula") if got else None),
+            **_part(n, c, (pn, pc, "pusula" if srcs == {"pusula"} else "gecmis") if got else None),
             "ay_sayisi": len(got),
             "bas": got[0]["ay"] if got else None,
             "bit": got[-1]["bit"] if got else None,
         }
     toplam["lead"] = _lead_total(lead_rows)
-    return {"available": True, "ilk": YOY_START, "aylar": rows, "toplam": toplam, "tespitler": yoy_findings(toplam)}
+    note = history_note(sheet)
+    return {
+        "available": True, "ilk": YOY_START, "aylar": rows, "toplam": toplam, "gecmis_notu": note,
+        "tespitler": yoy_findings(toplam, note),
+    }
+
+
+def _day(d: date) -> str:
+    return f"{d.day} {MONTHS[d.month - 1]}"
+
+
+def history_note(sheet: History) -> str | None:
+    """Saf: Zoho öncesi kaydın kaynakları ve boşluğu, okunur. Ör. "Ocak–Haziran 2025 satış takip
+    tablosundan, Temmuz–21 Ağustos 2025 Verimor CRM'den; 22 Ağustos–30 Eylül 2025 ölçülemedi." """
+    if not sheet:
+        return None
+    groups: list[list[Any]] = []  # [kaynak, ilk ay, son ay, son gün]
+    for ay, (_, _, bit, src) in sorted(sheet.items()):
+        if groups and groups[-1][0] == src and add_months(groups[-1][2], 1) == ay and not groups[-1][3]:
+            groups[-1][2], groups[-1][3] = ay, bit
+        else:
+            groups.append([src, ay, ay, bit])
+    parts = []
+    for src, a, b, bit in groups:
+        partial = bit is not None and bit < month_last(b)
+        end = _day(bit) if partial else MONTHS[b.month - 1]
+        span = (f"1–{end}" if partial else end) if a == b else f"{MONTHS[a.month - 1]}–{end}"
+        parts.append(f"{span} {b.year} {HISTORY_SOURCES.get(src, src)}")
+    _, _, b, bit = groups[-1]
+    gap = (bit if bit is not None and bit < month_last(b) else month_last(b)) + timedelta(days=1)
+    text = ", ".join(parts)
+    if gap < YOY_START:
+        last = YOY_START - timedelta(days=1)
+        text += f"; {_day(gap)}–{_day(last)} {last.year} ölçülemedi"
+    return text + "."
 
 
 def _lead_total(got: list[tuple[dict[str, Any], tuple[float, float, int, int]]]) -> dict[str, Any]:
@@ -348,15 +392,12 @@ def _direction(ch: float, up: str, down: str) -> str:
     return f"{_pct(ch)} {up if ch >= 0 else down}"
 
 
-def yoy_findings(toplam: dict[str, Any]) -> list[dict[str, Any]]:
+def yoy_findings(toplam: dict[str, Any], note: str | None = None) -> list[dict[str, Any]]:
     """Saf: geçen yılla kıyasın tespitleri (en önemli önce). ton: good | bad; kisim panodaki kapsam."""
     out: list[dict[str, Any]] = []
     e, k, t, ld = toplam["edinme"], toplam["elde"], toplam["ciro"], toplam["lead"]
     if e["degisim"] is not None:
-        src = (
-            " Ocak–Ağustos 2025 satış ekibinin aylık takip tablosundan (yenilemeler yok); Eylül 2025 ölçülemedi."
-            if e["kaynak"] == "tablo" else ""
-        )
+        src = f" Geçen yıl: {note} Bu kayıtlarda yenileme yok." if e["kaynak"] == "gecmis" and note else ""
         out.append({
             "ton": "good" if e["degisim"] >= 0 else "bad", "kisim": "edinme",
             "baslik": f"Edinme cirosu geçen yılın {_direction(e['degisim'], 'önünde', 'gerisinde')}",
@@ -443,14 +484,14 @@ def load_package_deals(first: date, last: date) -> Deals:
     return dict(out)
 
 
-def load_history() -> dict[date, tuple[float, float]]:
+def load_history() -> History:
     with connect() as conn:
         conn.execute(HISTORY_SCHEMA)
         rows = conn.execute(
-            "SELECT ay, adet, ciro::float FROM sales_history WHERE org_id = %s AND kisim = 'edinme'",
+            "SELECT ay, adet, ciro::float, bit, kaynak FROM sales_history WHERE org_id = %s AND kisim = 'edinme'",
             (get_org_id(),),
         ).fetchall()
-    return {ay: (float(n), c) for ay, n, c in rows}
+    return {ay: (float(n), c, bit, src) for ay, n, c, bit, src in rows}
 
 
 def load_year_over_year(today: date) -> dict[str, Any]:

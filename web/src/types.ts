@@ -1131,7 +1131,7 @@ export interface YoyPart {
   onceki_ciro: number | null;
   onceki_adet: number | null;
   degisim: number | null;
-  kaynak: "pusula" | "tablo" | null;
+  kaynak: "pusula" | "tablo" | "verimor" | "gecmis" | null;
 }
 
 export interface YoyTotal extends YoyPart {
@@ -1146,6 +1146,8 @@ export interface YoyMonth {
   onceki_ay: string;
   onceki_bit: string;
   suruyor: boolean;
+  /** Geçen yılın kaydı ay ortasında bitiyor: iki yıl da aynı güne kadar. */
+  kesik: boolean;
   ciro: YoyPart;
   edinme: YoyPart;
   elde: YoyPart;
@@ -1167,6 +1169,7 @@ export interface SalesYoy {
   aylar: YoyMonth[];
   toplam: { ciro: YoyTotal; edinme: YoyTotal; elde: YoyTotal };
   tespitler: YoyFinding[];
+  gecmis_notu: string | null;
 }
 
 export interface SalesOverview {
