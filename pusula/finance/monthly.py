@@ -11,7 +11,8 @@ Gelirler
 
 Giderler: bankadan çıkan işletme giderleri. Üretici, tedarikçi ve kargo ödemeleri platform marjının
 içinde olduğu için, satıcı cüzdan yüklemeleri de gelir olmadığı için sayılmaz; şirket içi ve
-şirketler arası aktarımlar hariç. Ortak ödemesi kârdan sonra ayrıca gösterilir.
+şirketler arası aktarımlar hariç. Personel avansı (çalışana verilen borç) alacaktır, gider sayılmaz.
+Ortak ödemesi kârdan sonra ayrıca gösterilir.
 """
 
 from __future__ import annotations
@@ -27,8 +28,8 @@ from pusula.finance import analytics, platforms, store
 from pusula.finance.fx import FxTable
 
 ZERO = Decimal("0")
-# Platform marjının içinde ya da gelir sayılmayan banka kalemleri
-NOT_EXPENSE = frozenset({"cuzdan", "cuzdan_iade", "uretici", "kargo"})
+# Platform marjının içinde ya da gelir sayılmayan banka kalemleri; personel avansı alacaktır (196)
+NOT_EXPENSE = frozenset({"cuzdan", "cuzdan_iade", "uretici", "kargo", "personel_avans"})
 # Hizmet ücreti iadesi gider değil, hizmet gelirinden düşer
 SERVICE_REFUND = "hizmet_iade"
 OTHER_INCOME = frozenset({"diger_gir"})

@@ -20,6 +20,10 @@ def test_package_groups_cover_subscriptions() -> None:
     assert monthly.PACKAGE_GROUP["Rexven-Premium-Kamp"] == "Premium"
 
 
+def test_staff_advance_is_not_expense() -> None:
+    assert "personel_avans" in monthly.NOT_EXPENSE
+
+
 def test_monthly_card_renders_rows_and_title() -> None:
     from pusula import monthly_card
 

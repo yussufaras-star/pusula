@@ -1224,3 +1224,10 @@ WHERE company_id = 'llc' AND amount > 0 AND user_edited_at IS NULL AND counterpa
   AND (category_id IS NULL OR category_rule_id IS NOT NULL)
   AND (description ILIKE 'cash bonus for%' OR counterparty = 'Startup Law Consultancy, Inc.'
        OR description ILIKE '%kittl%' OR description ILIKE '%clemta%');
+
+-- Çalışana verilen borç / maaş avansı: muhasebede 196 Personel Avansları
+-- (maaştan düşülmeyecek borçta 135 Personelden Alacaklar). Gider değil alacak;
+-- geri ödeme girişi de aynı kategoride netleşir.
+INSERT INTO fin_categories (id, name, kind, sort) VALUES
+    ('personel_avans', 'Personel avansı / Çalışana borç', 'out', 12)
+ON CONFLICT (id) DO NOTHING;
