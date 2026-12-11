@@ -67,7 +67,9 @@ olmayabilir. Ölçüm: CRM kişisi Rexven satıcısına adıyla eşlenir (tek e�
 vadeden sonraki siparişlerin marjı (fin_platform_order_products, USD) premium
 fiyatındaki %10 marjla kıyaslanır. Fazla marj − kaybedilen aylık abonelik = net.
 Kayıptan sonra da %15'in altında marjla alan müşteri Rexven'de hâlâ premium
-fiyatındadır: paketi Rexven'de düşürülmeli.
+fiyatındadır: paketi Rexven'de düşürülmeli. Her finans senkronundan sonra yeni
+çıkanlar müşteri sahibine ve yöneticiye Cliq'ten bir kez bildirilir (price_notify).
+Rexven iç API'sinde paket ucu yok; fiyatı Rexven'in kestiği sipariş tutarından görürüz.
 """
 
 from __future__ import annotations
@@ -385,6 +387,8 @@ def after_churn_margin(lost: list[dict[str, Any]], orders: dict[int, Orders], tr
             "marj_ay": round(marj / months) if fazla_ay is not None else None,
             "fazla_ay": round(fazla_ay) if fazla_ay is not None else None,
             "net_ay": round(fazla_ay - abonelik_ay) if fazla_ay is not None else None,
+            "siparis_son": nr,
+            "marj_son": round(100 * (sr - kr) / kr, 1) if kr else None,
             "premium_fiyat": nr >= PRICE_MIN_ORDERS and kr > 0 and (sr - kr) / kr < PREMIUM_PRICE_MAX,
         })
     rows.sort(key=lambda r: (r.get("net_ay") is None, -(r.get("net_ay") or 0), r["musteri"] or ""))
@@ -440,6 +444,59 @@ def load_after_churn(conn: Any, lost: list[dict[str, Any]]) -> dict[str, Any] | 
     ).fetchall():
         orders[int(sid)].append((day, satis, maliyet, n))
     return after_churn_margin(lost, orders, 1 / float(rate), end)
+
+
+PRICE_ALERT_LOG_SQL = """
+CREATE TABLE IF NOT EXISTS churn_price_alert_log (
+    contact_id text NOT NULL,
+    vade       date NOT NULL,
+    sent_at    timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (contact_id, vade)
+);
+ALTER TABLE churn_price_alert_log ENABLE ROW LEVEL SECURITY;
+"""
+
+
+def price_alert_text(rows: list[dict[str, Any]], panel: str | None) -> str:
+    """Saf: hâlâ premium fiyatından alan eski aboneler için Cliq mesajı."""
+    lines = [f"*{len(rows)} eski abone hâlâ premium fiyatından ürün alıyor*",
+             f"Ücretli paketi bıraktılar ama son {PRICE_WINDOW} günde ürünü %{round(100 * PREMIUM_PRICE_MAX)}'in altında marjla aldılar."
+             " Rexven'de paketleri hâlâ Premium görünüyor olabilir: düşürülmeli ya da yeniden abone yapılmalı."]
+    for r in rows:
+        lines.append(
+            f"• [{r['musteri']}](https://crm.zoho.com/crm/tab/Contacts/{r['contact_id']}) · {r.get('sahip') or 'sahipsiz'}"
+            f" · paket bitti {r['vade']:%d.%m} · son {PRICE_WINDOW} gün {r['siparis_son']} sipariş, marj %{r['marj_son']}"
+        )
+    if panel:
+        lines.append(f"[Elde tutma › Churn]({panel.rstrip('/')}/#/elde-tutma)")
+    return "\n".join(lines)
+
+
+def price_notify(conn: Any, today: date, send: Any) -> int:
+    """Yeni "hâlâ premium fiyatında" müşterileri sahiplerine ve yöneticiye bir kez bildirir."""
+    from pusula.block_share import apply_shadow, load_sales_reps
+    from pusula.panel_auth import ADMIN_EMAIL
+    from pusula.config import panel_url
+
+    after = load_churn(today).get("kayip_sonrasi") or {}
+    flagged = [r for r in after.get("satirlar") or [] if r.get("premium_fiyat")]
+    if not flagged:
+        return 0
+    conn.execute(PRICE_ALERT_LOG_SQL)
+    sent = {(c, v) for c, v in conn.execute("SELECT contact_id, vade FROM churn_price_alert_log").fetchall()}
+    fresh = [r for r in flagged if (r["contact_id"], r["vade"]) not in sent]
+    if not fresh:
+        return 0
+    emails = {r.full_name: r.email for r in load_sales_reps() if r.email}
+    to = ",".join(sorted({ADMIN_EMAIL, *(emails[r["sahip"]] for r in fresh if r.get("sahip") in emails)}))
+    body, shadow, is_shadow = apply_shadow(price_alert_text(fresh, panel_url()), to)
+    send(body, shadow if is_shadow else to)
+    with conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO churn_price_alert_log (contact_id, vade) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+            [(r["contact_id"], r["vade"]) for r in fresh],
+        )
+    return len(fresh)
 
 
 def load_contacts(conn: Any, owner: str | None = None) -> dict[str, dict[str, Any]]:

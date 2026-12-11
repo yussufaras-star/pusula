@@ -299,3 +299,13 @@ def test_after_churn_margin_recent_loss_not_monthly() -> None:
     out = after_churn_margin(lost, {1: [(date(2026, 12, 5), 130.0, 100.0, 1)]}, 10.0, end)
     r = out["satirlar"][0]
     assert r["fazla"] == 200 and r["net_ay"] is None and out["olculen"] == 0 and out["karsilama"] is None
+
+
+def test_price_alert_text_lists_customers() -> None:
+    from pusula.churn import price_alert_text
+
+    rows = [{"contact_id": "9", "musteri": "A B", "sahip": "Burcu Özkan", "vade": date(2026, 10, 14), "siparis_son": 40, "marj_son": 11.2}]
+    text = price_alert_text(rows, "https://panel")
+    assert text.startswith("*1 eski abone hâlâ premium fiyatından")
+    assert "[A B](https://crm.zoho.com/crm/tab/Contacts/9) · Burcu Özkan · paket bitti 14.10 · son 30 gün 40 sipariş, marj %11.2" in text
+    assert text.endswith("[Elde tutma › Churn](https://panel/#/elde-tutma)")

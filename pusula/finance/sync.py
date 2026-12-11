@@ -308,6 +308,11 @@ def refresh_alerts(now: datetime, send: Callable[[str, str], Any] | None = None)
             report["spot_notified"] = platforms.spot_notify(conn, now, send)
         with connect() as conn:
             report["loans_notified"] = loans.notify(conn, now, send)
+        with connect() as conn:
+            from pusula.churn import price_notify
+
+            # Sipariş verisi bu senkronla tazelendi: ücretsize düşüp hâlâ premium fiyatında alanlar.
+            report["churn_price_notified"] = price_notify(conn, now.date(), send)
     except Exception as exc:
         logger.warning("uyari bildirimi basarisiz (%s)", type(exc).__name__)
         report["notify_error"] = short_error(exc)
