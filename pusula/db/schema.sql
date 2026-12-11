@@ -1261,3 +1261,10 @@ ON CONFLICT DO NOTHING;
 UPDATE fin_transactions t SET category_id = 'telekom'
 WHERE company_id = 'tr' AND amount < 0 AND category_id IS NULL AND user_edited_at IS NULL
   AND counterparty_company_id IS NULL AND description ILIKE 'superonline%';
+
+-- Ara depo / depolama hizmeti (fulfillment, antrepo): muhasebede 760 Pazarlama
+-- Satış ve Dağıtım Giderleri altında depolama gideri. Kargodan ayrı tutulur;
+-- kargo platform marjının içinde, depo işletme gideridir.
+INSERT INTO fin_categories (id, name, kind, sort) VALUES
+    ('depo', 'Depolama / Ara depo hizmeti', 'out', 11)
+ON CONFLICT (id) DO NOTHING;
