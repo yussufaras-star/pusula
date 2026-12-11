@@ -470,6 +470,9 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
                   Zam
                 </th>
                 <th title="Bugünkü maaş, pozisyonun yaşadığı ülkedeki ortalamasına göre (prim hariç)">Piyasa</th>
+                <th className="num" title="Brüt + SGK / sosyal sigorta + multinet; sözleşmelide (LLC contractor) ödenen tutar. USD, bugünkü kurla; yeni yıl beklenen kurla.">
+                  İşverene aylık maliyet
+                </th>
                 <th />
               </tr>
             </thead>
@@ -506,6 +509,10 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
                       </td>
                       <td className="num">{p.open ? "—" : <b>{pct(p.rate_tl ?? p.rate)}</b>}</td>
                       <td>{m ? <span className={`badge ${MARKET_TONE[m.label]}`} title={`${m.title} · ortalamanın ${pct(m.ratio, 0)}'i`}>{m.label}</span> : "—"}</td>
+                      <td className="num">
+                        <b>{usd(p.cost27_usd)}</b>
+                        <div className="sub">bugün {usd(p.cost_usd)}</div>
+                      </td>
                       <td>
                         <button
                           className="btn sm"
@@ -520,7 +527,7 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
                     </tr>
                     {isOpen ? (
                       <tr className="cp-detail">
-                        <td colSpan={6}>
+                        <td colSpan={7}>
                           <div className="cp-detail-grid">
                             <div>
                               <b>Neden</b>
@@ -565,6 +572,20 @@ function PlanList({ data, onEdit }: { data: CompassPayload; onEdit: (p: CompassP
                 );
               })}
             </tbody>
+            <tfoot>
+              <tr className="fin-sub">
+                <td colSpan={5}>
+                  <b>Toplam maaş maliyeti</b> <span className="muted">· {rows.length} kişi, aylık</span>
+                </td>
+                <td className="num">
+                  <b>{usd(next)}</b>
+                  <div className="sub">
+                    bugün {usd(now)} · yılda +{short((next - now) * 12)}
+                  </div>
+                </td>
+                <td />
+              </tr>
+            </tfoot>
           </table>
         </div>
         <p className="muted fin-note">
