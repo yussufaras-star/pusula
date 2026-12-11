@@ -227,7 +227,7 @@ def pay_now(row: dict[str, Any]) -> dict[str, Any] | None:
         return {"currency": "USD", "amount": row["package"]["usd_now"]}
     vals: dict[str, float] = defaultdict(float)
     for x in row["lines"]:
-        if x["asgari"] or not x["amount"]:
+        if x["bagkur"] or not x["amount"]:
             continue
         if x["company_id"] == "gmbh" and x["kind"] == "bordro":
             vals[x["currency"]] += x["net"]
@@ -275,7 +275,7 @@ def pay_27(row: dict[str, Any]) -> dict[str, Any] | None:
         return {"currency": "USD", "amount": row["package"]["usd_27"]}
     vals: dict[str, float] = defaultdict(float)
     for x in row["lines"]:
-        if x["asgari"] or not x["new_amount"]:
+        if x["bagkur"] or not x["new_amount"]:
             continue
         if x["new_net"] is not None and x["kind"] == "bordro":
             vals[x["new_currency"]] += x["new_net"]
@@ -375,7 +375,12 @@ def _plan_person(
     try_usd_now = _usd(fx, "TRY")
     usd_step = try_usd_27 / try_usd_now if try_usd_now else 1.0  # TL → USD bağlanınca 2027 kuru
     policy = prim_policy(unit, c_level, p)
-    germany = all(x.company_id == "gmbh" for x in lines if not _is_asgari(x))
+    # Yalnız asgari ücretli (başka maaş satırı yok) Türkiye'dedir; zam ve prim onun satırına uygulanır
+    solo_asgari = all(_is_asgari(x) and not _is_bagkur(x) for x in lines)
+    germany = not solo_asgari and all(x.company_id == "gmbh" for x in lines if not _is_asgari(x))
+
+    def adjustable(line: FinPayroll) -> bool:
+        return not _is_asgari(line) or (solo_asgari and not _is_bagkur(line))
     # C-Level: kural önerisi yok, zam elle girilir (Ayarla)
     open_ = c_level and own.pct is None
     reasons: list[str] = []
@@ -419,10 +424,10 @@ def _plan_person(
         fold = {"prim_usd": round(prim_usd, 2), "share": round(share, 4), "rule": round(rule, 4)}
 
     for idx, line in enumerate(lines):
-        if own.pct is not None and not _is_asgari(line):
+        if own.pct is not None and adjustable(line):
             # Karar ödeme para biriminde: USD'ye bağlanana USD artışı
             rates[idx] = (1 + own.pct) / (usd_step if _converts(line, c_level, p) else 1.0) - 1
-        elif not _is_asgari(line):
+        elif adjustable(line):
             rates[idx] = (1 + rates[idx]) * (1 + own.adj) - 1
             if _converts(line, c_level, p) and (1 + rates[idx]) * usd_step < 1:
                 # Oranlı yeni giriş: dolar maaşı bugünkü dolar karşılığının altına inmez
@@ -497,6 +502,7 @@ def _plan_person(
                 "new_amount": round(new_amount * try_usd_27 if conv else new_amount, 2),
                 "rate": round((1 + r) * usd_step - 1 if conv else r, 4),
                 "asgari": _is_asgari(line),
+                "bagkur": _is_bagkur(line),
                 "net": round(cost.net, 2),
                 # Almanya brüt gösterilir (sözleşme brüt konuşulur)
                 "brut": round(cost.brut, 2) if line.company_id == "gmbh" else None,
@@ -564,7 +570,7 @@ def _plan_person(
             reasons.append(own.note)
     if bagkur_end:
         reasons.append("Şirketin ödediği Bağ-Kur 2027'de biter; kişi kendisi öder")
-    if has_asgari and not package and not open_ and not all(_is_bagkur(x) for x in lines if _is_asgari(x)):
+    if has_asgari and not package and not open_ and not solo_asgari and not all(_is_bagkur(x) for x in lines if _is_asgari(x)):
         reasons.append(f"Asgari ücrete bağlı kısım yasal artışla ({_pct(asgari)})")
     if policy == "kpi":
         reasons.append("Prim ayrı: 2027'de KPI'ya bağlı")
