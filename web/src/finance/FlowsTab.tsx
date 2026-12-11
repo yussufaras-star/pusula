@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "../api";
 import { StatTile } from "../components/StatTile";
@@ -6,7 +6,7 @@ import { RulesCard, UncategorizedCard } from "./CategoryRules";
 import { MonthlyFlowChart } from "./charts";
 import { COMPANY_SHORT, day, money, short, usd } from "./format";
 import type { CompanyId, Flows, Meta, Tx } from "./types";
-import { CategoryOptions, CompanyTag, FxNote, Loading, useFin, type TabProps } from "./ui";
+import { CategoryOptions, CompanyTag, FxNote, linkParams, Loading, useFin, type TabProps } from "./ui";
 
 type Kind = "all" | "in" | "out" | "transfer";
 const KINDS: { key: Kind; label: string }[] = [
@@ -18,8 +18,8 @@ const KINDS: { key: Kind; label: string }[] = [
 const PAGE = 100;
 
 export function FlowsTab({ scope, start, end, meta, tick }: TabProps) {
-  const [kind, setKind] = useState<Kind>("all");
-  const [category, setCategory] = useState<string>("");
+  const [kind, setKind] = useState<Kind>(() => (KINDS.find((k) => k.key === linkParams().get("tur"))?.key ?? "all"));
+  const [category, setCategory] = useState<string>(() => linkParams().get("kategori") ?? "");
   const [query, setQuery] = useState("");
   const [q, setQ] = useState("");
   const [limit, setLimit] = useState(PAGE);
@@ -38,10 +38,20 @@ export function FlowsTab({ scope, start, end, meta, tick }: TabProps) {
   }, [query]);
   useEffect(() => setLimit(PAGE), [scope, start, end, kind, category, q]);
 
+  // Aylık sonuçtan kategoriye tıklanarak gelindiyse liste bir kez görünür alana kaydırılır
+  const jump = useRef(linkParams().has("kategori"));
+  const list = useRef<HTMLElement>(null);
+
   const params = new URLSearchParams({ company: scope, start, end, kind, limit: String(limit) });
   if (category) params.set("category", category);
   if (q) params.set("q", q);
   const { data, error } = useFin<Flows>(`/api/finance/flows?${params}`, tick + local);
+  useEffect(() => {
+    if (data && jump.current) {
+      jump.current = false;
+      list.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [data]);
   if (!data) return <Loading error={error} />;
 
   return (
@@ -115,7 +125,7 @@ export function FlowsTab({ scope, start, end, meta, tick }: TabProps) {
       <UncategorizedCard scope={scope} start={start} end={end} meta={meta} tick={tick + local} onChanged={changed} />
       <RulesCard meta={meta} tick={tick + local} onChanged={changed} />
 
-      <section className="card">
+      <section className="card" ref={list}>
         <div className="card-head">
           <h2>Hareketler</h2>
           <div className="controls">

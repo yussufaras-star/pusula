@@ -950,7 +950,7 @@ export interface MonthlyResult {
   affiliate: number;
   diger_gelir: number;
   gelir: number;
-  giderler: { ad: string; usd: number }[];
+  giderler: { ad: string; id: string | null; usd: number }[];
   kategorisiz: { ad: string; usd: number }[];
   gider: number;
   kar: number;

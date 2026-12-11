@@ -183,6 +183,8 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
 
     # --- giderler ---
     expenses: dict[str, Decimal] = defaultdict(Decimal)
+    # satır → Akış sekmesinde süzülecek kategori (iadeler birden çok kategoriden, süzgeçsiz)
+    expense_ids: dict[str, str | None] = {UNCATEGORIZED: "_none", REFUNDS: None}
     loose: dict[str, Decimal] = defaultdict(Decimal)
     for t in live:
         if t.amount >= 0 or t.category_id in NOT_EXPENSE or t.category_id == SERVICE_REFUND:
@@ -199,6 +201,7 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
             expenses[REFUNDS] += v
         else:
             expenses[names.get(t.category_id, t.category_id)] += v
+            expense_ids[names.get(t.category_id, t.category_id)] = t.category_id
 
     service_total = sum((r["usd"] for r in services), ZERO) + abroad - service_refund
     platform_total = product + own_store + kargo
@@ -223,7 +226,7 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
         "affiliate": q(affiliate),
         "diger_gelir": q(other_income),
         "gelir": q(income),
-        "giderler": sorted(({"ad": k, "usd": q(v)} for k, v in expenses.items() if v), key=lambda r: -r["usd"]),
+        "giderler": sorted(({"ad": k, "id": expense_ids.get(k), "usd": q(v)} for k, v in expenses.items() if v), key=lambda r: -r["usd"]),
         "gider": q(expense),
         "kategorisiz": [{"ad": k, "usd": q(v)} for k, v in sorted(loose.items(), key=lambda kv: -kv[1])[:6]],
         "kar": q(profit),

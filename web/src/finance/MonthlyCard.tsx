@@ -16,6 +16,11 @@ const monthName = new Intl.DateTimeFormat("tr-TR", {
   timeZone: "UTC",
 });
 
+/** Satır tıklanınca ilgili sekmeye o ayın süzgeciyle gider. */
+function go(href: string | null) {
+  return href ? { onClick: () => (window.location.hash = href), className: "fin-go", title: "Ayrıntıyı aç" } : {};
+}
+
 /** Ayın gelen / giden / kabaca kârı (konsolide, dolar). İçinde bulunulan ay "devam ediyor"; önceki aylara ‹ › ile geçilir. */
 export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
   const [pick, setPick] = useState<string | null>(null);
@@ -30,6 +35,9 @@ export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
   const newer = at > 0 ? data.aylar[at - 1] : undefined;
 
   const name = monthName.format(new Date(`${data.month}-01T00:00:00Z`));
+  const range = `baslangic=${data.from}&bitis=${data.until}`;
+  const flows = (kategori: string | null, tur: "in" | "out") => (kategori ? `#/finans/akis?${range}&kategori=${kategori}&tur=${tur}` : `#/finans/akis?${range}&tur=${tur}`);
+  const platform = `#/finans/karlilik?${range}`;
   const margin = data.gelir ? Math.round((data.kar / data.gelir) * 1000) / 10 : null;
 
   return (
@@ -103,18 +111,18 @@ export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
                     </tr>
                   ))}
                   {h.yurtdisi ? (
-                    <tr>
+                    <tr {...go(flows("satis", "in"))}>
                       <td>Yurt dışı hizmet satışı (banka)</td>
                       <td className="num">{money(h.yurtdisi)}</td>
                     </tr>
                   ) : null}
                   {h.iade ? (
-                    <tr>
+                    <tr {...go(flows("hizmet_iade", "out"))}>
                       <td>Hizmet satış iadesi (banka)</td>
                       <td className="num">−{money(h.iade)}</td>
                     </tr>
                   ) : null}
-                  <tr className="fin-sub">
+                  <tr className="fin-sub fin-go" onClick={() => (window.location.hash = platform)} title="Ayrıntıyı aç">
                     <td>
                       <strong>Platform gelirleri</strong>
                       <div className="muted">Rexven cüzdanları</div>
@@ -123,19 +131,19 @@ export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
                       <strong>{money(p.toplam)}</strong>
                     </td>
                   </tr>
-                  <tr>
+                  <tr {...go(platform)}>
                     <td>
                       Ürün marjı <span className="muted">· satıcıdan alınan − üreticiye yazılan</span>
                     </td>
                     <td className="num">{money(p.urun)}</td>
                   </tr>
-                  <tr>
+                  <tr {...go(platform)}>
                     <td>
                       Rexven mağazaları kârı <span className="muted">· Trendyol + Amazon hakedişi − üretim − kargo</span>
                     </td>
                     <td className={`num ${p.magaza < 0 ? "neg" : ""}`}>{money(p.magaza)}</td>
                   </tr>
-                  <tr>
+                  <tr {...go(platform)}>
                     <td>
                       Kargo marjı{" "}
                       <span className="muted">
@@ -145,20 +153,28 @@ export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
                     </td>
                     <td className="num">{money(p.kargo)}</td>
                   </tr>
-                  <tr className="fin-sub">
+                  <tr className="fin-sub fin-go" onClick={() => (window.location.hash = flows("affiliate", "in"))} title="Ayrıntıyı aç">
                     <td>
                       <strong>Affiliate gelirleri</strong> <span className="muted">· Clemta, Mercury referans, Kittl</span>
                     </td>
                     <td className="num">{money(data.affiliate)}</td>
                   </tr>
                   {data.diger_gelir ? (
-                    <tr className="fin-sub">
+                    <tr className="fin-sub fin-go" onClick={() => (window.location.hash = flows("diger_gir", "in"))} title="Ayrıntıyı aç">
                       <td>
                         <strong>Diğer gelir</strong> <span className="muted">· diğer giriş</span>
                       </td>
                       <td className="num">{money(data.diger_gelir)}</td>
                     </tr>
                   ) : null}
+                  <tr className="fin-sub">
+                    <td>
+                      <strong>Toplam</strong>
+                    </td>
+                    <td className="num">
+                      <strong>{money(data.gelir)}</strong>
+                    </td>
+                  </tr>
                 </tbody>
               </table>
             </div>
@@ -167,7 +183,7 @@ export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
               <table className="board fin-table">
                 <tbody>
                   {data.giderler.map((g) => (
-                    <tr key={g.ad}>
+                    <tr key={g.ad} {...go(flows(g.id, "out"))}>
                       <td>{g.ad}</td>
                       <td className="num">{money(g.usd)}</td>
                     </tr>
@@ -182,20 +198,8 @@ export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
                   </tr>
                 </tbody>
               </table>
-              {data.kategorisiz.length ? (
-                <p className="muted fin-note">
-                  Kategorisiz en büyükler: {data.kategorisiz.map((k) => `${k.ad} (${money(k.usd)})`).join(", ")}. İhtiyatlı olarak gider sayılır; Hesaplar
-                  sekmesinde sınıflandırılınca doğru satıra geçer.
-                </p>
-              ) : null}
             </div>
           </div>
-
-          <p className="muted fin-note">
-            {day(data.from)} – {day(data.until)} · tutarlar USD, işlem gününün kuruyla. Üretici, tedarikçi ve kargo ödemeleri platform marjının içinde olduğu
-            için giderde ayrıca sayılmaz; satıcı cüzdan yüklemesi gelir değildir; şirket içi ve şirketler arası aktarımlar hariç. Üyelik satışının bankaya giren
-            TL tahsilatı bu ay {money(h.tr_tahsilat)} (iyzico toplu yatırır; satış günüyle aynı aya düşmeyebilir).
-          </p>
         </div>
       </section>
     </div>
