@@ -93,6 +93,9 @@ class PlanParams(BaseModel):
 class PersonPlan(BaseModel):
     pct: Rate | None = None  # sabit toplam artış (ör. 0 = zam yok)
     adj: Annotated[float, Field(ge=-0.5, le=1)] = 0.0  # ek düzeltme (eşitlik, telafi)
+    # 2027 aylık tutar (listede yazılan para biriminde: TR net multinet dahil, Almanya brüt, paket USD);
+    # pct bundan türetilir
+    amount: Annotated[float, Field(gt=0)] | None = None
     note: Annotated[str, Field(max_length=300)] = ""
 
 
@@ -219,7 +222,91 @@ def _try_avg_2026(fx: FxTable, currency: str, start: date | None, today: date) -
     return sum(vals) / len(vals) if vals else 0.0
 
 
+def pay_27(row: dict[str, Any]) -> dict[str, Any] | None:
+    """Listenin 2027 sütunundaki tutar: tek para biriminde değilse None."""
+    if row["package"]:
+        return {"currency": "USD", "amount": row["package"]["usd_27"]}
+    vals: dict[str, float] = defaultdict(float)
+    for x in row["lines"]:
+        if x["asgari"] or not x["new_amount"]:
+            continue
+        if x["new_brut"] is not None and x["kind"] == "bordro":
+            vals[x["new_currency"]] += x["new_brut"]
+        else:
+            vals[x["new_currency"]] += x["new_amount"] + (x["new_meal"] if x["new_currency"] == "TRY" else 0.0)
+    if len(vals) != 1:
+        return None
+    (cur, v), = vals.items()
+    return {"currency": cur, "amount": round(v, 2)}
+
+
 def plan_person(
+    person: str,
+    lines: list[FinPayroll],
+    plan: CompPlan,
+    fx: FxTable,
+    kur_artis: float,
+    try_usd_27: float,
+    today: date,
+    prim_usd: float = 0.0,
+) -> dict[str, Any]:
+    own = plan.people.get(person, PersonPlan())
+    args = (fx, kur_artis, try_usd_27, today, prim_usd)
+    if own.amount is None:
+        row = _plan_person(person, lines, plan, *args)
+        row["pay27"] = pay_27(row)
+        return row
+
+    # Tutar kararı: yüzdeyi bul (TR'de net-brüt dilimi, Almanya vergisi doğrusal değil; kiriş yöntemi)
+    def value(pct: float) -> float | None:
+        trial = plan.model_copy(update={"people": {**plan.people, person: own.model_copy(update={"pct": pct})}})
+        got = pay_27(_plan_person(person, lines, trial, *args))
+        return got["amount"] if got else None
+
+    a, b = 0.0, 0.3
+    va, vb = value(a), value(b)
+    pct = None
+    if va is not None and vb is not None and vb != va:
+        for _ in range(8):
+            pct = b + (own.amount - vb) * (b - a) / (vb - va)
+            vp = value(pct)
+            if vp is None or abs(vp - own.amount) < 0.5 or vp == vb:
+                break
+            a, va, b, vb = b, vb, pct, vp
+        vp = value(pct) if pct is not None else None
+        if vp is None or abs(vp - own.amount) >= 0.5:
+            # Sıçrama (Minijob sınırı vb.): artan fonksiyonda ikiye bölme, hedefi aşmayan en yakın
+            lo, hi = -0.5, 3.0
+            for _ in range(40):
+                mid = (lo + hi) / 2
+                vm = value(mid)
+                if vm is None:
+                    break
+                lo, hi = (mid, hi) if vm <= own.amount else (lo, mid)
+            pct = lo
+    if pct is None:
+        row = _plan_person(person, lines, plan, *args)
+        row["reasons"].insert(0, "Tutar kararı uygulanamadı: ödeme birden çok para biriminde, yüzde girin")
+        row["pay27"] = pay_27(row)
+        return row
+    fixed = plan.model_copy(update={"people": {**plan.people, person: own.model_copy(update={"pct": pct})}})
+    row = _plan_person(person, lines, fixed, *args)
+    row["plan"] = own.model_dump()
+    row["pay27"] = pay_27(row)
+    got = row["pay27"]["amount"] if row["pay27"] else own.amount
+    rate = row["rate_tl"] if row["rate_tl"] is not None else row["rate"]
+    text = f"Karar: tutar {_money(own.amount)} → {_pct(rate)} zam"
+    if abs(got - own.amount) >= 1:
+        text += f" (tam tutar oluşmuyor, en yakın {_money(got)})"
+    row["reasons"][0] = text + (f" — {own.note}" if own.note else "")
+    return row
+
+
+def _money(v: float) -> str:
+    return f"{v:,.0f}".replace(",", ".")
+
+
+def _plan_person(
     person: str,
     lines: list[FinPayroll],
     plan: CompPlan,

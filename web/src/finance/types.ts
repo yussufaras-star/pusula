@@ -513,6 +513,8 @@ export interface CompassParams {
 export interface CompassPersonPlan {
   pct: number | null;
   adj: number;
+  /** 2027 aylık tutar (listedeki para biriminde); pct bundan türetilir */
+  amount?: number | null;
   note: string;
 }
 
@@ -563,6 +565,8 @@ export interface CompassPerson {
   reasons: string[];
   flags?: string[];
   plan: CompassPersonPlan;
+  /** listenin 2027 sütunu: tek para biriminde değilse null */
+  pay27: { currency: string; amount: number } | null;
   germany: boolean;
   prim_2026_usd: number | null;
   raise_2026: { old: number; new: number; rate: number } | null;

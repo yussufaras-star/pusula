@@ -108,7 +108,7 @@ export function CompassTab(props: TabProps) {
           onClose={() => setEditing(null)}
           onSave={async (plan) => {
             const people = { ...data.plan_people };
-            if (plan.pct === null && !plan.adj && !plan.note) delete people[editing.person];
+            if (plan.pct === null && plan.amount == null && !plan.adj && !plan.note) delete people[editing.person];
             else people[editing.person] = plan;
             await savePlan(data.params, people);
             setEditing(null);
@@ -1166,35 +1166,78 @@ function MentorKpi({ data }: { data: CompassPayload }) {
 
 // --- kişiye özel karar ----------------------------------------------------------------
 
+type PlanMode = "kural" | "yuzde" | "tutar";
+
 function PersonPlanForm({ person, onClose, onSave }: { person: CompassPerson; onClose: () => void; onSave: (p: CompassPersonPlan) => Promise<void> }) {
-  const [pctIn, setPct] = useState(person.plan.pct === null ? "" : String(person.plan.pct * 100));
-  const [adj, setAdj] = useState(person.plan.adj ? String(person.plan.adj * 100) : "");
-  const [note, setNote] = useState(person.plan.note);
+  const pay = person.pay27;
+  const p0 = person.plan;
+  const [mode, setMode] = useState<PlanMode>(p0.amount != null && pay ? "tutar" : p0.pct !== null ? "yuzde" : "kural");
+  const [pctIn, setPct] = useState(p0.pct === null ? "" : String(Math.round(p0.pct * 1000) / 10));
+  const [amountIn, setAmount] = useState(p0.amount != null ? String(p0.amount) : pay ? String(Math.round(pay.amount)) : "");
+  const [adj, setAdj] = useState(p0.adj ? String(p0.adj * 100) : "");
+  const [note, setNote] = useState(p0.note);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const num = (s: string) => Number(s.replace(",", ".")) / 100;
+  const num = (s: string) => Number(s.replace(/\./g, "").replace(",", "."));
 
   async function save() {
+    const plan: CompassPersonPlan = { pct: null, adj: 0, amount: null, note: note.trim() };
+    if (mode === "kural") plan.adj = adj.trim() === "" ? 0 : Number(adj.replace(",", ".")) / 100;
+    if (mode === "yuzde") {
+      if (pctIn.trim() === "") return setErr("Yüzde girin");
+      plan.pct = Number(pctIn.replace(",", ".")) / 100;
+    }
+    if (mode === "tutar") {
+      const v = num(amountIn);
+      if (!(v > 0)) return setErr("Tutar girin");
+      plan.amount = v;
+    }
     setBusy(true);
     setErr(null);
     try {
-      await onSave({ pct: pctIn.trim() === "" ? null : num(pctIn), adj: adj.trim() === "" ? 0 : num(adj), note: note.trim() });
+      await onSave(plan);
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "Kaydedilemedi");
       setBusy(false);
     }
   }
 
+  const MODES: { key: PlanMode; label: string }[] = [
+    { key: "kural", label: "Kural önerisi" },
+    { key: "yuzde", label: "Yüzde zam" },
+    { key: "tutar", label: "Tutar" },
+  ];
   return (
     <Modal title={`${person.person}: zam kararı`} onClose={onClose}>
-      <p className="muted">Kural önerisi {pct(person.rate)}. Boş bırakılan alan kurala döner.</p>
+      <p className="muted">
+        Şu an: {pay ? `${money(pay.amount, pay.currency)} / ay` : "birden çok para birimi"} · {pct(person.rate_tl ?? person.rate)} zam
+      </p>
+      <div className="seg" role="tablist" aria-label="Karar türü">
+        {MODES.map((m) => (
+          <button key={m.key} role="tab" aria-selected={mode === m.key} disabled={m.key === "tutar" && !pay} onClick={() => setMode(m.key)}>
+            {m.label}
+          </button>
+        ))}
+      </div>
       <div className="f-grid">
-        <Field label="Sabit artış (%)" hint="ör. 0 = zam yok; kuralı tamamen geçersiz kılar">
-          <input className="f-input num" inputMode="decimal" value={pctIn} onChange={(e) => setPct(e.target.value)} />
-        </Field>
-        <Field label="Ek düzeltme (%)" hint="eşitlik / telafi; kural artışının üstüne">
-          <input className="f-input num" inputMode="decimal" value={adj} onChange={(e) => setAdj(e.target.value)} />
-        </Field>
+        {mode === "kural" ? (
+          <Field label="Kurala ek (%)" hint="isteğe bağlı: eşitlik / telafi; boş = kural olduğu gibi">
+            <input className="f-input num" inputMode="decimal" value={adj} onChange={(e) => setAdj(e.target.value)} />
+          </Field>
+        ) : null}
+        {mode === "yuzde" ? (
+          <Field label="Zam (%)" hint="ör. 0 = zam yok; kuralın yerine geçer">
+            <input className="f-input num" inputMode="decimal" value={pctIn} onChange={(e) => setPct(e.target.value)} autoFocus />
+          </Field>
+        ) : null}
+        {mode === "tutar" && pay ? (
+          <Field
+            label={`2027 aylık (${pay.currency})`}
+            hint={pay.currency === "TRY" ? "net, multinet dahil; yüzde kendiliğinden hesaplanır" : person.germany ? "brüt; yüzde kendiliğinden hesaplanır" : "yüzde kendiliğinden hesaplanır"}
+          >
+            <input className="f-input num" inputMode="decimal" value={amountIn} onChange={(e) => setAmount(e.target.value)} autoFocus />
+          </Field>
+        ) : null}
       </div>
       <Field label="Gerekçe">
         <input className="f-input" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
