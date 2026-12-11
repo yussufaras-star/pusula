@@ -126,6 +126,7 @@ export function YoyChart({ data, pick }: { data: SalesYoy; pick: CiroPick }) {
           <b>
             {monYearFmt.format(utc(m.ay))}
             {m.suruyor ? " · bugüne kadar, geçen yıl aynı güne kadar" : ""}
+            {m.kesik ? ` · 1–${utc(m.bit).getUTCDate()}, iki yılda da` : ""}
           </b>
           <span>
             {tl(p.ciro)} · {int(p.adet)} {count}
@@ -134,7 +135,7 @@ export function YoyChart({ data, pick }: { data: SalesYoy; pick: CiroPick }) {
             {p.onceki_ciro === null
               ? "geçen yıl ölçülemedi"
               : `geçen yıl ${tl(p.onceki_ciro)} · ${int(p.onceki_adet)} ${count}`}
-            {p.kaynak === "tablo" ? " · aylık satış takip tablosundan" : ""}
+            {p.kaynak === "tablo" ? " · satış takip tablosundan" : p.kaynak === "verimor" ? " · Verimor CRM'den" : ""}
           </span>
           <Delta v={p.degisim} />
           {showLead ? (
@@ -175,8 +176,8 @@ export function YoyChart({ data, pick }: { data: SalesYoy; pick: CiroPick }) {
             <Delta v={ratio(tp.adet, tp.onceki_adet)} />
           </b>
           <small>
-            {tp.kaynak === "tablo"
-              ? "Ocak–Ağustos 2025 takip tablosundan; Eylül 2025 ölçülemedi"
+            {tp.kaynak === "gecmis" && data.gecmis_notu
+              ? `geçen yıl: ${data.gecmis_notu}`
               : `${monYearFmt.format(utc(data.ilk))} öncesi ölçülemedi`}
           </small>
         </div>
