@@ -529,6 +529,47 @@ export interface ChurnPayload {
   crm_oncesi?: number;
   baslangic?: string;
   olcum?: { bas: string | null; bit: string | null };
+  kayip_sonrasi?: AfterChurnPayload | null;
+}
+
+// pusula/churn.py after_churn_margin: ücretsize düşenlerin kayıp sonrası ürün marjı (TL).
+export interface AfterChurnRow {
+  contact_id: string;
+  musteri: string;
+  sahip: string | null;
+  vade: string;
+  tutar: number;
+  eslesti: boolean;
+  gun: number;
+  siparis_once?: number;
+  marj_once?: number | null;
+  siparis?: number;
+  marj_orani?: number | null;
+  marj?: number;
+  fazla?: number;
+  abonelik_ay: number;
+  marj_ay?: number | null;
+  fazla_ay?: number | null;
+  net_ay?: number | null;
+  premium_fiyat?: boolean;
+}
+
+export interface AfterChurnPayload {
+  musteri: number;
+  eslesen: number;
+  gonderen: number;
+  olculen: number;
+  abonelik_ay: number;
+  marj_ay: number;
+  fazla_ay: number;
+  net_ay: number;
+  karsilama: number | null;
+  kazandiran: number;
+  premium_fiyat: number;
+  premium_marj: number;
+  kur: number;
+  veri_son: string;
+  satirlar: AfterChurnRow[];
 }
 
 export interface ChurnItem {
@@ -1209,6 +1250,11 @@ export interface SalesOverview {
   elde: {
     churn?: number | null;
     tam_churn?: number | null;
+    vadesi_dolan?: number;
+    kaybedildi?: number;
+    ucretsiz?: number;
+    tamamen?: number;
+    olcum?: { bas: string | null; bit: string | null };
     yaklasan?: number;
     yaklasan_gun?: number;
   };

@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { usePolling } from "../api";
 import { crmContact, int, num, tl, tlShort } from "../format";
+import { AfterChurn } from "./AfterChurn";
 import { StatTile } from "./StatTile";
 import type { ChurnItem, ChurnMonth, ChurnPayload, ChurnPeriod } from "../types";
 
@@ -17,6 +18,7 @@ type View = "yaklasan" | "kaybedilen" | "aylik";
 const LIST_SHOWN = 10;
 
 const rate = (v: number | null | undefined) => (v === null || v === undefined ? "—" : `%${num(v)}`);
+const share = (n: number, of: number) => (of ? `vadesi dolanın %${num(Math.round((1000 * n) / of) / 10)}'i` : "—");
 
 /** Vade ayındaki sonuçlar: grafik dilimleri, lejant ve tablo aynı sırayı kullanır. */
 const OUTCOMES = [
@@ -177,6 +179,7 @@ export function ChurnBoard({ owner: fixed }: { owner?: string } = {}) {
   const lost = data.kaybedilen ?? [];
   const due30 = upcoming.filter((r) => (r.kalan_gun ?? 0) <= 30).length;
   const year = data.son_12_ay;
+  const total = decided(year);
   // Oran yalnız kapanmış ve vadesi dolanların tamamı görünen aylardan (ör. "Eki–Kas").
   const span = (() => {
     const { bas, bit } = data.olcum ?? { bas: null, bit: null };
@@ -206,40 +209,41 @@ export function ChurnBoard({ owner: fixed }: { owner?: string } = {}) {
         </div>
       ) : null}
 
+      {/* Kutularda büyük rakam hep müşteri adedi; yüzde altta, hep "vadesi dolanın payı". */}
       <div className="tiles">
         <StatTile
-          label={`Ücretli churn${span ? ` · ${span}` : ""}`}
-          value={rate(year?.churn)}
-          expected={year ? `${int(year.kaybedildi)} / ${int(decided(year))} vadesi dolan yenilemedi` : ""}
-          title="Vadesi dolan aboneliklerden yenilenmeyenlerin payı (logo churn). Ücretsiz pakete düşenler de dahil."
+          label={`Vadesi dolan${span ? ` · ${span}` : ""}`}
+          value={int(total)}
+          expected={year ? `${int(year.kaybedildi)} yenilemedi · ücretli churn ${rate(year.churn)}` : ""}
+          title="Bu aylarda aboneliği biten müşteriler. Aşağıdaki dört kutu bunları bölüşür (toplamı bu sayı)."
         />
         <StatTile
-          label={`Tam churn${span ? ` · ${span}` : ""}`}
-          value={rate(year?.tam_churn)}
-          expected={year ? `${int(year.tamamen)} müşteri Rexven'i tamamen bıraktı` : ""}
-          title="Ücretli paketi bırakıp hesabı Inactive olan ya da son 1 yılda mağazasında hiç satış olmayanlar"
+          label="Yeniledi"
+          value={int(year?.yeniledi ?? 0)}
+          expected={share(year?.yeniledi ?? 0, total)}
+          title="Vadesine kadar yeni abonelik (Re-Co dahil) aldı ya da Zoho'da paketi hâlâ Premium / Plus / Elite"
         />
         <StatTile
-          label="Ücretsize düşen"
+          label="Ücretsize düştü"
           value={int(year?.ucretsiz ?? 0)}
-          expected={year?.kaybedildi ? `kaybedilenlerin ${rate((100 * year.ucretsiz) / year.kaybedildi)}'i satışa devam ediyor` : "—"}
-          title="Ücretli paketi bıraktı ama ücretsiz pakette mağazasında satış yapmaya devam ediyor: geri kazanma için en sıcak liste"
+          expected={`${share(year?.ucretsiz ?? 0, total)} · satışa devam`}
+          title="Ücretli paketi bıraktı ama mağazasında satış var: abonelik yok, ürünü daha yüksek marjla gönderiyor (aşağıda)"
         />
         <StatTile
-          label="İlk yenilemede churn"
-          value={rate(first?.churn)}
-          expected={`sonraki yenilemelerde ${rate(later?.churn)}`}
-          title="İlk yılını bitiren müşterilerin yenilememe oranı; sonraki yıllardakiyle ayrı izlenir"
-          tone={(first?.churn ?? 0) > (later?.churn ?? 0) + 15 ? "warning" : "neutral"}
+          label="Tamamen gitti"
+          value={int(year?.tamamen ?? 0)}
+          expected={`${share(year?.tamamen ?? 0, total)} · tam churn`}
+          tone={year?.tamamen ? "warning" : "neutral"}
+          title="Hesabı Inactive ya da son 1 yılda mağazasında hiç satış yok: gerçek kayıp"
         />
         <StatTile
-          label={`Kaybedilen ciro${span ? ` · ${span}` : ""}`}
-          value={tlShort(year?.kayip_ciro ?? 0)}
-          expected="kaybedilen dönemlerin son abonelik tutarı"
-          title="Yenilenmeyen her dönemi açan son abonelik satışının tutarı (CRM öncesi müşterilerde tutar yok)"
+          label="Geri kazanıldı"
+          value={int(year?.geri_kazanildi ?? 0)}
+          expected={share(year?.geri_kazanildi ?? 0, total)}
+          title="Vadeden sonra yeniden abonelik aldı"
         />
         <StatTile
-          label="30 günde vadesi dolan"
+          label="30 günde vadesi dolacak"
           value={int(due30)}
           expected={`${int(upcoming.length)} müşteri ${int(data.yaklasan_gun ?? 60)} günde`}
           tone={due30 ? "warning" : "neutral"}
@@ -248,10 +252,22 @@ export function ChurnBoard({ owner: fixed }: { owner?: string } = {}) {
 
       {charted.length ? <ChurnChart months={charted} thisMonth={thisMonth} /> : null}
       <p className="muted fn-note">
-        Yenileme oranı {rate(year?.yenileme)} · iade oranı{" "}
+        Kaybedilen abonelik cirosu {tlShort(year?.kayip_ciro ?? 0)} · ilk yenilemede churn {rate(first?.churn)}, sonrakilerde{" "}
+        {rate(later?.churn)} · iade oranı{" "}
         {refunds[1] ? `%${num((100 * refunds[0]) / refunds[1])}` : "—"} ({int(refunds[0])} iade / {int(refunds[1])} abonelik
         satışı; iadeler churn'e girmez) · süren ay orana girmez · sütunun üzerine gel: ayın ayrıntısı
       </p>
+
+      {data.kayip_sonrasi ? (
+        <>
+          <h3 className="churn-sub">Ücretsize düşenler bize kazandırıyor mu?</h3>
+          <p className="muted fn-note">
+            Premium ve Re-Co üye ürünü maliyetin %{int(data.kayip_sonrasi.premium_marj)} fazlasına alır; ücretsize düşen abonelik
+            ödemez ama ürünü daha yüksek marjla alır. Fazla marj aboneliği karşılıyorsa bu müşteri kayıp değil.
+          </p>
+          <AfterChurn data={data.kayip_sonrasi} />
+        </>
+      ) : null}
 
       <div className="chips churn-views" role="tablist" aria-label="Görünüm">
         {views.map(([k, label]) => (
