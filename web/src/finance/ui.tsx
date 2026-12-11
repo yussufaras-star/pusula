@@ -122,6 +122,11 @@ export function presetRange(p: Preset, today: string): [string, string] {
   return [addDays(today, -Math.round(months * 30.4)), today];
 }
 
+/** Başka karttan gelen bağlantının süzgeçleri: #/finans/akis?baslangic=…&bitis=…&kategori=…&tur=… */
+export function linkParams(): URLSearchParams {
+  return new URLSearchParams(window.location.hash.split("?")[1] ?? "");
+}
+
 // Seçimler tarayıcıda hatırlanır (yalnız kolaylık; erişilemezse varsayılan).
 export function remember<T extends string>(key: string, fallback: T, allowed: readonly T[]): T {
   try {

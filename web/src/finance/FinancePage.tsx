@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { api, ApiError, usePolling } from "../api";
 import { AccountsTab } from "./AccountsTab";
@@ -17,7 +17,7 @@ import { SeyirTab } from "./SeyirTab";
 import { TaxTab } from "./TaxTab";
 import { AlertsTab } from "./AlertsTab";
 import type { Meta, Scope, SyncReport } from "./types";
-import { Loading, PRESETS, presetRange, remember, store, type Preset, type TabProps } from "./ui";
+import { linkParams, Loading, PRESETS, presetRange, remember, store, type Preset, type TabProps } from "./ui";
 
 // Sekmeler finans işinin ritmine göre: her gün Genel ve Uyarılar, her hafta Ödeme planı,
 // her ay Nakit akışı, Kârlılık, Bilanço ve Vergi. Kararlar Genel'de, düzenli ödemeler
@@ -68,6 +68,17 @@ export function FinancePage({ tab, alerts = false }: { tab: FinanceTab; alerts?:
   const meta = usePolling<Meta>("/api/finance/meta", 0);
   const [title, sub] = TITLES[tab];
   const ranged = RANGED.includes(tab);
+
+  // Aylık sonuçtaki satırdan gelindiyse o ay ve tüm şirketler (hatırlanan seçimi değiştirmez)
+  useEffect(() => {
+    const p = linkParams();
+    const a = p.get("baslangic");
+    const b = p.get("bitis");
+    if (!a || !b) return;
+    setCustom([a, b]);
+    setPreset("ozel");
+    setScope("all");
+  }, [tab]);
 
   const pickScope = (s: Scope) => {
     setScope(s);

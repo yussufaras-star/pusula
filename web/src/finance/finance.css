@@ -1244,3 +1244,11 @@
     padding-left: 9px;
   }
 }
+
+/* Aylık sonuçta tıklanınca ilgili sekmeyi o ayla açan satırlar */
+.fin-go {
+  cursor: pointer;
+}
+.fin-go:hover td {
+  color: var(--accent);
+}
