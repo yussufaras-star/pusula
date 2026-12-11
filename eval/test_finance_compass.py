@@ -186,14 +186,15 @@ def test_prim_policy_fold_usd_and_market() -> None:
     step = 1 / view["derived"]["usdtry_27"] / 0.02  # TL → USD 2027 kuru, bugün 1/50
     d, y, m, k, a = (_person(view, n) for n in ("Destek", "Yazılımcı", "Mentor", "Kurucu", "Alman"))
 
-    # LLC TL'li USD'ye bağlanır; prim (200 / 1000 = %20) kural artışından büyük → zam prim kadar
+    # LLC TL'li USD'ye bağlanır; prim (200 / 1000 = %20) maaşa eklenir, kural (USD) üstüne
     assert d["lines"][0]["new_currency"] == "USD" and d["converted"]
     assert d["prim_fold"]["rule"] == pytest.approx(1.30 * step - 1, abs=1e-4)
-    assert d["prim_fold"]["share"] == pytest.approx(0.20) and d["prim_fold"]["floored"]
-    assert d["lines"][0]["new_amount"] == pytest.approx(1200, abs=0.01)
-    # AŞ bordrosu: prim (%10) zammın içinden düşülür, toplam zam kural kadar
-    assert y["prim_fold"]["share"] == pytest.approx(0.10) and y["rate"] == pytest.approx(0.30)
-    assert y["prim_fold"]["extra"] == pytest.approx(0.20) and not y["lines"][0]["new_currency"] != "TRY"
+    assert d["prim_fold"]["share"] == pytest.approx(0.20)
+    assert d["lines"][0]["new_amount"] == pytest.approx(1200 * 1.30 * step, abs=0.05)
+    assert d["table"]["base"] == pytest.approx(1200, abs=0.01) and d["table"]["folded"]
+    # AŞ bordrosu: 100.000 + %10 prim = 110.000 taban, üstüne %30
+    assert y["prim_fold"]["share"] == pytest.approx(0.10) and y["rate"] == pytest.approx(1.10 * 1.30 - 1)
+    assert y["lines"][0]["new_currency"] == "TRY" and y["table"]["rule"] == pytest.approx(0.30, abs=1e-4)
     # Mentor KPI primi alır, C-Level yıl sonu; ikisine de katılmaz
     assert m["prim_policy"] == "kpi" and m["prim_fold"] is None and m["lines"][0]["new_currency"] == "USD"
     assert k["prim_policy"] == "yil_sonu" and k["prim_fold"] is None and k["market"]["title"] == "Genel müdür / yönetici ortak"
@@ -216,7 +217,8 @@ def test_bagkur_ends_equalized_base_and_2026_cost() -> None:
         _line(person="F", unit="Support", amount=Decimal("10899.90"), label="Bağ-Kur"),
         _line(person="R", unit="Support", amount=Decimal("84000")),
     ]
-    plan = CompPlan(people={"F": PersonPlan(adj=84000 / 70000 - 1, note="eşitlik")})
+    # Ek zam (maaş + prim) tabanına uygulanır: prim 300 $ = 15.000 TL (1/50)
+    plan = CompPlan(people={"F": PersonPlan(adj=(84000 + 15000) / (70000 + 15000) - 1, note="eşitlik")})
     view = _view(lines, plan, prim)
     f, r = _person(view, "F"), _person(view, "R")
     assert f["lines"][1]["new_amount"] == 0 and any("Bağ-Kur" in x for x in f["reasons"])

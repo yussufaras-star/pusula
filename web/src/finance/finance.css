@@ -1252,3 +1252,10 @@
 .fin-go:hover td {
   color: var(--accent);
 }
+
+/* Maaş listesinde satır içi ek zam */
+.cp-adj {
+  width: 4.5em;
+  padding: 2px 6px;
+  text-align: right;
+}
