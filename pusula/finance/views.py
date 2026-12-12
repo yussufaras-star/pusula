@@ -438,7 +438,7 @@ def sheet_out(sheet: BalanceSheet) -> dict[str, Any]:
 def reserve_out(
     sheet: BalanceSheet, fixed: FixedCosts, names: dict[str, str], account_debt: Decimal = Decimal("0")
 ) -> dict[str, Any]:
-    """Dağıtılabilir nakit: nakit − KV borç − RESERVE_MONTHS aylık sabit gider.
+    """Fazla nakit: nakit − KV borç − RESERVE_MONTHS aylık sabit gider.
 
     Brüt nakitten önce kart borcu (eksi bakiyeli hesaplar) düşülür: ara toplam
     Genel'deki "toplam nakit" ile aynıdır; sonra kalan KV borçlar düşülür."""
@@ -500,7 +500,7 @@ def reserve_view(
     fixed: FixedCosts,
     names: dict[str, str],
 ) -> dict[str, Any] | None:
-    """Haftanın (konsolidede elimine edilmiş) bilançosundan dağıtılabilir nakit; bilanço yoksa None."""
+    """Haftanın (konsolidede elimine edilmiş) bilançosundan fazla nakit; bilanço yoksa None."""
     current = [s for s in snapshots if s.company_id in scope and s.week_date == week]
     if not current:
         return None

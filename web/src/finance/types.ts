@@ -235,7 +235,7 @@ export interface Snapshots {
   gaps?: string[];
 }
 
-/** Dağıtılabilir nakit: nakit − KV borç − `months` aylık sabit gider yedeği. */
+/** Fazla nakit: nakit − KV borç − `months` aylık sabit gider yedeği. */
 export interface Reserve {
   months: number;
   cash_usd: number;
@@ -747,7 +747,7 @@ export interface CompassQuarter {
 export interface CompassPayload {
   year: number;
   today: string;
-  /** Plan onayı: dağıtılabilir nakit yedeği plan yılının aylarını onaylı maliyetle hesaplar */
+  /** Plan onayı: fazla nakit yedeği plan yılının aylarını onaylı maliyetle hesaplar */
   approval: { at: string; by: string | null; changed: boolean } | null;
   fx_date: string | null;
   missing_fx: string[];

@@ -454,7 +454,7 @@ def _payroll_forecast(conn: Any, scope: list[str], on: date) -> reserve.Payroll:
 
 
 def _fixed_costs(conn: Any, scope: list[str], on: date) -> tuple[reserve.FixedCosts, dict[str, str]]:
-    """Dağıtılabilir nakit için önümüzdeki ayların sabit gideri (personel listesi + biten ay)."""
+    """Fazla nakit için önümüzdeki ayların sabit gideri (personel listesi + biten ay)."""
     start, end = reserve.load_start(on), reserve.window(on)[1]
     # Yalnız sabit gider ve personel kategorileri okunur; cüzdan yüklemeleri gibi binlerce satır gelmesin
     txs = store.load_transactions(conn, start, end, categories=(*reserve.FIXED_CATEGORIES, *reserve.PAYROLL_CATEGORIES))
@@ -561,7 +561,7 @@ def snapshot_live(company: str = views.ALL) -> Any:
 
 @router.get("/reserve")
 def reserve_live(company: str = views.ALL) -> Any:
-    """Dağıtılabilir nakit, anlık bilançodan: nakit − KV borç − 6 aylık sabit gider."""
+    """Fazla nakit, anlık bilançodan: nakit − KV borç − 6 aylık sabit gider."""
     now = _now()
     with connect() as conn:
         companies = store.load_companies(conn)
@@ -920,7 +920,7 @@ def compass_screen(company: str = views.ALL) -> Any:
 
 @router.post("/compass/plan/approve")
 def approve_compass_plan(user: AuthUser = Depends(finance_user)) -> Any:
-    """Plan yılının zamlarını onaylar: dağıtılabilir nakit yedeği o yılın aylarını onaylı maliyetle hesaplar."""
+    """Plan yılının zamlarını onaylar: fazla nakit yedeği o yılın aylarını onaylı maliyetle hesaplar."""
     with connect() as conn, db_errors():
         compass.ensure_schema(conn)
         compass.set_approval(conn, user.full_name or user.email)

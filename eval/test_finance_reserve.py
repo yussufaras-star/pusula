@@ -1,4 +1,4 @@
-"""Dağıtılabilir nakit: sabit gider ortalaması ve yedek hesabı."""
+"""Fazla nakit: sabit gider ortalaması ve yedek hesabı."""
 
 from datetime import date
 from decimal import Decimal as D

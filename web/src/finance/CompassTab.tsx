@@ -66,12 +66,12 @@ export function CompassTab(props: TabProps) {
         {data.approval ? (
           <span>
             {data.year} planı onaylı · {when(data.approval.at)}
-            {data.approval.by ? ` · ${data.approval.by}` : ""}. Dağıtılabilir nakit yedeği {data.year} aylarını bu planın maliyetiyle hesaplıyor.
+            {data.approval.by ? ` · ${data.approval.by}` : ""}. Fazla nakit kartındaki yedek {data.year} aylarını bu planın maliyetiyle hesaplıyor.
             {data.approval.changed ? " Plan onaydan sonra değişti; yedek güncel planı kullanıyor, gözden geçirip yeniden onaylayın." : ""}
           </span>
         ) : (
           <span>
-            {data.year} planı onaylanmadı. Onaylanınca dağıtılabilir nakit yedeği {data.year} aylarını bu planın maliyetiyle ({usd(t.cost27_usd)}/ay)
+            {data.year} planı onaylanmadı. Onaylanınca fazla nakit kartındaki yedek {data.year} aylarını bu planın maliyetiyle ({usd(t.cost27_usd)}/ay)
             hesaplar; onaya kadar bugünkü maaşlar kullanılır.
           </span>
         )}
