@@ -111,7 +111,7 @@ export function ReserveCard({ tick, scope }: { tick: number; scope: string }) {
                 <strong>Aylık sabit gider {usd(r.monthly_fixed_usd)}</strong>
                 <span className="muted">
                   {" "}
-                  · {mon(r.from)} – {mon(r.until)} ortalaması · {r.fixed.length} kalem
+                  · son {r.avg_months} ay ({mon(r.from)} – {mon(r.until)}) ortalaması · {r.avg_windows.join(" ve ")} aylıktan yüksek olan · {r.fixed.length} kalem
                 </span>
               </span>
             </summary>

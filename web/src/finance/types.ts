@@ -243,6 +243,8 @@ export interface Reserve {
   months_covered: number | null;
   from: string;
   until: string;
+  avg_months: number;
+  avg_windows: number[];
   fixed: { id: string; name: string; usd: number; note: string }[];
   buckets: {
     operating_usd: number;
