@@ -50,15 +50,31 @@ export function ReserveCard({ tick, scope }: { tick: number; scope: string }) {
             <table className="board fin-table">
               <tbody>
                 <tr>
-                  <td>Nakit (hazır değerler)</td>
+                  <td>
+                    Nakit
+                    <div className="muted">artı bakiyeli banka, fintech ve ödeme hesapları</div>
+                  </td>
                   <td className="num">{usd(r.cash_usd)}</td>
                 </tr>
                 <tr>
+                  <td>− Kredi kartı borçları</td>
+                  <td className="num">{usd(-r.account_debt_usd)}</td>
+                </tr>
+                <tr className="fin-sub">
                   <td>
-                    − Kısa vadeli borçlar
-                    <div className="muted">satıcı cüzdanları, üretici bakiyeleri, tahmini vergi, birikmiş maaş, kart borcu</div>
+                    <strong>= Net nakit</strong>
+                    <div className="muted">Genel'deki toplam nakitle aynı</div>
                   </td>
-                  <td className="num">{usd(-r.current_debt_usd)}</td>
+                  <td className="num">
+                    <strong>{usd(r.net_cash_usd)}</strong>
+                  </td>
+                </tr>
+                <tr>
+                  <td>
+                    − Diğer kısa vadeli borçlar
+                    <div className="muted">satıcı cüzdanları, üretici bakiyeleri, tahmini vergi, birikmiş maaş</div>
+                  </td>
+                  <td className="num">{usd(-r.other_debt_usd)}</td>
                 </tr>
                 <tr className="fin-sub">
                   <td>

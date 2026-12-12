@@ -232,6 +232,9 @@ export interface Snapshots {
 export interface Reserve {
   months: number;
   cash_usd: number;
+  account_debt_usd: number;
+  net_cash_usd: number;
+  other_debt_usd: number;
   current_debt_usd: number;
   free_usd: number;
   monthly_fixed_usd: number;

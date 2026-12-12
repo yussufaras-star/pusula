@@ -30,7 +30,7 @@ from pusula.finance import analytics, recurring, tax
 from pusula.finance.fx import FxTable
 from pusula.finance.loans import LoanEntry
 from pusula.finance.reserve import RESERVE_MONTHS, FixedCosts, reserve
-from pusula.finance.snapshot import SECTIONS, BalanceSheet, balance_sheet, section_of
+from pusula.finance.snapshot import SECTIONS, BalanceSheet, balance_sheet, line_usd, section_of
 
 ALL = "all"
 TX_PAGE = 100
@@ -435,12 +435,20 @@ def sheet_out(sheet: BalanceSheet) -> dict[str, Any]:
     }
 
 
-def reserve_out(sheet: BalanceSheet, fixed: FixedCosts, names: dict[str, str]) -> dict[str, Any]:
-    """Dağıtılabilir nakit: nakit − KV borç − RESERVE_MONTHS aylık sabit gider."""
-    r = reserve(sheet, fixed.monthly)
+def reserve_out(
+    sheet: BalanceSheet, fixed: FixedCosts, names: dict[str, str], account_debt: Decimal = Decimal("0")
+) -> dict[str, Any]:
+    """Dağıtılabilir nakit: nakit − KV borç − RESERVE_MONTHS aylık sabit gider.
+
+    Brüt nakitten önce kart borcu (eksi bakiyeli hesaplar) düşülür: ara toplam
+    Genel'deki "toplam nakit" ile aynıdır; sonra kalan KV borçlar düşülür."""
+    r = reserve(sheet, fixed.monthly, account_debt=account_debt)
     return {
         "months": RESERVE_MONTHS,
         "cash_usd": money(r.cash),
+        "account_debt_usd": money(r.account_debt),
+        "net_cash_usd": money(r.cash - r.account_debt),
+        "other_debt_usd": money(r.current_debt - r.account_debt),
         "current_debt_usd": money(r.current_debt),
         "free_usd": money(r.free),
         "monthly_fixed_usd": money(fixed.monthly),
@@ -469,7 +477,12 @@ def reserve_view(
     for line in lines:
         by_snapshot.setdefault(line.snapshot_id, []).append(line)
     pairs = [(line, snap.fx) for snap in current for line in by_snapshot.get(snap.id or 0, [])]
-    return reserve_out(balance_sheet(pairs, eliminate_intercompany=len(scope) > 1), fixed, names)
+    # Eksi bakiyeli hesaplar (kart borcu): Genel'deki net nakitle mutabakat için ayrı satır
+    account_debt = Decimal("0")
+    for line, fx in pairs:
+        if line.origin == "account" and section_of(line) == "current_liabilities":
+            account_debt += line_usd(line, fx) or Decimal("0")
+    return reserve_out(balance_sheet(pairs, eliminate_intercompany=len(scope) > 1), fixed, names, account_debt)
 
 
 def _brief(sheet: BalanceSheet) -> dict[str, Any]:

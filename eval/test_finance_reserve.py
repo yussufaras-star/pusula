@@ -105,3 +105,29 @@ def test_reserve_distributable_and_coverage():
     assert short.months_covered == 4
 
     assert reserve.reserve(sheet, D("0")).months_covered is None
+
+
+def test_reserve_view_reconciles_with_overview_cash():
+    """Kartın 'net nakit' ara toplamı Genel'deki toplam nakitle (eksi bakiyeler düşülmüş) aynıdır."""
+    from pusula.db.models import FinAccount, FinSnapshot, FinSnapshotLine
+    from pusula.finance import analytics, views
+    from pusula.finance.snapshot import build_week_lines
+
+    accounts = [
+        FinAccount(id=1, company_id="llc", name="Mercury", institution="M", type="bank", currency="USD",
+                   provider="manual", current_balance=D("1000")),
+        FinAccount(id=2, company_id="llc", name="Kart", institution="M", type="card", currency="USD",
+                   provider="manual", current_balance=D("-150")),
+    ]
+    week = date(2026, 12, 7)
+    snap = FinSnapshot(id=1, company_id="llc", week_date=week, fx={})
+    lines = [
+        FinSnapshotLine(snapshot_id=1, side=x.side, section=x.section, group_name=x.group_name, label=x.label,
+                        amount=x.amount, currency=x.currency, origin=x.origin, sort=x.sort)
+        for x in build_week_lines("llc", accounts, [], week=week)
+    ]
+    fixed = reserve.FixedCosts(date(2026, 9, 1), date(2026, 11, 30), (), D("0"))
+    out = views.reserve_view([snap], lines, ["llc"], week, fixed, {})
+    assert out["cash_usd"] == 1000 and out["account_debt_usd"] == 150
+    assert out["net_cash_usd"] == float(analytics.cash_usd(accounts, FX)) == 850
+    assert out["other_debt_usd"] == 0 and out["free_usd"] == 850
