@@ -268,7 +268,7 @@ def test_live_snapshot_is_built_then_rolled_back(env, monkeypatch) -> None:
 
 
 def test_reserve_endpoint_uses_live_week(env, monkeypatch) -> None:
-    """Dağıtılabilir nakit anlık bilançodan; bilanço yoksa reserve boş döner."""
+    """Fazla nakit anlık bilançodan; bilanço yoksa reserve boş döner."""
     from datetime import datetime
     from decimal import Decimal
 

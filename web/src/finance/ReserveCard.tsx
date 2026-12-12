@@ -10,10 +10,10 @@ const mon = (iso: string) => monthShort.format(new Date(`${iso}T00:00:00Z`));
 const MAX = 12;
 const RISK = 3;
 
-/** Dağıtılabilir nakit: kasada sabit gider yedeği kaldıktan sonra harcanabilecek tutar (anlık). */
+/** Fazla nakit: borçlar ve sabit gider yedeği ayrıldıktan sonra kalan para (anlık); dağıtım ya da yatırım için. */
 export function ReserveCard({ tick, scope }: { tick: number; scope: string }) {
   const { data, error } = useFin<ReserveLive>(`/api/finance/reserve?company=${scope}`, tick);
-  if (!data) return error ? <div className="banner error">Dağıtılabilir nakit alınamadı: {error.message}</div> : null;
+  if (!data) return error ? <div className="banner error">Fazla nakit alınamadı: {error.message}</div> : null;
   const r = data.reserve;
   if (!r) return null;
   const covered = r.months_covered;
@@ -26,9 +26,9 @@ export function ReserveCard({ tick, scope }: { tick: number; scope: string }) {
   return (
     <section className="card rz-card">
       <div className="card-head">
-        <h2>Dağıtılabilir nakit</h2>
+        <h2>Fazla nakit</h2>
         <span className="hint">
-          anlık · {when(data.as_of)} · {r.months} aylık sabit gider kasada kaldıktan sonra harcanabilecek tutar
+          anlık · {when(data.as_of)} · kısa vadeli borçlar ve {r.months} aylık sabit gider yedeği ayrıldıktan sonra kalan para: ortak dağıtımı ya da yatırım için
         </span>
       </div>
       <div className="card-body">
@@ -43,7 +43,7 @@ export function ReserveCard({ tick, scope }: { tick: number; scope: string }) {
             <p className="rz-move">
               {short_ && gapMonths !== null
                 ? `İbre ${nf1.format(covered ?? 0)} ayda; ${r.months} aya çıkması için kasaya ${usd(-r.distributable_usd)} daha birikmeli (≈${nf1.format(gapMonths)} aylık sabit gider).`
-                : `İbre hedefin üstünde: ${usd(r.distributable_usd)} yedeğe dokunmadan dağıtılabilir.`}
+                : `İbre hedefin üstünde: ${usd(r.distributable_usd)} yedeğe dokunmadan dağıtılabilir ya da değerlendirilebilir.`}
             </p>
           </div>
 
@@ -96,7 +96,7 @@ export function ReserveCard({ tick, scope }: { tick: number; scope: string }) {
                 </tr>
                 <tr className="fin-sub">
                   <td>
-                    <strong>= Dağıtılabilir</strong>
+                    <strong>= Fazla nakit</strong>
                   </td>
                   <td className={`num ${short_ ? "fin-neg" : ""}`}>
                     <strong>{usd(r.distributable_usd)}</strong>

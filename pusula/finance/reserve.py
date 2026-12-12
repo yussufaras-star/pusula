@@ -1,4 +1,4 @@
-"""Dağıtılabilir nakit: kasadaki para − kısa vadeli borçlar − önümüzdeki 6 ayın sabit gideri.
+"""Fazla nakit (eski adı dağıtılabilir nakit): kasadaki para − kısa vadeli borçlar − önümüzdeki 6 ayın sabit gideri.
 
 Kısa vadeli borçlar bilançodan gelir; satıcı cüzdanları (alınan avans),
 üretici bakiyeleri (ticari borç), tahmini vergi, birikmiş maaş ve kart
@@ -70,8 +70,8 @@ VARIABLE_CATEGORIES = (
     "seyahat",
     "demirbas",
 )
-# Dağıtılabilir tutarın riske edilebilecek payı; kalanı değerlendirilir (fon / tahvil).
-# Genel kural: kaybı şirketi etkilemeyecek tutar, dağıtılabilirin en fazla beşte biri.
+# Fazla nakdin riske edilebilecek payı; kalanı değerlendirilir (fon / tahvil).
+# Genel kural: kaybı şirketi etkilemeyecek tutar, fazla nakdin en fazla beşte biri.
 RISK_SHARE = Decimal("0.2")
 # Yılın tam aylarının ortalamasıyla girenler (aydan aya dalgalı)
 YEAR_AVG = frozenset({"reklam"})

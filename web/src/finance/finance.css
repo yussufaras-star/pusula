@@ -1261,7 +1261,7 @@
   text-align: right;
 }
 
-/* Dağıtılabilir nakit: solda pusula göstergesi, sağda şelale ve altında sabit giderler.
+/* Fazla nakit: solda pusula göstergesi, sağda şelale ve altında sabit giderler.
    Şelalenin açıklamaları uzun; dar üçüncü sütunda tablo taşıp sabit gider kutusunun altında kalıyordu. */
 .rz-grid {
   display: grid;
@@ -1355,7 +1355,7 @@
   }
 }
 
-/* Dağıtılabilir nakit: nakit katmanları (tavsiye kutuları) */
+/* Fazla nakit: nakit katmanları (tavsiye kutuları) */
 .rz-advice {
   margin-top: 20px;
   padding-top: 16px;

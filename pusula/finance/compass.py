@@ -110,7 +110,7 @@ def ensure_schema(conn: psycopg.Connection) -> None:
     if row is None or row[0] is None:
         conn.execute(SCHEMA_SQL)
         return
-    # Geçiş: plan onayı (dağıtılabilir nakit yedeği onaylı planı kullanır)
+    # Geçiş: plan onayı (fazla nakit yedeği onaylı planı kullanır)
     has = conn.execute(
         "SELECT 1 FROM information_schema.columns WHERE table_name = 'fin_comp_plan' AND column_name = 'approved_at'"
     ).fetchone()
