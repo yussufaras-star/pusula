@@ -1303,7 +1303,7 @@ def finance_share_card(body: FinanceShareBody) -> dict[str, Any]:
 
 @router.get("/monthly")
 def monthly_result(month: str | None = None) -> Any:
-    """Aylık sonuç: o ay gelen (hizmet satışı, platform, diğer), giden (işletme giderleri), kabaca kâr."""
+    """Gelir tablosu: o ay gelir (hizmet satışı, platform, diğer), gider (işletme giderleri), kabaca kâr."""
     from pusula.finance import monthly
 
     today = _now().date()

@@ -38,7 +38,7 @@ export function FlowsTab({ scope, start, end, meta, tick }: TabProps) {
   }, [query]);
   useEffect(() => setLimit(PAGE), [scope, start, end, kind, category, q]);
 
-  // Aylık sonuçtan kategoriye tıklanarak gelindiyse liste bir kez görünür alana kaydırılır
+  // Gelir tablosundan kategoriye tıklanarak gelindiyse liste bir kez görünür alana kaydırılır
   const jump = useRef(linkParams().has("kategori"));
   const list = useRef<HTMLElement>(null);
 

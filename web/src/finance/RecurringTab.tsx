@@ -74,7 +74,7 @@ export function RecurringTab({ scope, start, end, meta, tick, reload }: TabProps
         <div className="card-body">
           <p className="muted fin-note">
             Aynı karşı tarafa en az iki farklı ayda yapılan ödemeler. Aylık tutar, verinin başladığı günden bu yana ortalamadır. Hesaplar
-            arası aktarımlar ve satıcı cüzdan hareketleri hariç. Kategoriyi Nakit akışı'ndan düzeltirsen burada da değişir. Plana ekle,
+            arası aktarımlar ve satıcı cüzdan hareketleri hariç. Kategoriyi Nakit akış tablosu'ndan düzeltirsen burada da değişir. Plana ekle,
             ödemeyi sonraki vadesiyle yukarıdaki kasa projeksiyonuna planlı çıkış olarak yazar (aylık olanlar her ay tekrarlar).
           </p>
           {err ? <div className="banner error">{err}</div> : null}

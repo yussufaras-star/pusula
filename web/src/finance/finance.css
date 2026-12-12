@@ -452,7 +452,8 @@
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
 }
 
-/* Aylık sonuç: gelirler ve giderler yan yana, dar ekranda alt alta */
+/* Gelir tablosu: gelirler ve giderler yan yana, dar ekranda alt alta */
+.fin-purpose { margin: 0 0 12px; }
 .fin-split {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
@@ -1245,7 +1246,7 @@
   }
 }
 
-/* Aylık sonuçta tıklanınca ilgili sekmeyi o ayla açan satırlar */
+/* Gelir tablosunda tıklanınca ilgili sekmeyi o ayla açan satırlar */
 .fin-go {
   cursor: pointer;
 }

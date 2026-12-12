@@ -1,4 +1,4 @@
-"""Finans Yönetici Özeti: hesaplar ve kaydeder (panel); Cliq kanalına Aylık sonuç kartını gönderir.
+"""Finans Yönetici Özeti: hesaplar ve kaydeder (panel); Cliq kanalına Gelir tablosu kartını gönderir.
 
 Kullanım:
     python scripts/finance_summary.py                              # yalnız yazdır
@@ -58,7 +58,7 @@ def main() -> int:
         from pusula.finance import monthly
         from pusula.finance.fx import load_fx
 
-        # Kanala Genel'deki "Aylık sonuç" kartı gider (dünün ayı; ayın 1'inde biten ay).
+        # Kanala Genel'deki "Gelir tablosu" kartı gider (dünün ayı; ayın 1'inde biten ay).
         last = today - timedelta(days=1)
         result = monthly.month_result(conn, load_fx(conn, last.replace(day=1)), last, last)
         png = monthly_card.render_png(monthly_card.render_html(result))
