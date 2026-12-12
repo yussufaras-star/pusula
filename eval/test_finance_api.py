@@ -235,7 +235,10 @@ def test_live_snapshot_is_built_then_rolled_back(env, monkeypatch) -> None:
     """Anlık bilanço bu haftayı kurar, okur ve geri alır; senkronu eski API hesabı uyarı olur."""
     from datetime import datetime, timedelta
 
+    from decimal import Decimal
+
     from pusula.db.models import FinCompany
+    from pusula.finance.reserve import FixedCosts
     from pusula.metrics import TZ
 
     client, _ = env
@@ -251,6 +254,7 @@ def test_live_snapshot_is_built_then_rolled_back(env, monkeypatch) -> None:
     monkeypatch.setattr(web_finance.weekly, "auto_companies", lambda c: ["llc", "tr"])
     monkeypatch.setattr(web_finance.weekly, "create_week", lambda c, week, today, ids: created.append((week, ids)) or [1])
     monkeypatch.setattr(web_finance, "_snapshot_data", lambda c: ([], [], []))
+    monkeypatch.setattr(web_finance, "_fixed_costs", lambda c, scope, on: (FixedCosts(on, on, (), Decimal("0")), {}))
     accounts = [
         FinAccount(id=1, company_id="tr", name="Eski", institution="K", currency="TRY", provider="rexven",
                    credential_key="TR", balance_at=now - timedelta(days=5)),

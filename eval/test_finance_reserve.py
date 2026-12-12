@@ -1,0 +1,70 @@
+"""Dağıtılabilir nakit: sabit gider ortalaması ve yedek hesabı."""
+
+from datetime import date
+from decimal import Decimal as D
+
+from pusula.db.models import FinTransaction
+from pusula.finance import reserve
+from pusula.finance.fx import FxTable
+from pusula.finance.snapshot import DraftLine, snapshot_sheet
+
+FX = FxTable([])
+
+
+def tx(id_, amount, category, day, company="llc", cp_company=None):
+    return FinTransaction(
+        id=id_, account_id=1, company_id=company, booked_at=day, amount=D(amount), currency="USD",
+        description="", category_id=category, counterparty_company_id=cp_company, external_id=str(id_), source="api",
+    )
+
+
+def line(section, group, amount):
+    side = "asset" if section.endswith("assets") else "liability"
+    return DraftLine(side, section, group, group, D(amount), "USD", "manual", 0)
+
+
+def test_window_three_full_months_before():
+    assert reserve.window(date(2026, 12, 12)) == (date(2026, 9, 1), date(2026, 11, 30))
+    assert reserve.window(date(2026, 1, 5)) == (date(2025, 10, 1), date(2025, 12, 31))
+
+
+def test_fixed_costs_average_only_fixed_categories():
+    rows = [
+        tx(1, "-3000", "maas", date(2026, 9, 5)),
+        tx(2, "-3000", "maas", date(2026, 10, 5)),
+        tx(3, "-3000", "maas", date(2026, 11, 5)),
+        tx(4, "-900", "ortak", date(2026, 11, 1)),
+        tx(5, "300", "ortak", date(2026, 11, 2)),  # iade netleşir
+        tx(6, "-50000", "kargo", date(2026, 10, 1)),  # değişken, sayılmaz
+        tx(7, "-9000", "vergi", date(2026, 10, 1)),  # bilançoda borç, sayılmaz
+        tx(8, "-1000", "maas", date(2026, 12, 1)),  # pencere dışı
+        tx(9, "-6000", "maas", date(2026, 10, 1), company="gmbh"),  # kapsam dışı
+        tx(10, "-6000", "kira", date(2026, 10, 1), cp_company="tr"),  # şirketler arası
+    ]
+    fixed = reserve.fixed_costs(rows, FX, ["llc"], date(2026, 12, 12))
+    assert dict(fixed.rows) == {"maas": D("3000"), "ortak": D("200")}
+    assert fixed.monthly == D("3200")
+    assert fixed.rows[0][0] == "maas"
+
+
+def test_reserve_distributable_and_coverage():
+    sheet = snapshot_sheet(
+        [
+            line("current_assets", "Hazır değerler", "1000000"),
+            line("current_assets", "Ticari alacaklar", "50000"),  # nakit değil
+            line("current_liabilities", "Alınan avanslar", "300000"),
+            line("current_liabilities", "Ödenecek vergi, SGK ve maaş", "100000"),
+        ],
+        {},
+    )
+    r = reserve.reserve(sheet, D("100000"))
+    assert r.free == D("600000")
+    assert r.reserve == D("600000")
+    assert r.distributable == 0
+    assert r.months_covered == 6
+
+    short = reserve.reserve(sheet, D("150000"))
+    assert short.distributable == D("-300000")
+    assert short.months_covered == 4
+
+    assert reserve.reserve(sheet, D("0")).months_covered is None

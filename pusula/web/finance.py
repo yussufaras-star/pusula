@@ -39,7 +39,7 @@ from pusula.db.models import (
     Money,
     SnapshotSection,
 )
-from pusula.finance import alerts, analytics, compass, drive, kpi, loans, payroll, platforms, store, tr_bills, views, weekly
+from pusula.finance import alerts, analytics, compass, drive, kpi, loans, payroll, platforms, reserve, store, tr_bills, views, weekly
 from pusula.finance.fx import load_fx
 from pusula.finance.snapshot import (
     SECTION_BY_KEY,
@@ -437,12 +437,22 @@ def _snapshot_data(conn: Any) -> tuple[list[FinCompany], list[FinSnapshot], list
     return companies, snapshots, lines
 
 
+def _fixed_costs(conn: Any, scope: list[str], on: date) -> tuple[reserve.FixedCosts, dict[str, str]]:
+    """Dağıtılabilir nakit için `on` ayından önceki tam ayların sabit gider ortalaması."""
+    start, end = reserve.window(on)
+    fixed = reserve.fixed_costs(store.load_transactions(conn, start, end), load_fx(conn, start), scope, on)
+    return fixed, {c.id: c.name for c in store.load_categories(conn)}
+
+
 @router.get("/snapshots")
 def snapshots(company: str = views.ALL, week: str | None = None) -> Any:
     chosen = _day(week, "Hafta")
     with connect() as conn:
         companies, snaps, lines = _snapshot_data(conn)
-    return jsonable_encoder(views.snapshots_view(snaps, lines, _scope(company, companies), chosen))
+        scope = _scope(company, companies)
+        on = chosen or max((s.week_date for s in snaps if s.company_id in scope), default=_now().date())
+        fixed, names = _fixed_costs(conn, scope, on)
+    return jsonable_encoder(views.snapshots_view(snaps, lines, scope, chosen, fixed, names))
 
 
 # Bu kadar saattir senkronlanmamış API hesabı anlık bilançoda uyarı olur
@@ -470,6 +480,7 @@ def snapshot_live(company: str = views.ALL) -> Any:
             _, snaps, lines = _snapshot_data(conn)
         finally:
             conn.rollback()
+        fixed, names = _fixed_costs(conn, scope, today)
     limit = now - timedelta(hours=LIVE_STALE_HOURS)
     stale = [
         {"name": a.name, "balance_at": a.balance_at}
@@ -479,7 +490,7 @@ def snapshot_live(company: str = views.ALL) -> Any:
         and a.provider not in ("manual", "csv")
         and (a.balance_at is None or a.balance_at < limit)
     ]
-    view = views.snapshots_view(snaps, lines, scope, week)
+    view = views.snapshots_view(snaps, lines, scope, week, fixed, names)
     return jsonable_encoder({**view, "live": True, "as_of": now, "stale_accounts": stale})
 
 
