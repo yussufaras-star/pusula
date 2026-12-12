@@ -23,6 +23,19 @@ def line(section, group, amount):
     return DraftLine(side, section, group, group, D(amount), "USD", "manual", 0)
 
 
+def test_every_out_category_is_classified():
+    """Yeni çıkış kategorisi sabit mi değişken mi seçilmeden eklenemez."""
+    import re
+    from pathlib import Path
+
+    schema = (Path(__file__).parents[1] / "pusula" / "db" / "schema.sql").read_text(encoding="utf-8")
+    out = set(re.findall(r"\(\s*'([a-z_]+)',\s*'[^']*',\s*'out'", schema))
+    classified = set(reserve.FIXED_CATEGORIES) | set(reserve.VARIABLE_CATEGORIES)
+    assert out, "şemada çıkış kategorisi bulunamadı"
+    assert out - classified == set()
+    assert not set(reserve.FIXED_CATEGORIES) & set(reserve.VARIABLE_CATEGORIES)
+
+
 def test_window_three_full_months_before():
     assert reserve.window(date(2026, 12, 12)) == (date(2026, 9, 1), date(2026, 11, 30))
     assert reserve.window(date(2026, 1, 5)) == (date(2025, 10, 1), date(2025, 12, 31))

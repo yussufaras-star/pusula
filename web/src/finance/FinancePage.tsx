@@ -8,6 +8,7 @@ import { DecisionsTab } from "./DecisionsTab";
 import { FlowsTab } from "./FlowsTab";
 import { day, istanbulToday, SCOPES } from "./format";
 import { MonthlyCard } from "./MonthlyCard";
+import { ReserveCard } from "./ReserveCard";
 import { OverviewTab } from "./OverviewTab";
 import { PlatformTab } from "./PlatformTab";
 import { CompassTab } from "./CompassTab";
@@ -148,6 +149,7 @@ export function FinancePage({ tab, alerts = false }: { tab: FinanceTab; alerts?:
         <>
           <OverviewTab {...props} meta={meta.data}>
             <MonthlyCard tick={props.tick} scope={scope} />
+            <ReserveCard tick={props.tick} scope={scope} />
           </OverviewTab>
           {alerts ? (
             <Part title="Finans uyarıları" sub="Yeni abonelik, olağan dışı transfer ve Rexven'e işlenmemiş üretici ödemesi">

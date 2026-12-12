@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { StatTile } from "../components/StatTile";
 import { day, istanbulToday, money, monday, short, signed, usd, when } from "./format";
-import type { CompanyId, Meta, Reserve, SectionKey, Sheet, SheetBrief, SnapshotCard, SnapshotLine, Snapshots } from "./types";
+import type { CompanyId, Meta, SectionKey, Sheet, SheetBrief, SnapshotCard, SnapshotLine, Snapshots } from "./types";
 import { LoansCard } from "./LoansCard";
 import { CompanyTag, Field, Loading, Modal, scopeIds, useFin, type TabProps } from "./ui";
 
@@ -25,7 +25,6 @@ const PASSIVE_SECTIONS: SectionKey[] = ["current_liabilities", "longterm_liabili
 type Catalog = Snapshots["catalog"];
 
 const nf2 = new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const nf1 = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 });
 const ratio = (v: number | null) => (v === null ? "—" : nf2.format(v));
 const pct = (v: number | null) => (v === null ? "—" : `%${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 }).format(v * 100)}`);
 
@@ -127,8 +126,6 @@ export function BalanceTab({ scope, meta, tick }: TabProps) {
               badge={headline.ratios.current === null ? undefined : headline.ratios.current >= 1 ? "1 üstü" : "1 altı"}
             />
           </div>
-
-          {data.reserve ? <ReserveCard r={data.reserve} /> : null}
 
           {data.consolidated ? (
             <section className="card">
@@ -249,105 +246,6 @@ function EquityRows({ sheet }: { sheet: Sheet }) {
         </div>
       )}
     </>
-  );
-}
-
-const monthShort = new Intl.DateTimeFormat("tr-TR", { month: "short", timeZone: "UTC" });
-const mon = (iso: string) => monthShort.format(new Date(`${iso}T00:00:00Z`));
-
-/** Kasadan önce KV borçlar, sonra sabit gider yedeği düşülür; kalan serbestçe kullanılabilir. */
-function ReserveCard({ r }: { r: Reserve }) {
-  const short_ = r.distributable_usd < 0;
-  const covered = r.months_covered;
-  const tone = covered === null ? "neutral" : covered >= r.months ? "good" : covered >= 3 ? "warning" : "critical";
-  return (
-    <section className="card">
-      <div className="card-head">
-        <h2>Dağıtılabilir nakit</h2>
-        <span className={`badge ${tone}`}>{covered === null ? "sabit gider yok" : `yedek ${nf1.format(covered)} ay`}</span>
-        <span className="hint">
-          {r.months} aylık sabit gider kasada kaldıktan sonra harcanabilecek tutar · hedef {r.months} ay, 3 ayın altı risk
-        </span>
-      </div>
-      <div className="card-body">
-        <div className="fin-split">
-          <div>
-            <table className="board fin-table">
-              <tbody>
-                <tr>
-                  <td>Nakit (hazır değerler)</td>
-                  <td className="num">{usd(r.cash_usd)}</td>
-                </tr>
-                <tr>
-                  <td>
-                    − Kısa vadeli borçlar
-                    <div className="muted">satıcı cüzdanları, üretici bakiyeleri, tahmini vergi, birikmiş maaş, kart borcu dahil</div>
-                  </td>
-                  <td className="num">{usd(-r.current_debt_usd)}</td>
-                </tr>
-                <tr className="fin-sub">
-                  <td>
-                    <strong>= Serbest nakit</strong>
-                  </td>
-                  <td className={`num ${r.free_usd < 0 ? "fin-neg" : ""}`}>
-                    <strong>{usd(r.free_usd)}</strong>
-                  </td>
-                </tr>
-                <tr>
-                  <td>
-                    − {r.months} aylık sabit gider yedeği
-                    <div className="muted">
-                      aylık {usd(r.monthly_fixed_usd)} × {r.months}
-                    </div>
-                  </td>
-                  <td className="num">{usd(-r.reserve_usd)}</td>
-                </tr>
-                <tr className="fin-sub">
-                  <td>
-                    <strong>= Dağıtılabilir</strong>
-                  </td>
-                  <td className={`num ${short_ ? "fin-neg" : ""}`}>
-                    <strong>{usd(r.distributable_usd)}</strong>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-            <p className="muted fin-note">
-              {short_
-                ? `Yedek ${usd(-r.distributable_usd)} eksik: serbest nakit ${r.months} aylık sabit gideri karşılamıyor. Dağıtım ve büyük harcama yedek tamamlanınca.`
-                : "Bu tutar yedeğe dokunmadan dağıtılabilir, yatırıma veya büyümeye ayrılabilir."}
-            </p>
-          </div>
-          <div>
-            <table className="board fin-table">
-              <tbody>
-                <tr className="fin-sub">
-                  <td>
-                    <strong>Aylık sabit gider</strong>
-                    <div className="muted">
-                      {mon(r.from)} – {mon(r.until)} ortalaması · gelir dursa da ödenenler
-                    </div>
-                  </td>
-                  <td className="num">
-                    <strong>{usd(r.monthly_fixed_usd)}</strong>
-                  </td>
-                </tr>
-                {r.fixed.map((f) => (
-                  <tr key={f.id}>
-                    <td>
-                      {f.name}
-                      {f.note ? <span className="muted"> · {f.note}</span> : null}
-                    </td>
-                    <td className="num">{usd(f.usd)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="muted fin-note">Kargo, üretici ve vergi sabit sayılmaz: ilk ikisi satışla birlikte durur, vergi borçlarda. Danışmanlıkta tek seferlik hukuk ve proje ödemeleri girmez.</p>
-          </div>
-        </div>
-      </div>
-    </section>
   );
 }
 

@@ -235,10 +235,7 @@ def test_live_snapshot_is_built_then_rolled_back(env, monkeypatch) -> None:
     """Anlık bilanço bu haftayı kurar, okur ve geri alır; senkronu eski API hesabı uyarı olur."""
     from datetime import datetime, timedelta
 
-    from decimal import Decimal
-
     from pusula.db.models import FinCompany
-    from pusula.finance.reserve import FixedCosts
     from pusula.metrics import TZ
 
     client, _ = env
@@ -254,7 +251,6 @@ def test_live_snapshot_is_built_then_rolled_back(env, monkeypatch) -> None:
     monkeypatch.setattr(web_finance.weekly, "auto_companies", lambda c: ["llc", "tr"])
     monkeypatch.setattr(web_finance.weekly, "create_week", lambda c, week, today, ids: created.append((week, ids)) or [1])
     monkeypatch.setattr(web_finance, "_snapshot_data", lambda c: ([], [], []))
-    monkeypatch.setattr(web_finance, "_fixed_costs", lambda c, scope, on: (FixedCosts(on, on, (), Decimal("0")), {}))
     accounts = [
         FinAccount(id=1, company_id="tr", name="Eski", institution="K", currency="TRY", provider="rexven",
                    credential_key="TR", balance_at=now - timedelta(days=5)),
@@ -269,3 +265,28 @@ def test_live_snapshot_is_built_then_rolled_back(env, monkeypatch) -> None:
     assert conn.calls == ["DELETE", "ROLLBACK"]
     assert body["live"] is True
     assert [a["name"] for a in body["stale_accounts"]] == ["Eski"]
+
+
+def test_reserve_endpoint_uses_live_week(env, monkeypatch) -> None:
+    """Dağıtılabilir nakit anlık bilançodan; bilanço yoksa reserve boş döner."""
+    from datetime import datetime
+    from decimal import Decimal
+
+    from pusula.db.models import FinCompany
+    from pusula.finance.reserve import FixedCosts
+    from pusula.metrics import TZ
+
+    client, _ = env
+    now = datetime(2026, 12, 12, 9, 0, tzinfo=TZ)
+    monkeypatch.setattr(web_finance, "connect", lambda: nullcontext(RecordingConn()))
+    monkeypatch.setattr(web_finance, "_now", lambda: now)
+    monkeypatch.setattr(
+        web_finance.store, "load_companies",
+        lambda c: [FinCompany(id=i, name=i, country="TR", base_currency="TRY") for i in ("llc", "gmbh", "tr")],
+    )
+    monkeypatch.setattr(web_finance.store, "load_accounts", lambda c: [])
+    monkeypatch.setattr(web_finance, "_live_week", lambda c, scope, today: (date(2026, 12, 7), [], []))
+    fixed = FixedCosts(date(2026, 9, 1), date(2026, 11, 30), (("maas", Decimal("100"), ""),), Decimal("100"))
+    monkeypatch.setattr(web_finance, "_fixed_costs", lambda c, scope, on: (fixed, {"maas": "Maaş"}))
+    body = client.get("/api/finance/reserve?company=all").json()
+    assert body["reserve"] is None and body["stale_accounts"] == []

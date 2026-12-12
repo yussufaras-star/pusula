@@ -42,6 +42,21 @@ FIXED_CATEGORIES = (
     "mutfak",
     "reklam",
 )
+# Yedeğe girmeyen çıkış kategorileri. Her 'out' kategorisi ya FIXED_CATEGORIES'te
+# ya burada olmalı (test denetler): yeni kategori eklenince karar verilir.
+VARIABLE_CATEGORIES = (
+    "uretici",  # satışla birlikte durur
+    "kargo",
+    "vergi",  # bilançoda ödenecek vergi olarak borçta
+    "hizmet_iade",
+    "cuzdan_iade",
+    "personel_avans",  # geri alınacak avans
+    "kredi_karti",  # kart borcu bilançoda; harcama dökümü yok
+    "diger_cik",
+    "yemek",
+    "seyahat",
+    "demirbas",
+)
 # Yılın tam aylarının ortalamasıyla girenler (son 3 ay dalgalı)
 YEAR_AVG = frozenset({"reklam"})
 # Yalnız düzenli ödenen karşı tarafların sayıldığı kategoriler
