@@ -97,6 +97,7 @@ class PersonPlan(BaseModel):
     # 2027 aylık tutar (listede yazılan para biriminde: TR net multinet dahil, Almanya brüt, paket USD);
     # pct bundan türetilir
     amount: Annotated[float, Field(gt=0)] | None = None
+    basis: Literal["net", "brut"] = "net"  # tutar net mi brüt mü (brüt: bordroda vergi öncesi, multinet hariç)
     note: Annotated[str, Field(max_length=300)] = ""
 
 
@@ -261,8 +262,8 @@ def pay_now(row: dict[str, Any]) -> dict[str, Any] | None:
     for x in row["lines"]:
         if x["bagkur"] or not x["amount"]:
             continue
-        if x["company_id"] == "gmbh" and x["kind"] == "bordro":
-            vals[x["currency"]] += x["net"]
+        if x["kind"] == "bordro" and (x["company_id"] == "gmbh" or x["basis"] == "brut"):
+            vals[x["currency"]] += x["net"] + (x["meal"] if x["currency"] == "TRY" else 0.0)
         else:
             vals[x["currency"]] += x["amount"] + (x["meal"] if x["currency"] == "TRY" else 0.0)
     if len(vals) != 1:
@@ -301,6 +302,32 @@ def table_row(row: dict[str, Any], prim_usd: float | None, fx: FxTable) -> dict[
     }
 
 
+def gross_27(row: dict[str, Any]) -> dict[str, Any] | None:
+    """2027 aylık brüt (bordroda vergi öncesi, sözleşmede tutarın kendisi; multinet hariç): tek para biriminde değilse None."""
+    if row["package"]:
+        return {"currency": "USD", "amount": row["package"]["usd_27"]}
+    vals: dict[str, float] = defaultdict(float)
+    for x in row["lines"]:
+        if x["bagkur"] or not x["new_amount"]:
+            continue
+        vals[x["new_currency"]] += x["new_gross"]
+    if len(vals) != 1:
+        return None
+    (cur, v), = vals.items()
+    return {"currency": cur, "amount": round(v, 2)}
+
+
+def _tr_gross_27(net: float, asgari: float) -> float:
+    """2027 TR brütü: dilimler ve SGK tavanı asgariyle büyür, hesap bu ölçekte doğrusal."""
+    k = 1 + asgari
+    return _net_to_brut(net / k, tr_brut_to_net) * k
+
+
+def _tr_net_27(brut: float, asgari: float) -> float:
+    k = 1 + asgari
+    return tr_brut_to_net(brut / k) * k
+
+
 def pay_27(row: dict[str, Any]) -> dict[str, Any] | None:
     """Listenin 2027 sütunundaki tutar: tek para biriminde değilse None."""
     if row["package"]:
@@ -333,13 +360,15 @@ def plan_person(
     args = (fx, kur_artis, try_usd_27, today, prim_usd)
     if own.amount is None:
         row = _plan_person(person, lines, plan, *args)
-        row["pay27"] = pay_27(row)
+        row["pay27"], row["gross27"] = pay_27(row), gross_27(row)
         return row
 
     # Tutar kararı: yüzdeyi bul (TR'de net-brüt dilimi, Almanya vergisi doğrusal değil; kiriş yöntemi)
+    measure = gross_27 if own.basis == "brut" else pay_27
+
     def value(pct: float) -> float | None:
         trial = plan.model_copy(update={"people": {**plan.people, person: own.model_copy(update={"pct": pct})}})
-        got = pay_27(_plan_person(person, lines, trial, *args))
+        got = measure(_plan_person(person, lines, trial, *args))
         return got["amount"] if got else None
 
     a, b = 0.0, 0.3
@@ -366,15 +395,16 @@ def plan_person(
     if pct is None:
         row = _plan_person(person, lines, plan, *args)
         row["reasons"].insert(0, "Tutar kararı uygulanamadı: ödeme birden çok para biriminde, yüzde girin")
-        row["pay27"] = pay_27(row)
+        row["pay27"], row["gross27"] = pay_27(row), gross_27(row)
         return row
     fixed = plan.model_copy(update={"people": {**plan.people, person: own.model_copy(update={"pct": pct})}})
     row = _plan_person(person, lines, fixed, *args)
     row["plan"] = own.model_dump()
-    row["pay27"] = pay_27(row)
-    got = row["pay27"]["amount"] if row["pay27"] else own.amount
+    row["pay27"], row["gross27"] = pay_27(row), gross_27(row)
+    hit = measure(row)
+    got = hit["amount"] if hit else own.amount
     rate = row["rate_tl"] if row["rate_tl"] is not None else row["rate"]
-    text = f"Karar: tutar {_money(own.amount)} → {_pct(rate)} zam"
+    text = f"Karar: {'brüt ' if own.basis == 'brut' else ''}tutar {_money(own.amount)} → {_pct(rate)} zam"
     if abs(got - own.amount) >= 1:
         text += f" (tam tutar oluşmuyor, en yakın {_money(got)})"
     row["reasons"][0] = text + (f" — {own.note}" if own.note else "")
@@ -503,18 +533,26 @@ def _plan_person(
         cost = line_cost(line)
         cur_usd = _usd(fx, line.currency)
         new_amount = amount * (1 + r)
+        new_cost = line_cost(line.model_copy(update={"amount": new_amount})) if line.company_id == "gmbh" else None
         if r <= -1:
             new_total = 0.0  # kapanan satır (Bağ-Kur, LLC'ye taşınan AŞ bordrosu)
         elif line.kind == "sozlesme":
             new_total = new_amount + float(line.meal) * (1 + p.tr)
-        elif line.company_id == "gmbh":
-            new_total = line_cost(line.model_copy(update={"amount": new_amount})).total
+        elif new_cost:
+            new_total = new_cost.total
         else:
             # TR bordro: 2027 dilimleri asgariyle büyür; maliyet net artışıyla orantılı
             new_total = (cost.total - float(line.meal)) * (1 + r) + float(line.meal) * (1 + p.tr)
         usd_27 = try_usd_27 if line.currency == "TRY" else cur_usd
         line_now, line_27 = cost.total * cur_usd, new_total * usd_27
         conv = _converts(line, c_level, p)
+        if line.kind == "sozlesme" or new_cost or new_amount <= 0:
+            new_gross = new_cost.brut if new_cost else max(new_amount, 0.0)
+            new_net = new_cost.net if new_cost else None
+        elif line.basis == "brut":
+            new_gross, new_net = new_amount, _tr_net_27(new_amount, asgari)
+        else:
+            new_gross, new_net = _tr_gross_27(new_amount, asgari), None
         cost_now += line_now
         cost_27 += line_27
         value_now += amount * cur_usd
@@ -538,9 +576,12 @@ def _plan_person(
                 "net": round(cost.net, 2),
                 # Almanya brüt gösterilir (sözleşme brüt konuşulur)
                 "brut": round(cost.brut, 2) if line.company_id == "gmbh" else None,
-                "new_brut": round(line_cost(line.model_copy(update={"amount": new_amount})).brut, 2) if line.company_id == "gmbh" else None,
-                # Almanya listede net yazılır (diğer şirketlerle aynı ölçü)
-                "new_net": round(line_cost(line.model_copy(update={"amount": new_amount})).net, 2) if line.company_id == "gmbh" else None,
+                "new_brut": round(new_cost.brut, 2) if new_cost else None,
+                # Almanya (ve brüt girilen TR bordrosu) listede net yazılır (diğer satırlarla aynı ölçü)
+                "new_net": round(new_net, 2) if new_net is not None else None,
+                # Ayarla penceresi: her satırın brütü (sözleşmede tutarın kendisi)
+                "gross": round(cost.brut, 2),
+                "new_gross": round(new_gross * try_usd_27 if conv else new_gross, 2),
                 "cost_usd": round(line_now, 2),
                 "cost27_usd": round(line_27, 2),
             }
