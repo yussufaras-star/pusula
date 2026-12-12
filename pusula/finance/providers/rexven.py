@@ -81,6 +81,11 @@ def _request(client: httpx.Client, method: str, path: str, **kwargs: Any) -> Any
             if exc.status != 429 or attempt == 3:
                 raise
             time.sleep(min(int(exc.headers.get("retry-after") or 15), 60))
+        except ProviderError as exc:
+            # Adres yalnız NetBird ağından açılır: ulaşılamıyorsa sebep neredeyse her zaman kapanan NetBird oturumu
+            if isinstance(exc.__cause__, httpx.HTTPError):
+                raise ProviderError(f"{PROVIDER}: ulaşılamıyor, NetBird bağlı değil (senkron bilgisayarında netbird up)") from exc
+            raise
     raise ProviderError(f"{PROVIDER}: istek sınırı")
 
 
