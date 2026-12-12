@@ -36,80 +36,82 @@ def test_every_out_category_is_classified():
     assert not set(reserve.FIXED_CATEGORIES) & set(reserve.VARIABLE_CATEGORIES)
 
 
-def test_window_three_full_months_before():
-    assert reserve.window(date(2026, 12, 12)) == (date(2026, 9, 1), date(2026, 11, 30))
-    assert reserve.window(date(2026, 1, 5)) == (date(2025, 10, 1), date(2025, 12, 31))
+def who(t, name):
+    return t.model_copy(update={"counterparty": name})
 
 
-def test_fixed_costs_average_only_fixed_categories():
+ON = date(2026, 12, 12)
+PAY = reserve.Payroll(now=D("10000"), planned=D("12000"), plan_from=date(2027, 1, 1), approved=False)
+
+
+def test_windows_and_next_months():
+    assert reserve.window(ON) == (date(2026, 11, 1), date(2026, 11, 30))
+    assert reserve.window(ON, 3) == (date(2026, 9, 1), date(2026, 11, 30))
+    assert reserve.load_start(ON) == date(2025, 11, 1)
+    assert reserve.next_months(ON) == [date(2027, m, 1) for m in range(1, 7)]
+    assert reserve.next_months(date(2026, 8, 31))[0] == date(2026, 9, 1)
+
+
+def test_other_costs_last_month_annual_spread_cancelled_and_new():
     rows = [
-        tx(1, "-3000", "maas", date(2026, 9, 5)),
-        tx(2, "-3000", "maas", date(2026, 10, 5)),
-        tx(3, "-3000", "maas", date(2026, 11, 5)),
-        tx(4, "-900", "ortak", date(2026, 11, 1)),
-        tx(5, "300", "ortak", date(2026, 11, 2)),  # iade netleşir
-        tx(6, "-50000", "kargo", date(2026, 10, 1)),  # değişken, sayılmaz
-        tx(7, "-9000", "vergi", date(2026, 10, 1)),  # bilançoda borç, sayılmaz
-        tx(8, "-1000", "maas", date(2026, 12, 1)),  # pencere dışı
-        tx(9, "-6000", "maas", date(2026, 10, 1), company="gmbh"),  # kapsam dışı
-        tx(10, "-6000", "kira", date(2026, 10, 1), cp_company="tr"),  # şirketler arası
+        # aylık abonelik: biten ayın tutarı (zamlı)
+        who(tx(1, "-100", "yazilim", date(2026, 9, 3)), "Slack"),
+        who(tx(2, "-100", "yazilim", date(2026, 10, 3)), "Slack"),
+        who(tx(3, "-150", "yazilim", date(2026, 11, 3)), "Slack"),
+        # yıllık: geçen yıl ve bu yıl Kasım'da ödenmiş → 12'ye yayılır
+        who(tx(4, "-1200", "yazilim", date(2025, 11, 20)), "Domain"),
+        who(tx(5, "-2400", "yazilim", date(2026, 11, 20)), "Domain"),
+        # iptal: Haziran–Ağustos düzenli, son 3 ayda yok
+        *(who(tx(10 + m, "-500", "yazilim", date(2026, m, 5)), "Eski") for m in (6, 7, 8)),
+        # yeni: yalnız biten ayda → aylık sayılır
+        who(tx(20, "-80", "telekom", date(2026, 11, 9)), "Yeni hat"),
+        # üç aylık: son 12 ayın toplamı / 12
+        *(who(tx(30 + m, "-300", "kira", date(2026, m, 1)), "Depo kirası") for m in (1, 4, 7, 10)),
+        # danışmanlık: düzenli girer, tek seferlik ve gelire bağlı girmez
+        *(who(tx(40 + m, "-600", "danismanlik", date(2026, m, 15)), "Mali müşavir") for m in (9, 10, 11)),
+        who(tx(50, "-4400", "danismanlik", date(2026, 11, 14)), "NextStep"),
+        who(tx(51, "-30000", "danismanlik", date(2026, 11, 27)), "Startup Law Consultancy, Inc"),
+        # personel kategorileri bankadan alınmaz
+        tx(60, "-9000", "maas", date(2026, 11, 30)),
+        # reklam: yılın tam ayları ortalaması
+        tx(70, "-1100", "reklam", date(2026, 1, 10)),
+        tx(71, "-100", "reklam", date(2026, 11, 10)),
     ]
-    fixed = reserve.fixed_costs(rows, FX, ["llc"], date(2026, 12, 12))
-    assert {k: v for k, v, _ in fixed.rows} == {"maas": D("3000"), "ortak": D("200")}
-    assert fixed.monthly == D("3200")
-    assert fixed.rows[0][0] == "maas"
-
-
-def test_prudent_picks_higher_window_and_scales_recurring_rule():
-    rows = [
-        # Maaş Haziran–Ağustos yüksek, sonra düştü: 6 aylık ortalama yüksek kalır
-        *(tx(i, "-9000", "maas", date(2026, m, 5)) for i, m in enumerate((6, 7, 8), start=1)),
-        *(tx(i, "-3000", "maas", date(2026, m, 5)) for i, m in enumerate((9, 10, 11), start=10)),
-        # 6 ayın 3'ünde ödenen danışman: 3 aylık pencerede 2/3 düzenli, 6 aylıkta 3/6 değil
-        tx(20, "-600", "danismanlik", date(2026, 7, 3)),
-        tx(21, "-600", "danismanlik", date(2026, 9, 3)),
-        tx(22, "-600", "danismanlik", date(2026, 11, 3)),
-        tx(23, "-30000", "danismanlik", date(2026, 6, 3)),
-        tx(24, "-30000", "danismanlik", date(2026, 7, 3)),
-        tx(25, "-30000", "danismanlik", date(2026, 8, 3)),
-        tx(26, "-30000", "danismanlik", date(2026, 11, 3)),
-    ]
-    for i, who in ((6, "Danışman"), (7, "Danışman"), (8, "Danışman")):
-        rows[i] = rows[i].model_copy(update={"counterparty": who})
-    for i in (9, 10, 11, 12):
-        rows[i] = rows[i].model_copy(update={"counterparty": "Startup Law Consultancy, Inc"})
-    on = date(2026, 12, 12)
-    assert reserve.load_start(on) == date(2026, 1, 1)
-    three = reserve.fixed_costs(rows, FX, ["llc"], on, 3)
-    six = reserve.fixed_costs(rows, FX, ["llc"], on, 6)
-    assert {k: v for k, v, _ in three.rows} == {"maas": D("3000"), "danismanlik": D("400")}
-    assert {k: v for k, v, _ in six.rows} == {"maas": D("6000")}  # Startup Law hiç girmez
-    prudent = reserve.prudent_fixed_costs(rows, FX, ["llc"], on)
-    assert prudent.months == 6 and prudent.monthly == D("6000") and prudent.start == date(2026, 6, 1)
-
-
-def test_ads_use_year_average_and_consulting_only_recurring():
-    rows = [
-        tx(1, "-1100", "reklam", date(2026, 1, 10)),  # yıl ortalamasına girer
-        tx(2, "-0", "reklam", date(2026, 6, 10)),
-        tx(3, "-100", "reklam", date(2026, 11, 10)),
-        tx(4, "-500", "reklam", date(2025, 12, 10)),  # geçen yıl
-        tx(5, "-600", "danismanlik", date(2026, 9, 3)),
-        tx(6, "-600", "danismanlik", date(2026, 11, 3)),
-        tx(7, "-45000", "danismanlik", date(2026, 11, 20)),  # tek seferlik
-        tx(8, "-926", "danismanlik", date(2026, 9, 8)),  # gelire bağlı
-        tx(9, "-926", "danismanlik", date(2026, 11, 3)),
-    ]
-    rows[4] = rows[4].model_copy(update={"counterparty": "Muhasebeci"})
-    rows[5] = rows[5].model_copy(update={"counterparty": "MUHASEBECI "})
-    rows[6] = rows[6].model_copy(update={"counterparty": "Law Firm"})
-    rows[7] = rows[7].model_copy(update={"counterparty": "SKY ACCOUNTING AND CONSULTING LLC"})
-    rows[8] = rows[8].model_copy(update={"counterparty": "SKY ACCOUNTING AND CONSULTING LLC"})
-    assert reserve.load_start(date(2026, 12, 12)) == date(2026, 1, 1)
-    fixed = reserve.fixed_costs(rows, FX, ["llc"], date(2026, 12, 12))
-    got = {k: (v, note) for k, v, note in fixed.rows}
+    got = {k: (v, note) for k, v, note in reserve.other_costs(rows, FX, ["llc"], ON)}
+    assert got["yazilim"][0] == D("150") + D("2400") / 12
+    assert got["telekom"][0] == D("80")
+    assert got["kira"][0] == D("1200") / 12
+    assert got["danismanlik"] == (D("600"), "yalnız düzenli ödenenler")
     assert got["reklam"] == (D("1200") / 11, "2026 aylık ortalaması")
-    assert got["danismanlik"] == (D("400"), "yalnız düzenli ödenenler")
+    assert "maas" not in got
+
+
+def test_forward_costs_applies_approved_plan_only_to_future_plan_year():
+    rows = [who(tx(1, "-500", "kira", date(2026, m, 1)), "Ofis") for m in (9, 10, 11)]
+    rows.append(tx(2, "-9800", "maas", date(2026, 11, 30)))
+    pending = reserve.forward_costs(rows, FX, ["llc"], ON, PAY)
+    assert pending.monthly == D("10500") and pending.total == D("63000")
+    assert not pending.plan_applied and pending.payroll_bank == D("9800")
+    assert reserve.payroll_gap(pending) is None  # %2 sapma tolerans içinde
+
+    approved = reserve.forward_costs(rows, FX, ["llc"], ON, PAY.__class__(**{**PAY.__dict__, "approved": True}))
+    assert approved.plan_applied and approved.monthly == D("12500")
+    assert approved.rows[0][0] == "personel" and approved.rows[0][2].endswith("onaylı zamlarla")
+
+    # Eylül'de: Ekim–Aralık bugünkü maaşla, Ocak–Mart onaylı planla (kira henüz ödenmemiş: biten ay Ağustos)
+    sept = reserve.forward_costs(rows, FX, ["llc"], date(2026, 9, 10), PAY.__class__(**{**PAY.__dict__, "approved": True}))
+    assert [v for _, v in sept.months] == [D("10000")] * 3 + [D("12000")] * 3
+
+    # Plan yılı başladıysa plan uygulanmaz (liste yeni maaşları göstermeli)
+    started = reserve.forward_costs(rows, FX, ["llc"], date(2027, 2, 3), PAY.__class__(**{**PAY.__dict__, "approved": True}))
+    # kira Kasım'dan beri ödenmedi ama iptal eşiğine (3 ay) gelmedi: son 12 ay yayılır
+    assert not started.plan_applied and started.monthly == D("10000") + D("1500") / 12
+
+
+def test_payroll_gap_flags_stale_list():
+    rows = [tx(1, "-13000", "maas", date(2026, 11, 30))]
+    fixed = reserve.forward_costs(rows, FX, ["llc"], ON, PAY)
+    assert reserve.payroll_gap(fixed) == D("0.3")
 
 
 def test_reserve_distributable_and_coverage():

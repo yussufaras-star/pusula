@@ -29,7 +29,7 @@ from pusula.db.models import (
 from pusula.finance import analytics, recurring, tax
 from pusula.finance.fx import FxTable
 from pusula.finance.loans import LoanEntry
-from pusula.finance.reserve import AVG_WINDOWS, RESERVE_MONTHS, RISK_SHARE, FixedCosts, buckets, reserve
+from pusula.finance.reserve import RESERVE_MONTHS, RISK_SHARE, FixedCosts, buckets, payroll_gap, reserve
 from pusula.finance.snapshot import SECTIONS, BalanceSheet, balance_sheet, line_usd, section_of
 
 ALL = "all"
@@ -458,8 +458,10 @@ def reserve_out(
         "months_covered": None if r.months_covered is None else float(r.months_covered.quantize(Decimal("0.1"))),
         "from": fixed.start,
         "until": fixed.end,
-        "avg_months": fixed.months,
-        "avg_windows": list(AVG_WINDOWS),
+        "basis_from": fixed.basis_start,
+        "basis_until": fixed.basis_end,
+        "months_detail": [{"month": m, "usd": money(v)} for m, v in fixed.months],
+        "payroll": _payroll_out(fixed),
         "fixed": [{"id": k, "name": names.get(k, k), "usd": money(v), "note": note} for k, v, note in fixed.rows],
         "buckets": {
             "operating_usd": money(b.operating),
@@ -469,6 +471,24 @@ def reserve_out(
             "risk_usd": money(b.risk),
             "risk_share": float(RISK_SHARE),
         },
+    }
+
+
+def _payroll_out(fixed: FixedCosts) -> dict[str, Any] | None:
+    p = fixed.payroll
+    if p is None:
+        return None
+    gap = payroll_gap(fixed)
+    return {
+        "now_usd": money(p.now),
+        "planned_usd": money(p.planned),
+        "plan_year": p.plan_from.year,
+        "approved": p.approved,
+        "applied": fixed.plan_applied,
+        # plan yılının ayları öngörüde ama plan uygulanmıyor (onaysız)
+        "pending": not fixed.plan_applied and any(m >= p.plan_from for m, _ in fixed.months),
+        "bank_usd": money(fixed.payroll_bank),
+        "bank_gap": None if gap is None else float(gap.quantize(Decimal("0.001"))),
     }
 
 

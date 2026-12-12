@@ -286,7 +286,7 @@ def test_reserve_endpoint_uses_live_week(env, monkeypatch) -> None:
     )
     monkeypatch.setattr(web_finance.store, "load_accounts", lambda c: [])
     monkeypatch.setattr(web_finance, "_live_week", lambda c, scope, today: (date(2026, 12, 7), [], []))
-    fixed = FixedCosts(date(2026, 9, 1), date(2026, 11, 30), (("maas", Decimal("100"), ""),), Decimal("100"))
+    fixed = FixedCosts(date(2027, 1, 1), date(2027, 6, 30), (("maas", Decimal("100"), ""),), Decimal("100"))
     monkeypatch.setattr(web_finance, "_fixed_costs", lambda c, scope, on: (fixed, {"maas": "Maaş"}))
     body = client.get("/api/finance/reserve?company=all").json()
     assert body["reserve"] is None and body["stale_accounts"] == []

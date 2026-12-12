@@ -64,7 +64,9 @@ CREATE TABLE IF NOT EXISTS fin_comp_plan (
     year        integer PRIMARY KEY,
     params      jsonb NOT NULL DEFAULT '{}',
     people      jsonb NOT NULL DEFAULT '{}',
-    updated_at  timestamptz NOT NULL DEFAULT now()
+    updated_at  timestamptz NOT NULL DEFAULT now(),
+    approved_at timestamptz,
+    approved_by text
 );
 ALTER TABLE fin_comp_plan ENABLE ROW LEVEL SECURITY;
 """
@@ -107,6 +109,36 @@ def ensure_schema(conn: psycopg.Connection) -> None:
     row = conn.execute("SELECT to_regclass('fin_comp_plan')").fetchone()
     if row is None or row[0] is None:
         conn.execute(SCHEMA_SQL)
+        return
+    # Geçiş: plan onayı (dağıtılabilir nakit yedeği onaylı planı kullanır)
+    has = conn.execute(
+        "SELECT 1 FROM information_schema.columns WHERE table_name = 'fin_comp_plan' AND column_name = 'approved_at'"
+    ).fetchone()
+    if has is None:
+        conn.execute(
+            "ALTER TABLE fin_comp_plan ADD COLUMN IF NOT EXISTS approved_at timestamptz, "
+            "ADD COLUMN IF NOT EXISTS approved_by text"
+        )
+
+
+def load_approval(conn: psycopg.Connection, year: int = PLAN_YEAR) -> dict[str, Any] | None:
+    """Planın onayı: kim, ne zaman; plan onaydan sonra değiştiyse changed. Onaysızsa None."""
+    row = conn.execute(
+        "SELECT approved_at, approved_by, updated_at FROM fin_comp_plan WHERE year = %s AND approved_at IS NOT NULL",
+        (year,),
+    ).fetchone()
+    if row is None:
+        return None
+    return {"at": row[0], "by": row[1], "changed": row[2] is not None and row[2] > row[0]}
+
+
+def set_approval(conn: psycopg.Connection, by: str | None, year: int = PLAN_YEAR) -> None:
+    """Planı onaylar (by) ya da onayı kaldırır (None). Plan satırı yoksa varsayılanla açılır."""
+    conn.execute(
+        """INSERT INTO fin_comp_plan (year, approved_at, approved_by) VALUES (%s, CASE WHEN %s::text IS NULL THEN NULL ELSE now() END, %s)
+           ON CONFLICT (year) DO UPDATE SET approved_at = EXCLUDED.approved_at, approved_by = EXCLUDED.approved_by""",
+        (year, by, by),
+    )
 
 
 def load_plan(conn: psycopg.Connection, year: int = PLAN_YEAR) -> CompPlan:

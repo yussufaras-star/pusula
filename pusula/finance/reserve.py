@@ -1,19 +1,28 @@
-"""Dağıtılabilir nakit: kasadaki para − kısa vadeli borçlar − 6 aylık sabit gider yedeği.
+"""Dağıtılabilir nakit: kasadaki para − kısa vadeli borçlar − önümüzdeki 6 ayın sabit gideri.
 
 Kısa vadeli borçlar bilançodan gelir; satıcı cüzdanları (alınan avans),
-üretici bakiyeleri (ticari borç),
-tahmini vergi, birikmiş maaş ve kart borçları zaten bu bölümdedir. Sabit
-gider, gelir dursa bile ödenmeye devam eden kategorilerin son AVG_MONTHS tam
-aylık ortalamasıdır (USD, işlem günü kuru, iadeler netleşir). Reklam satışı
-sürdürmenin tabanı sayılır ve yılın tam aylarının ortalamasıyla girer;
-danışmanlıkta yalnız düzenli ödenen karşı taraflar (pencere aylarının en az
-üçte ikisinde ödeme) sayılır, tek seferlik hukuk / proje ödemeleri
-girmez. Kargo, üretici ve vergi sabit sayılmaz: ilk ikisi satışla birlikte
-durur, vergi bilançoda borç olarak durur.
+üretici bakiyeleri (ticari borç), tahmini vergi, birikmiş maaş ve kart
+borçları zaten bu bölümdedir.
+
+Yedek ileriye dönüktür: önümüzdeki RESERVE_MONTHS ayın (gelecek aydan
+başlar; bu ayın maaşı birikmiş maaş olarak borçta) her biri ayrı hesaplanır.
+- Personel (maaş, yüklenici, ortak, yan hak): Personel listesinin bugünkü
+  işveren maliyeti. Yeni giren eklendiği an, çıkan pasif yapıldığı an yansır.
+  Maaş pusulasının planı onaylıysa plan yılının aylarında o yılın maliyeti
+  kullanılır (yalnız plan yılı henüz gelmemişken; yıl başlayınca liste yeni
+  maaşları göstermelidir, banka kontrolü tutmazsa uyarır).
+- Diğer sabit giderler: son biten ayın gerçekleşeni, karşı taraf bazında.
+  Yılda / üç ayda bir ödenenler son 12 aya yayılır (toplam / 12); düzenli
+  ödenip son 3 ayda hiç ödenmeyen iptal sayılır. Danışmanlıkta yalnız düzenli
+  ödenenler girer. Reklam satışı sürdürmenin tabanı: yılın tam aylarının
+  ortalaması.
+Kargo, üretici ve vergi sabit sayılmaz: ilk ikisi satışla birlikte durur,
+vergi bilançoda borç olarak durur.
 """
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -25,7 +34,6 @@ from pusula.finance.snapshot import CASH, BalanceSheet
 
 ZERO = Decimal("0")
 RESERVE_MONTHS = 6
-AVG_MONTHS = 3
 FIXED_CATEGORIES = (
     "maas",
     "ortak",
@@ -42,6 +50,11 @@ FIXED_CATEGORIES = (
     "mutfak",
     "reklam",
 )
+# Personel listesinden (bankadan değil) gelen kategoriler; banka yalnız kontrol
+PAYROLL_CATEGORIES = frozenset({"maas", "ortak", "yuklenici", "personel_yan"})
+PAYROLL_KEY = "personel"
+# Banka personel ödemesi listeden bu oranda saparsa uyarı
+PAYROLL_TOLERANCE = Decimal("0.15")
 # Yedeğe girmeyen çıkış kategorileri. Her 'out' kategorisi ya FIXED_CATEGORIES'te
 # ya burada olmalı (test denetler): yeni kategori eklenince karar verilir.
 VARIABLE_CATEGORIES = (
@@ -60,28 +73,44 @@ VARIABLE_CATEGORIES = (
 # Dağıtılabilir tutarın riske edilebilecek payı; kalanı değerlendirilir (fon / tahvil).
 # Genel kural: kaybı şirketi etkilemeyecek tutar, dağıtılabilirin en fazla beşte biri.
 RISK_SHARE = Decimal("0.2")
-# Yılın tam aylarının ortalamasıyla girenler (son 3 ay dalgalı)
+# Yılın tam aylarının ortalamasıyla girenler (aydan aya dalgalı)
 YEAR_AVG = frozenset({"reklam"})
-# Yalnız düzenli ödenen karşı tarafların sayıldığı kategoriler
+# Yalnız düzenli (aylık) ödenen karşı tarafların sayıldığı kategoriler
 RECURRING_ONLY = frozenset({"danismanlik"})
-# Pencerenin en az bu oranındaki aylarda ödeme (3 ayda 2, 6 ayda 4)
-RECURRING_SHARE = Decimal("2") / 3
 # Düzenli görünse de sabit sayılmayan karşı taraflar (yedeğe girmez).
 # Sky Accounting: bize gelir geldikçe onlara ödenir. Startup Law: proje / dava
 # bazlı hukuk ödemeleri, rutin değil (kullanıcı kararı).
 VARIABLE_PAYEES = frozenset({"sky accounting and consulting llc", "startup law consultancy, inc"})
-# İhtiyatlı ortalama: bu pencerelerden aylık sabit gideri yüksek olan seçilir;
-# gider artınca 3 ay hızlı yakalar, düşünce 6 ay yedeğin hemen küçülmesini önler.
-AVG_WINDOWS = (3, 6)
+# Bu kadar ay geriye bakılır: 12 aylık yayma + geçen yılın aynı ayı (yıllık ödeme)
+LOOKBACK_MONTHS = 13
+
+
+@dataclass(frozen=True)
+class Payroll:
+    """Personel listesinin aylık işveren maliyeti (USD) ve onaylı plan."""
+
+    now: Decimal
+    planned: Decimal  # plan yılının maliyeti (onaysızsa bilgi için)
+    plan_from: date  # plan yılının 1 Ocak'ı
+    approved: bool
 
 
 @dataclass(frozen=True)
 class FixedCosts:
-    start: date
-    end: date
+    start: date  # ilk öngörülen ay
+    end: date  # son öngörülen ayın son günü
     rows: tuple[tuple[str, Decimal, str], ...]  # (kategori, aylık ortalama USD, not), büyükten küçüğe
-    monthly: Decimal
-    months: int = AVG_MONTHS  # ortalama penceresi (ay)
+    monthly: Decimal  # öngörülen ayların ortalaması
+    months: tuple[tuple[date, Decimal], ...] = ()  # ay ay toplam
+    basis_start: date | None = None  # diğer giderlerin baz ayı (son biten ay)
+    basis_end: date | None = None
+    payroll: Payroll | None = None
+    payroll_bank: Decimal | None = None  # son biten ay bankadan personel ödemesi
+    plan_applied: bool = False
+
+    @property
+    def total(self) -> Decimal:
+        return sum((v for _, v in self.months), ZERO)
 
 
 @dataclass(frozen=True)
@@ -90,12 +119,12 @@ class Reserve:
     account_debt: Decimal  # eksi bakiyeli hesaplar (kredi kartı); Genel'deki net nakit = cash − bu
     current_debt: Decimal  # tüm KV borç (account_debt dahil)
     free: Decimal  # nakit − KV borç
-    reserve: Decimal  # RESERVE_MONTHS × aylık sabit gider
+    reserve: Decimal  # önümüzdeki RESERVE_MONTHS ayın sabit gideri
     distributable: Decimal  # serbest − yedek (eksiyse yedek eksik)
     months_covered: Decimal | None  # serbest nakit kaç aylık sabit gideri karşılar
 
 
-def window(on: date, months: int = AVG_MONTHS) -> tuple[date, date]:
+def window(on: date, months: int = 1) -> tuple[date, date]:
     """`on` tarihinin ayından önceki `months` tam ay: (ilk gün, son gün)."""
     end = on.replace(day=1) - timedelta(days=1)
     start = end.replace(day=1)
@@ -110,65 +139,140 @@ def year_window(on: date) -> tuple[date, date]:
     return end.replace(month=1, day=1), end
 
 
-def load_start(on: date, months: int = max(AVG_WINDOWS)) -> date:
+def load_start(on: date) -> date:
     """Hesap için yüklenmesi gereken en eski hareket günü."""
-    return min(window(on, months)[0], year_window(on)[0])
+    return min(window(on, LOOKBACK_MONTHS)[0], year_window(on)[0])
+
+
+def next_months(on: date, n: int = RESERVE_MONTHS) -> list[date]:
+    """`on` ayından sonraki n ayın ilk günleri."""
+    out, d = [], on.replace(day=1)
+    for _ in range(n):
+        d = (d + timedelta(days=32)).replace(day=1)
+        out.append(d)
+    return out
 
 
 def _payee(t: FinTransaction) -> str:
     return " ".join((t.counterparty or t.description or "").lower().split())
 
 
-def fixed_costs(
-    txs: Iterable[FinTransaction],
-    fx: FxTable,
-    scope: Sequence[str],
-    on: date,
-    months: int = AVG_MONTHS,
-) -> FixedCosts:
-    """Sabit gider kategorilerinin aylık ortalaması (kapsamdaki şirketler, şirketler arası hariç)."""
-    start, end = window(on, months)
+def _mi(d: date) -> int:
+    return d.year * 12 + d.month
+
+
+def other_costs(
+    txs: Iterable[FinTransaction], fx: FxTable, scope: Sequence[str], on: date
+) -> list[tuple[str, Decimal, str]]:
+    """Personel dışı sabit giderlerin aylık tutarı: (kategori, USD, not)."""
+    last = _mi(window(on)[0])
     year_start, year_end = year_window(on)
-    year_months = year_end.month
-    total: dict[str, Decimal] = {}
-    payees: dict[str, dict[str, Decimal]] = {}
-    payee_months: dict[str, set[int]] = {}
+    by: dict[tuple[str, str], dict[int, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
+    year: dict[str, Decimal] = defaultdict(Decimal)
     for t in txs:
         cat = t.category_id
-        if cat not in FIXED_CATEGORIES or t.company_id not in scope or t.counterparty_company_id is not None:
-            continue
-        a, b = (year_start, year_end) if cat in YEAR_AVG else (start, end)
-        if not a <= t.booked_at <= b:
-            continue
-        who = _payee(t)
-        if who in VARIABLE_PAYEES:
+        if (
+            cat not in FIXED_CATEGORIES
+            or cat in PAYROLL_CATEGORIES
+            or t.company_id not in scope
+            or t.counterparty_company_id is not None
+        ):
             continue
         usd = -fx.to_usd(t.amount, t.currency, t.booked_at)
-        if cat in RECURRING_ONLY:
-            payees.setdefault(cat, {})[who] = payees.get(cat, {}).get(who, ZERO) + usd
-            payee_months.setdefault(f"{cat}|{who}", set()).add(t.booked_at.month)
-        else:
-            total[cat] = total.get(cat, ZERO) + usd
-    for cat, by_payee in payees.items():
-        need = months * RECURRING_SHARE
-        total[cat] = sum((v for who, v in by_payee.items() if len(payee_months[f"{cat}|{who}"]) >= need), ZERO)
-
-    def row(cat: str, v: Decimal) -> tuple[str, Decimal, str]:
         if cat in YEAR_AVG:
-            return cat, v / year_months, f"{year_end.year} aylık ortalaması"
-        return cat, v / months, "yalnız düzenli ödenenler" if cat in RECURRING_ONLY else ""
+            if year_start <= t.booked_at <= year_end:
+                year[cat] += usd
+            continue
+        who = _payee(t)
+        if who in VARIABLE_PAYEES or not last - LOOKBACK_MONTHS < _mi(t.booked_at) <= last:
+            continue
+        by[(cat, who)][_mi(t.booked_at)] += usd
 
-    rows = tuple(sorted((row(k, v) for k, v in total.items() if v > 0), key=lambda r: -r[1]))
-    return FixedCosts(start, end, rows, sum((r[1] for r in rows), ZERO), months)
+    total: dict[str, Decimal] = defaultdict(Decimal)
+    for (cat, _), paid in by.items():
+        months = {m for m, v in paid.items() if v > 0}
+        n12 = sum(1 for m in months if m > last - 12)
+        recent = bool(months & {last - 1, last - 2})
+        if last in months and recent:
+            amount = paid[last]  # aylık: biten ayın tutarı
+        elif cat in RECURRING_ONLY:
+            continue  # tek seferlik / düzensiz danışmanlık girmez
+        elif last in months and n12 == 1:
+            # geçen yıl aynı ay da ödendiyse yıllık (yayılır), değilse yeni başlayan aylık
+            amount = paid[last] / 12 if (last - 12) in months else paid[last]
+        elif n12 >= 3 and not months & {last, last - 1, last - 2}:
+            continue  # düzenliydi, son 3 ayda yok: iptal
+        else:
+            amount = sum((v for m, v in paid.items() if m > last - 12), ZERO) / 12  # üç aylık / yıllık: yayılır
+        total[cat] += amount
+
+    rows = [(cat, v, "") for cat, v in total.items() if v > 0]
+    rows += [(cat, v / year_end.month, f"{year_end.year} aylık ortalaması") for cat, v in year.items() if v > 0]
+    for i, (cat, v, note) in enumerate(rows):
+        if cat in RECURRING_ONLY:
+            rows[i] = (cat, v, "yalnız düzenli ödenenler")
+    return rows
 
 
-def prudent_fixed_costs(
-    txs: Iterable[FinTransaction], fx: FxTable, scope: Sequence[str], on: date
+def payroll_bank(txs: Iterable[FinTransaction], fx: FxTable, scope: Sequence[str], on: date) -> Decimal:
+    """Son biten ay bankadan ödenen maaş, yüklenici, ortak ve yan hak (USD)."""
+    a, b = window(on)
+    return -sum(
+        (
+            fx.to_usd(t.amount, t.currency, t.booked_at)
+            for t in txs
+            if t.category_id in PAYROLL_CATEGORIES
+            and t.company_id in scope
+            and t.counterparty_company_id is None
+            and a <= t.booked_at <= b
+        ),
+        ZERO,
+    )
+
+
+def forward_costs(
+    txs: Iterable[FinTransaction], fx: FxTable, scope: Sequence[str], on: date, payroll: Payroll
 ) -> FixedCosts:
-    """AVG_WINDOWS pencerelerinden aylık sabit gideri en yüksek olanı (eşitlikte kısa pencere)."""
+    """Önümüzdeki RESERVE_MONTHS ayın sabit gideri, ay ay."""
     txs = list(txs)
-    options = [fixed_costs(txs, fx, scope, on, m) for m in AVG_WINDOWS]
-    return max(options, key=lambda f: (f.monthly, -f.months))
+    others = other_costs(txs, fx, scope, on)
+    other_total = sum((v for _, v, _ in others), ZERO)
+    months = next_months(on)
+    # Plan yalnız henüz başlamamış yıl için; yıl başlayınca liste yeni maaşları gösterir
+    applied = payroll.approved and on < payroll.plan_from
+    pay = [payroll.planned if applied and m >= payroll.plan_from else payroll.now for m in months]
+    detail = tuple((m, p + other_total) for m, p in zip(months, pay))
+    pay_avg = sum(pay, ZERO) / len(months)
+    note = "Personel listesi"
+    if any(m >= payroll.plan_from for m in months):
+        if applied:
+            note += f" · {payroll.plan_from.year} onaylı zamlarla"
+        elif on < payroll.plan_from:
+            note += f" · {payroll.plan_from.year} zammı onay bekliyor"
+    rows = [(PAYROLL_KEY, pay_avg, note), *others]
+    rows.sort(key=lambda r: -r[1])
+    last_a, last_b = window(on)
+    end = (months[-1] + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+    return FixedCosts(
+        start=months[0],
+        end=end,
+        rows=tuple(rows),
+        monthly=pay_avg + other_total,
+        months=detail,
+        basis_start=last_a,
+        basis_end=last_b,
+        payroll=payroll,
+        payroll_bank=payroll_bank(txs, fx, scope, on),
+        plan_applied=applied,
+    )
+
+
+def payroll_gap(fixed: FixedCosts) -> Decimal | None:
+    """Banka personel ödemesinin listeden sapması (oran); tolerans içindeyse None."""
+    if fixed.payroll is None or fixed.payroll_bank is None or fixed.payroll.now <= 0:
+        return None
+    gap = fixed.payroll_bank / fixed.payroll.now - 1
+    return gap if abs(gap) > PAYROLL_TOLERANCE else None
 
 
 @dataclass(frozen=True)
@@ -200,4 +304,3 @@ def reserve(
     need = monthly_fixed * months
     covered = None if monthly_fixed <= 0 else max(free, ZERO) / monthly_fixed
     return Reserve(cash, account_debt, debt, free, need, free - need, covered)
-

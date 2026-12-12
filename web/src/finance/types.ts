@@ -243,8 +243,19 @@ export interface Reserve {
   months_covered: number | null;
   from: string;
   until: string;
-  avg_months: number;
-  avg_windows: number[];
+  basis_from: string;
+  basis_until: string;
+  months_detail: { month: string; usd: number }[];
+  payroll: {
+    now_usd: number;
+    planned_usd: number;
+    plan_year: number;
+    approved: boolean;
+    applied: boolean;
+    pending: boolean;
+    bank_usd: number;
+    bank_gap: number | null;
+  } | null;
   fixed: { id: string; name: string; usd: number; note: string }[];
   buckets: {
     operating_usd: number;
@@ -729,6 +740,8 @@ export interface CompassQuarter {
 export interface CompassPayload {
   year: number;
   today: string;
+  /** Plan onayı: dağıtılabilir nakit yedeği plan yılının aylarını onaylı maliyetle hesaplar */
+  approval: { at: string; by: string | null; changed: boolean } | null;
   fx_date: string | null;
   missing_fx: string[];
   params: CompassParams;
