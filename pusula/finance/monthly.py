@@ -189,6 +189,9 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
     for t in live:
         if t.amount >= 0 or t.category_id in NOT_EXPENSE or t.category_id == SERVICE_REFUND:
             continue
+        # Kendi mağazanın platform ücreti mağaza kârında düşülü
+        if platforms.is_own_store_fee(t.company_id, t.amount, t.description, t.counterparty):
+            continue
         who = (t.counterparty or t.description or "").strip()
         if t.category_id is None and OWN_NAME in who.lower():
             continue
