@@ -222,10 +222,26 @@ export interface Snapshots {
   totals: { assets_usd: number; debts_usd: number; equity_usd: number };
   missing_fx: string[];
   catalog: { key: SectionKey; title: string; side: "asset" | "liability"; groups: string[] }[];
+  reserve: Reserve | null;
   // Yalnız anlık bilançoda (kaydedilmez)
   live?: boolean;
   as_of?: string;
   stale_accounts?: { name: string; balance_at: string | null }[];
+}
+
+/** Dağıtılabilir nakit: nakit − KV borç − `months` aylık sabit gider yedeği. */
+export interface Reserve {
+  months: number;
+  cash_usd: number;
+  current_debt_usd: number;
+  free_usd: number;
+  monthly_fixed_usd: number;
+  reserve_usd: number;
+  distributable_usd: number;
+  months_covered: number | null;
+  from: string;
+  until: string;
+  fixed: { id: string; name: string; usd: number }[];
 }
 
 export type DecisionStatus = "acik" | "aksiyon" | "devam" | "tamam" | "iptal";

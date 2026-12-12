@@ -29,6 +29,7 @@ from pusula.db.models import (
 from pusula.finance import analytics, recurring, tax
 from pusula.finance.fx import FxTable
 from pusula.finance.loans import LoanEntry
+from pusula.finance.reserve import RESERVE_MONTHS, FixedCosts, reserve
 from pusula.finance.snapshot import SECTIONS, BalanceSheet, balance_sheet, section_of
 
 ALL = "all"
@@ -434,6 +435,24 @@ def sheet_out(sheet: BalanceSheet) -> dict[str, Any]:
     }
 
 
+def reserve_out(sheet: BalanceSheet, fixed: FixedCosts, names: dict[str, str]) -> dict[str, Any]:
+    """Dağıtılabilir nakit: nakit − KV borç − RESERVE_MONTHS aylık sabit gider."""
+    r = reserve(sheet, fixed.monthly)
+    return {
+        "months": RESERVE_MONTHS,
+        "cash_usd": money(r.cash),
+        "current_debt_usd": money(r.current_debt),
+        "free_usd": money(r.free),
+        "monthly_fixed_usd": money(fixed.monthly),
+        "reserve_usd": money(r.reserve),
+        "distributable_usd": money(r.distributable),
+        "months_covered": None if r.months_covered is None else float(r.months_covered.quantize(Decimal("0.1"))),
+        "from": fixed.start,
+        "until": fixed.end,
+        "fixed": [{"id": k, "name": names.get(k, k), "usd": money(v)} for k, v in fixed.rows],
+    }
+
+
 def _brief(sheet: BalanceSheet) -> dict[str, Any]:
     return {
         "assets_usd": money(sheet.assets),
@@ -447,6 +466,8 @@ def snapshots_view(
     lines: Iterable[FinSnapshotLine],
     scope: Sequence[str],
     week: date | None,
+    fixed: FixedCosts | None = None,
+    category_names: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Hafta listesi + seçili haftanın şirket bilançoları (kilitli kurla).
 
@@ -510,6 +531,7 @@ def snapshots_view(
         "consolidated": consolidated,
         "previous_consolidated": previous_consolidated,
         "totals": _brief(totals_sheet),
+        "reserve": reserve_out(totals_sheet, fixed, category_names or {}) if fixed and current else None,
         "missing_fx": sorted(totals_sheet.missing_fx),
         "catalog": [
             {"key": sec.key, "title": sec.title, "side": sec.side, "groups": list(sec.groups)} for sec in SECTIONS
