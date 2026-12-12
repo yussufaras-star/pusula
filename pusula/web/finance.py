@@ -449,14 +449,39 @@ def snapshots(company: str = views.ALL, week: str | None = None) -> Any:
     chosen = _day(week, "Hafta")
     with connect() as conn:
         companies, snaps, lines = _snapshot_data(conn)
-        scope = _scope(company, companies)
-        on = chosen or max((s.week_date for s in snaps if s.company_id in scope), default=_now().date())
-        fixed, names = _fixed_costs(conn, scope, on)
-    return jsonable_encoder(views.snapshots_view(snaps, lines, scope, chosen, fixed, names))
+    return jsonable_encoder(views.snapshots_view(snaps, lines, _scope(company, companies), chosen))
 
 
 # Bu kadar saattir senkronlanmamış API hesabı anlık bilançoda uyarı olur
 LIVE_STALE_HOURS = 12
+
+
+def _live_week(
+    conn: Any, scope: list[str], today: date
+) -> tuple[date, list[FinSnapshot], list[FinSnapshotLine]]:
+    """Bu haftanın bilançosu güncel bakiyelerle kurulur, okunur ve işlem geri alınır."""
+    week = today - timedelta(days=today.weekday())
+    wanted = set(weekly.auto_companies(conn))
+    try:
+        # Bu hafta elle açılmışsa yerine anlık olanı kur (geri alınır)
+        conn.execute("DELETE FROM fin_snapshots WHERE week_date = %s", (week,))
+        weekly.create_week(conn, week, today, [c for c in scope if c in wanted])
+        _, snaps, lines = _snapshot_data(conn)
+    finally:
+        conn.rollback()
+    return week, snaps, lines
+
+
+def _stale_accounts(accounts: list[FinAccount], scope: list[str], now: datetime) -> list[dict[str, Any]]:
+    limit = now - timedelta(hours=LIVE_STALE_HOURS)
+    return [
+        {"name": a.name, "balance_at": a.balance_at}
+        for a in accounts
+        if a.active
+        and a.company_id in scope
+        and a.provider not in ("manual", "csv")
+        and (a.balance_at is None or a.balance_at < limit)
+    ]
 
 
 @router.get("/snapshots/live")
@@ -466,32 +491,27 @@ def snapshot_live(company: str = views.ALL) -> Any:
     hafta kıyası kayıtlı bilançoyla aynı yoldan hesaplanır. Kaynak yalnız Rexven,
     banka / fintech API'leri ve yüklenen ekstreler (elle tablo okunmaz)."""
     now = _now()
-    today = now.date()
-    week = today - timedelta(days=today.weekday())
     with connect() as conn:
         companies = store.load_companies(conn)
         scope = _scope(company, companies)
         accounts = store.load_accounts(conn)
-        wanted = set(weekly.auto_companies(conn))
-        try:
-            # Bu hafta elle açılmışsa yerine anlık olanı kur (geri alınır)
-            conn.execute("DELETE FROM fin_snapshots WHERE week_date = %s", (week,))
-            weekly.create_week(conn, week, today, [c for c in scope if c in wanted])
-            _, snaps, lines = _snapshot_data(conn)
-        finally:
-            conn.rollback()
-        fixed, names = _fixed_costs(conn, scope, today)
-    limit = now - timedelta(hours=LIVE_STALE_HOURS)
-    stale = [
-        {"name": a.name, "balance_at": a.balance_at}
-        for a in accounts
-        if a.active
-        and a.company_id in scope
-        and a.provider not in ("manual", "csv")
-        and (a.balance_at is None or a.balance_at < limit)
-    ]
-    view = views.snapshots_view(snaps, lines, scope, week, fixed, names)
-    return jsonable_encoder({**view, "live": True, "as_of": now, "stale_accounts": stale})
+        week, snaps, lines = _live_week(conn, scope, now.date())
+    view = views.snapshots_view(snaps, lines, scope, week)
+    return jsonable_encoder({**view, "live": True, "as_of": now, "stale_accounts": _stale_accounts(accounts, scope, now)})
+
+
+@router.get("/reserve")
+def reserve_live(company: str = views.ALL) -> Any:
+    """Dağıtılabilir nakit, anlık bilançodan: nakit − KV borç − 6 aylık sabit gider."""
+    now = _now()
+    with connect() as conn:
+        companies = store.load_companies(conn)
+        scope = _scope(company, companies)
+        accounts = store.load_accounts(conn)
+        week, snaps, lines = _live_week(conn, scope, now.date())
+        fixed, names = _fixed_costs(conn, scope, now.date())
+    view = views.reserve_view(snaps, lines, scope, week, fixed, names)
+    return jsonable_encoder({"reserve": view, "as_of": now, "stale_accounts": _stale_accounts(accounts, scope, now)})
 
 
 @router.get("/snapshots/summary")

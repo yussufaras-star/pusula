@@ -39,6 +39,7 @@ FINANCE_API_TAB = {
     "overview": "genel",
     "decisions": "genel",
     "monthly": "genel",
+    "reserve": "genel",
     "seyir": "seyir",
     "alerts": "uyarilar",
     "flows": "akis",

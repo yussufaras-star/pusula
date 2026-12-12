@@ -222,7 +222,6 @@ export interface Snapshots {
   totals: { assets_usd: number; debts_usd: number; equity_usd: number };
   missing_fx: string[];
   catalog: { key: SectionKey; title: string; side: "asset" | "liability"; groups: string[] }[];
-  reserve: Reserve | null;
   // Yalnız anlık bilançoda (kaydedilmez)
   live?: boolean;
   as_of?: string;
@@ -242,6 +241,12 @@ export interface Reserve {
   from: string;
   until: string;
   fixed: { id: string; name: string; usd: number; note: string }[];
+}
+
+export interface ReserveLive {
+  reserve: Reserve | null;
+  as_of: string;
+  stale_accounts: { name: string; balance_at: string | null }[];
 }
 
 export type DecisionStatus = "acik" | "aksiyon" | "devam" | "tamam" | "iptal";

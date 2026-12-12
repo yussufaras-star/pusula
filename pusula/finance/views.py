@@ -453,6 +453,25 @@ def reserve_out(sheet: BalanceSheet, fixed: FixedCosts, names: dict[str, str]) -
     }
 
 
+def reserve_view(
+    snapshots: Sequence[FinSnapshot],
+    lines: Iterable[FinSnapshotLine],
+    scope: Sequence[str],
+    week: date,
+    fixed: FixedCosts,
+    names: dict[str, str],
+) -> dict[str, Any] | None:
+    """Haftanın (konsolidede elimine edilmiş) bilançosundan dağıtılabilir nakit; bilanço yoksa None."""
+    current = [s for s in snapshots if s.company_id in scope and s.week_date == week]
+    if not current:
+        return None
+    by_snapshot: dict[int, list[FinSnapshotLine]] = {}
+    for line in lines:
+        by_snapshot.setdefault(line.snapshot_id, []).append(line)
+    pairs = [(line, snap.fx) for snap in current for line in by_snapshot.get(snap.id or 0, [])]
+    return reserve_out(balance_sheet(pairs, eliminate_intercompany=len(scope) > 1), fixed, names)
+
+
 def _brief(sheet: BalanceSheet) -> dict[str, Any]:
     return {
         "assets_usd": money(sheet.assets),
@@ -466,8 +485,6 @@ def snapshots_view(
     lines: Iterable[FinSnapshotLine],
     scope: Sequence[str],
     week: date | None,
-    fixed: FixedCosts | None = None,
-    category_names: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Hafta listesi + seçili haftanın şirket bilançoları (kilitli kurla).
 
@@ -531,7 +548,6 @@ def snapshots_view(
         "consolidated": consolidated,
         "previous_consolidated": previous_consolidated,
         "totals": _brief(totals_sheet),
-        "reserve": reserve_out(totals_sheet, fixed, category_names or {}) if fixed and current else None,
         "missing_fx": sorted(totals_sheet.missing_fx),
         "catalog": [
             {"key": sec.key, "title": sec.title, "side": sec.side, "groups": list(sec.groups)} for sec in SECTIONS
