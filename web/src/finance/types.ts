@@ -244,6 +244,14 @@ export interface Reserve {
   from: string;
   until: string;
   fixed: { id: string; name: string; usd: number; note: string }[];
+  buckets: {
+    operating_usd: number;
+    reserve_held_usd: number;
+    reserve_gap_usd: number;
+    invest_usd: number;
+    risk_usd: number;
+    risk_share: number;
+  };
 }
 
 export interface ReserveLive {

@@ -1,6 +1,8 @@
 # Finans senkronu: ECB kurları + API'li banka hesapları (Mercury, Wise,
 # Stripe, Revolut) + Drive'a yüklenen TR banka ekstreleri + Rexven (AŞ Kuveyt Türk hesapları, platform cüzdanları).
-# Günde 2 kez, 08:00 ve 17:00 İstanbul (UTC+3).
+# Günde 4 kez, 08/12/16/20 İstanbul (UTC+3). GitHub cron güvenilmez (günde bir
+# kez, saatler geç çalışıyordu); asıl güvence block-ingest'teki finans-guvence işi:
+# son planlı saatten beri çalışma yoksa saatlik akış bunu dispatch eder.
 # Panelde "Hesapları güncelle" butonu (POST /api/finance/sync) anlık yoldur;
 # Rexven'e yalnız NetBird içinden erişildiği için buton onu güncellemez.
 #
@@ -18,7 +20,7 @@ name: finance-sync
 
 on:
   schedule:
-    - cron: "0 5,14 * * *"
+    - cron: "0 5,9,13,17 * * *"
   workflow_dispatch:
     inputs:
       days:

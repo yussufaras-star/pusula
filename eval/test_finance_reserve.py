@@ -106,6 +106,26 @@ def test_reserve_distributable_and_coverage():
 
     assert reserve.reserve(sheet, D("0")).months_covered is None
 
+    b = reserve.buckets(short)
+    assert (b.operating, b.reserve_held, b.reserve_gap, b.invest, b.risk) == (D("400000"), D("600000"), D("300000"), 0, 0)
+
+
+def test_buckets_split_surplus_and_add_up_to_net_cash():
+    sheet = snapshot_sheet(
+        [
+            line("current_assets", "Hazır değerler", "1000000"),
+            line("current_liabilities", "Mali borçlar", "50000"),  # kart borcu
+            line("current_liabilities", "Alınan avanslar", "150000"),
+        ],
+        {},
+    )
+    r = reserve.reserve(sheet, D("50000"), account_debt=D("50000"))
+    b = reserve.buckets(r)
+    assert r.distributable == D("500000")
+    assert (b.operating, b.reserve_held, b.reserve_gap) == (D("150000"), D("300000"), 0)
+    assert b.risk == D("500000") * reserve.RISK_SHARE and b.invest + b.risk == D("500000")
+    assert b.operating + b.reserve_held + b.invest + b.risk == r.cash - r.account_debt
+
 
 def test_reserve_view_reconciles_with_overview_cash():
     """Kartın 'net nakit' ara toplamı Genel'deki toplam nakitle (eksi bakiyeler düşülmüş) aynıdır."""
