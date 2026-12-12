@@ -77,8 +77,9 @@ class FixedCosts:
 
 @dataclass(frozen=True)
 class Reserve:
-    cash: Decimal
-    current_debt: Decimal
+    cash: Decimal  # brüt: artı bakiyeli banka / fintech / ödeme hesapları
+    account_debt: Decimal  # eksi bakiyeli hesaplar (kredi kartı); Genel'deki net nakit = cash − bu
+    current_debt: Decimal  # tüm KV borç (account_debt dahil)
     free: Decimal  # nakit − KV borç
     reserve: Decimal  # RESERVE_MONTHS × aylık sabit gider
     distributable: Decimal  # serbest − yedek (eksiyse yedek eksik)
@@ -151,11 +152,13 @@ def fixed_costs(
     return FixedCosts(start, end, rows, sum((r[1] for r in rows), ZERO))
 
 
-def reserve(sheet: BalanceSheet, monthly_fixed: Decimal, months: int = RESERVE_MONTHS) -> Reserve:
+def reserve(
+    sheet: BalanceSheet, monthly_fixed: Decimal, months: int = RESERVE_MONTHS, account_debt: Decimal = ZERO
+) -> Reserve:
     cash = next((g.usd for g in sheet.sections["current_assets"].groups if g.name == CASH), ZERO)
     debt = sheet.sections["current_liabilities"].usd
     free = cash - debt
     need = monthly_fixed * months
     covered = None if monthly_fixed <= 0 else max(free, ZERO) / monthly_fixed
-    return Reserve(cash, debt, free, need, free - need, covered)
+    return Reserve(cash, account_debt, debt, free, need, free - need, covered)
 

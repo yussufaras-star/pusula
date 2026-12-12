@@ -82,7 +82,7 @@ export function OverviewTab({ scope, tick, children }: TabProps & { children?: R
         <section className="card gn-hero">
           <div className="gn-hero-head">
             <div>
-              <div className="gn-label">{scope === "all" ? "Toplam nakit · tüm hesaplar" : `${COMPANY_SHORT[scope]} nakit`} · bugün</div>
+              <div className="gn-label">{scope === "all" ? "Toplam nakit · tüm hesaplar" : `${COMPANY_SHORT[scope]} nakit`} · kart borcu düşülmüş · bugün</div>
               <div className="gn-value">
                 {usd(data.cash_usd)}
                 {pct !== null ? (
