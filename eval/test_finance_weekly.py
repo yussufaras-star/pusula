@@ -84,11 +84,12 @@ def test_us_tax_only_on_us_company(monkeypatch) -> None:
         "load_accounts": lambda conn: [],
         "load_planned": lambda conn: [],
         "load_transactions": lambda conn, start=None, end=None: [],
+        "load_daily_totals": lambda conn, start: [],
         "load_wallets": lambda conn: [],
         "load_receivables": lambda conn: [],
         "load_tax_settings": lambda conn, c: None,
         "insert_snapshot": lambda conn, c, week, fx: {"llc": 1, "tr": 2}[c],
-        "insert_line": lambda conn, sid, values: 0,
+        "insert_lines": lambda conn, sid, lines: None,
     }.items():
         monkeypatch.setattr(weekly.store, name, value)
     monkeypatch.setattr(weekly, "load_fx", lambda conn, since=None: Fx())

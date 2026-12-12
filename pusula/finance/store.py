@@ -36,7 +36,7 @@ from pusula.finance import deposits, payroll
 from pusula.finance.analytics import OWN_CATEGORY, OWN_MATCH_DAYS, auto_intercompany, categorize, own_transfers
 from pusula.finance.providers.rexven import WalletTotal
 from pusula.finance.statement import Parsed, bank_counterparty
-from pusula.finance.tax import WALLET_CATEGORY, WALLET_COMPANIES, is_wallet_deposit
+from pusula.finance.tax import TAX_CATEGORY, WALLET_CATEGORY, WALLET_COMPANIES, is_wallet_deposit
 
 ACCOUNT_COLUMNS = (
     "id, company_id, name, institution, type, currency, provider, provider_account_id,"
@@ -416,10 +416,17 @@ def load_accounts(conn: psycopg.Connection) -> list[FinAccount]:
 
 
 def load_transactions(
-    conn: psycopg.Connection, start: date | None = None, end: date | None = None
+    conn: psycopg.Connection,
+    start: date | None = None,
+    end: date | None = None,
+    categories: Sequence[str] | None = None,
 ) -> list[FinTransaction]:
+    """categories verilirse yalnız o kategorilerdeki, şirketler arası olmayan hareketler."""
     query = f"SELECT {TX_COLUMNS} FROM fin_transactions WHERE true"
     params: list[object] = []
+    if categories is not None:
+        query += " AND category_id = ANY(%s) AND counterparty_company_id IS NULL"
+        params.append(list(categories))
     if start is not None:
         query += " AND booked_at >= %s"
         params.append(start)
@@ -427,6 +434,20 @@ def load_transactions(
         query += " AND booked_at <= %s"
         params.append(end)
     return [FinTransaction(**r) for r in _rows(conn, query + " ORDER BY booked_at, id", params)]
+
+
+def load_daily_totals(conn: psycopg.Connection, start: date) -> list[FinTransaction]:
+    """Hesap × gün toplamları ('vergi' çıkışları ayrı satır): bilançonun bakiye geri
+    hesabı ve vergi hesabı yalnız hesap, gün, tutar ve vergi kategorisini okur.
+    Tek tek hareketlerin yerine geçer; satır sayısı onda birine iner."""
+    rows = _rows(
+        conn,
+        "SELECT account_id, company_id, booked_at, currency,"
+        " CASE WHEN category_id = %s THEN category_id END AS category_id, SUM(amount) AS amount"
+        " FROM fin_transactions WHERE booked_at >= %s GROUP BY 1, 2, 3, 4, 5 ORDER BY booked_at",
+        (TAX_CATEGORY, start),
+    )
+    return [FinTransaction.model_construct(external_id="", source="api", description="", **r) for r in rows]
 
 
 def load_transaction(conn: psycopg.Connection, tx_id: int) -> FinTransaction | None:
@@ -658,6 +679,25 @@ def insert_line(conn: psycopg.Connection, snapshot_id: int, values: dict[str, ob
     ).fetchone()
     return int(row[0])
 
+
+
+def insert_lines(conn: psycopg.Connection, snapshot_id: int, lines: Sequence[dict[str, object]]) -> None:
+    """Bilanço satırları tek sorguda (her satır ayrı gidiş-dönüş olmasın)."""
+    if not lines:
+        return
+    cols = "(%s, %s, %s, %s, %s, %s, %s, %s, %s)"
+    params: list[object] = []
+    for v in lines:
+        params += [
+            snapshot_id, v["side"], v.get("section"), v["group_name"], v["label"],
+            v["amount"], v["currency"], v.get("origin", "manual"), v.get("sort", 0),
+        ]
+    conn.execute(
+        "INSERT INTO fin_snapshot_lines"
+        " (snapshot_id, side, section, group_name, label, amount, currency, origin, sort)"
+        " VALUES " + ", ".join([cols] * len(lines)),
+        params,
+    )
 
 # --- kategori kuralları ---------------------------------------------------------------
 
