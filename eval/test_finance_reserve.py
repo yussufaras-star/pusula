@@ -56,10 +56,14 @@ def test_ads_use_year_average_and_consulting_only_recurring():
         tx(5, "-600", "danismanlik", date(2026, 9, 3)),
         tx(6, "-600", "danismanlik", date(2026, 11, 3)),
         tx(7, "-45000", "danismanlik", date(2026, 11, 20)),  # tek seferlik
+        tx(8, "-926", "danismanlik", date(2026, 9, 8)),  # gelire bağlı
+        tx(9, "-926", "danismanlik", date(2026, 11, 3)),
     ]
     rows[4] = rows[4].model_copy(update={"counterparty": "Muhasebeci"})
     rows[5] = rows[5].model_copy(update={"counterparty": "MUHASEBECI "})
     rows[6] = rows[6].model_copy(update={"counterparty": "Law Firm"})
+    rows[7] = rows[7].model_copy(update={"counterparty": "SKY ACCOUNTING AND CONSULTING LLC"})
+    rows[8] = rows[8].model_copy(update={"counterparty": "SKY ACCOUNTING AND CONSULTING LLC"})
     assert reserve.load_start(date(2026, 12, 12)) == date(2026, 1, 1)
     fixed = reserve.fixed_costs(rows, FX, ["llc"], date(2026, 12, 12))
     got = {k: (v, note) for k, v, note in fixed.rows}
