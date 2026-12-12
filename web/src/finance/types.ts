@@ -241,7 +241,7 @@ export interface Reserve {
   months_covered: number | null;
   from: string;
   until: string;
-  fixed: { id: string; name: string; usd: number }[];
+  fixed: { id: string; name: string; usd: number; note: string }[];
 }
 
 export type DecisionStatus = "acik" | "aksiyon" | "devam" | "tamam" | "iptal";
