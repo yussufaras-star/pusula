@@ -1261,12 +1261,19 @@
   text-align: right;
 }
 
-/* Dağıtılabilir nakit: pusula göstergesi + şelale + sabit giderler */
+/* Dağıtılabilir nakit: solda pusula göstergesi, sağda şelale ve altında sabit giderler.
+   Şelalenin açıklamaları uzun; dar üçüncü sütunda tablo taşıp sabit gider kutusunun altında kalıyordu. */
 .rz-grid {
   display: grid;
-  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr) minmax(0, 1fr);
-  gap: 24px;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: 16px 24px;
   align-items: start;
+}
+.rz-grid .fin-table {
+  width: 100%;
+}
+.rz-fixed {
+  grid-column: 2;
 }
 .rz-compass {
   text-align: center;
@@ -1339,17 +1346,12 @@
 .rz-fixed[open] summary {
   margin-bottom: 6px;
 }
-@media (max-width: 1100px) {
-  .rz-grid {
-    grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
-  }
-  .rz-fixed {
-    grid-column: 1 / -1;
-  }
-}
 @media (max-width: 640px) {
   .rz-grid {
     grid-template-columns: 1fr;
+  }
+  .rz-fixed {
+    grid-column: 1;
   }
 }
 
