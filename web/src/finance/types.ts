@@ -226,6 +226,13 @@ export interface Snapshots {
   live?: boolean;
   as_of?: string;
   stale_accounts?: { name: string; balance_at: string | null }[];
+  // Yalnız dönem sonu bilançosunda (ay / çeyrek / yıl; kaydedilmez)
+  period?: "ay" | "ceyrek" | "yil";
+  end?: string;
+  ongoing?: boolean;
+  previous_end?: string;
+  ends?: string[];
+  gaps?: string[];
 }
 
 /** Dağıtılabilir nakit: nakit − KV borç − `months` aylık sabit gider yedeği. */

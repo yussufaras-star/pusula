@@ -156,3 +156,30 @@ def test_payroll_due_adds_month_to_date_prim_to_paying_company(monkeypatch) -> N
     assert all(label != PRIM_LABEL for label, _, _ in out["tr"])
     month_end = weekly.payroll_due(object(), date(2026, 12, 31))
     assert all(label != PRIM_LABEL for rows in month_end.values() for label, _, _ in rows)
+
+
+@pytest.mark.parametrize(
+    ("period", "day", "end", "previous"),
+    [
+        ("ay", date(2026, 12, 12), date(2026, 12, 31), date(2026, 11, 30)),
+        ("ay", date(2026, 2, 3), date(2026, 2, 28), date(2026, 1, 31)),
+        ("ceyrek", date(2026, 11, 30), date(2026, 12, 31), date(2026, 9, 30)),
+        ("ceyrek", date(2026, 1, 1), date(2026, 3, 31), date(2025, 12, 31)),
+        ("yil", date(2026, 6, 15), date(2026, 12, 31), date(2025, 12, 31)),
+    ],
+)
+def test_period_end_and_previous(period, day, end, previous) -> None:
+    assert weekly.period_end(period, day) == end
+    assert weekly.previous_end(period, end) == previous
+
+
+def test_period_ends_newest_first_and_stop_at_history() -> None:
+    today = date(2026, 12, 12)
+    assert weekly.period_ends("yil", today, date(2024, 12, 31)) == [date(2026, 12, 31), date(2025, 12, 31), date(2024, 12, 31)]
+    assert weekly.period_ends("ceyrek", today, date(2026, 5, 1)) == [date(2026, 12, 31), date(2026, 9, 30), date(2026, 6, 30)]
+    assert len(weekly.period_ends("ay", today, None)) == weekly.PERIOD_COUNT["ay"]
+
+
+def test_create_week_end_must_be_in_week() -> None:
+    with pytest.raises(ValueError):
+        weekly.create_week(object(), date(2026, 11, 23), date(2026, 12, 12), end=date(2026, 11, 30))

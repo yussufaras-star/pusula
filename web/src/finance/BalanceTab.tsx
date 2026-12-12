@@ -5,7 +5,7 @@ import { StatTile } from "../components/StatTile";
 import { day, istanbulToday, money, monday, short, signed, usd, when } from "./format";
 import type { CompanyId, Meta, SectionKey, Sheet, SheetBrief, SnapshotCard, SnapshotLine, Snapshots } from "./types";
 import { LoansCard } from "./LoansCard";
-import { CompanyTag, Field, Loading, Modal, scopeIds, useFin, type TabProps } from "./ui";
+import { CompanyTag, Field, Loading, Modal, remember, scopeIds, store, useFin, type TabProps } from "./ui";
 
 const ORIGIN: Record<SnapshotLine["origin"], string> = {
   account: "hesap",
@@ -20,6 +20,23 @@ const ORIGIN: Record<SnapshotLine["origin"], string> = {
 };
 // Hafta seçicide anlık bilanço (kaydedilmez, o anki bakiyeler)
 const LIVE = "anlik";
+// Bilanço normalde ay, çeyrek ve yıl sonunda çıkarılır; haftalık takip ayrıca durur.
+type Mode = "ay" | "ceyrek" | "yil" | "hafta";
+const MODES: { key: Mode; label: string; prev: string }[] = [
+  { key: "ay", label: "Ay sonu", prev: "önceki ay sonu" },
+  { key: "ceyrek", label: "Çeyrek sonu", prev: "önceki çeyrek sonu" },
+  { key: "yil", label: "Yıl sonu", prev: "önceki yıl sonu" },
+  { key: "hafta", label: "Haftalık", prev: "önceki hafta" },
+];
+const monthYear = new Intl.DateTimeFormat("tr-TR", { month: "long", year: "numeric", timeZone: "UTC" });
+
+/** Dönem sonu seçeneğinin adı: "Kasım 2026", "Q4 2026", "2025". */
+function periodName(mode: Mode, end: string): string {
+  const d = new Date(`${end}T00:00:00Z`);
+  if (mode === "ay") return monthYear.format(d);
+  if (mode === "ceyrek") return `Q${Math.floor(d.getUTCMonth() / 3) + 1} ${d.getUTCFullYear()}`;
+  return String(d.getUTCFullYear());
+}
 const ASSET_SECTIONS: SectionKey[] = ["current_assets", "noncurrent_assets"];
 const PASSIVE_SECTIONS: SectionKey[] = ["current_liabilities", "longterm_liabilities", "equity"];
 type Catalog = Snapshots["catalog"];
@@ -28,23 +45,58 @@ const nf2 = new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 2, maximumFr
 const ratio = (v: number | null) => (v === null ? "—" : nf2.format(v));
 const pct = (v: number | null) => (v === null ? "—" : `%${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 }).format(v * 100)}`);
 
-function delta(now: number, prev: SheetBrief | null, key: keyof Omit<SheetBrief, "week">): string | undefined {
+function delta(now: number, prev: SheetBrief | null, key: keyof Omit<SheetBrief, "week">, label: string): string | undefined {
   if (!prev) return undefined;
-  return `önceki hafta ${signed(now - prev[key])}`;
+  return `${label} ${signed(now - prev[key])}`;
 }
 
 export function BalanceTab({ scope, meta, tick }: TabProps) {
+  const [mode, setMode] = useState<Mode>(() => remember<Mode>("bilanco", "ay", ["ay", "ceyrek", "yil", "hafta"]));
+  const [end, setEnd] = useState<string | null>(null);
   const [week, setWeek] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [local, setLocal] = useState(0);
   const [copied, setCopied] = useState<string | null>(null);
   const refresh = () => setLocal((n) => n + 1);
-  const live = week === LIVE;
-  const path = live ? `/api/finance/snapshots/live?company=${scope}` : `/api/finance/snapshots?company=${scope}${week ? `&week=${week}` : ""}`;
+  const periodic = mode !== "hafta";
+  const live = !periodic && week === LIVE;
+  const path = periodic
+    ? `/api/finance/snapshots/period?company=${scope}&period=${mode}${end ? `&end=${end}` : ""}`
+    : live
+      ? `/api/finance/snapshots/live?company=${scope}`
+      : `/api/finance/snapshots?company=${scope}${week ? `&week=${week}` : ""}`;
   const { data, error } = useFin<Snapshots>(path, tick + local);
-  useEffect(() => setWeek(null), [scope]);
+  useEffect(() => {
+    setWeek(null);
+    setEnd(null);
+  }, [scope]);
+  const prevLabel = MODES.find((m) => m.key === mode)!.prev;
+  const readOnly = live || periodic;
 
-  if (!data) return <Loading error={error} />;
+  const pickMode = (m: Mode) => {
+    setMode(m);
+    setEnd(null);
+    store("bilanco", m);
+  };
+  const modeSwitch = (
+    <div className="seg" role="tablist" aria-label="Bilanço dönemi">
+      {MODES.map((m) => (
+        <button key={m.key} role="tab" aria-selected={mode === m.key} onClick={() => pickMode(m.key)}>
+          {m.label}
+        </button>
+      ))}
+    </div>
+  );
+
+  // Seçilen görünümün yanıtı gelene kadar yükleniyor: dönem alanı yoksa haftalık yanıttır
+  if (!data || periodic !== Boolean(data.period) || (periodic && data.period !== mode)) {
+    return (
+      <>
+        <div className="controls">{modeSwitch}</div>
+        <Loading error={error} />
+      </>
+    );
+  }
 
   async function copySummary() {
     if (!data?.week) return;
@@ -65,6 +117,20 @@ export function BalanceTab({ scope, meta, tick }: TabProps) {
   return (
     <>
       <div className="controls">
+        {modeSwitch}
+        {periodic ? (
+          <label className="field">
+            Dönem
+            <select className="f-input" value={data.ends?.find((e) => e >= (data.end ?? "")) ?? ""} onChange={(e) => setEnd(e.target.value || null)}>
+              {(data.ends ?? []).map((e, i) => (
+                <option key={e} value={e}>
+                  {periodName(mode, e)}
+                  {i === 0 && data.ongoing ? " (devam ediyor)" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
         <label className="field">
           Hafta
           <select className="f-input" value={live ? LIVE : (data.week ?? "")} onChange={(e) => setWeek(e.target.value || null)}>
@@ -77,15 +143,18 @@ export function BalanceTab({ scope, meta, tick }: TabProps) {
             ))}
           </select>
         </label>
+        )}
         <div className="spacer" />
-        {data.snapshots.length && !live ? (
+        {data.snapshots.length && !readOnly ? (
           <button className="btn" onClick={copySummary}>
             {copied ?? "Mail özetini kopyala"}
           </button>
         ) : null}
-        <button className="btn primary" onClick={() => setCreating(true)}>
-          Yeni hafta
-        </button>
+        {periodic ? null : (
+          <button className="btn primary" onClick={() => setCreating(true)}>
+            Yeni hafta
+          </button>
+        )}
       </div>
 
       {!data.week || !headline ? (
@@ -98,6 +167,14 @@ export function BalanceTab({ scope, meta, tick }: TabProps) {
         </section>
       ) : (
         <>
+          {periodic ? (
+            <div className="banner fin-info">
+              {periodName(mode, data.end ?? "")} bilançosu · {day(data.end)}
+              {data.ongoing ? " (dönem sürüyor, bugünkü bakiyelerle)" : " gün sonu"}. Banka hareketlerinden geri hesaplandı, cüzdan ve tahsilatlar o güne kadarki son değerle; kaydedilmez.
+              {data.previous_end ? ` Kıyas: ${day(data.previous_end)}.` : ""}
+            </div>
+          ) : null}
+          {data.gaps?.length ? <div className="banner">Bu tarihte tahmini: {data.gaps.join(", ")}.</div> : null}
           {live ? (
             <div className="banner fin-info">
               Anlık bilanço · {when(data.as_of)} itibarıyla hesap bakiyeleri, cüzdanlar ve bekleyen tahsilatlarla kuruldu; kaydedilmez.
@@ -109,12 +186,12 @@ export function BalanceTab({ scope, meta, tick }: TabProps) {
           ) : null}
           {data.missing_fx.length ? <div className="banner">Kur kilitlenmemiş: {data.missing_fx.join(", ")}. Bu satırlar toplama girmedi.</div> : null}
           <div className="tiles fin-tiles">
-            <StatTile label="Aktif toplamı" value={short(data.totals.assets_usd)} expected={delta(data.totals.assets_usd, prev, "assets_usd") ?? usd(data.totals.assets_usd)} />
-            <StatTile label="Yabancı kaynaklar" value={short(data.totals.debts_usd)} expected={delta(data.totals.debts_usd, prev, "debts_usd") ?? "kısa + uzun vadeli"} />
+            <StatTile label="Aktif toplamı" value={short(data.totals.assets_usd)} expected={delta(data.totals.assets_usd, prev, "assets_usd", prevLabel) ?? usd(data.totals.assets_usd)} />
+            <StatTile label="Yabancı kaynaklar" value={short(data.totals.debts_usd)} expected={delta(data.totals.debts_usd, prev, "debts_usd", prevLabel) ?? "kısa + uzun vadeli"} />
             <StatTile
               label="Özkaynak"
               value={short(data.totals.equity_usd)}
-              expected={delta(data.totals.equity_usd, prev, "equity_usd") ?? usd(data.totals.equity_usd)}
+              expected={delta(data.totals.equity_usd, prev, "equity_usd", prevLabel) ?? usd(data.totals.equity_usd)}
               tone={data.totals.equity_usd >= 0 ? "good" : "critical"}
               badge={data.totals.equity_usd >= 0 ? "pozitif" : "negatif"}
             />
@@ -132,7 +209,7 @@ export function BalanceTab({ scope, meta, tick }: TabProps) {
               <div className="card-head">
                 <h2>Konsolide bilanço</h2>
                 <span className="hint">
-                  {data.snapshots.length} şirket · şirketler arası alacak ve borçlar elimine · USD, haftaya kilitli kurla
+                  {data.snapshots.length} şirket · şirketler arası alacak ve borçlar elimine · USD, {periodic ? "dönem sonu kuruyla" : "haftaya kilitli kurla"}
                 </span>
               </div>
               <div className="card-body">
@@ -144,7 +221,16 @@ export function BalanceTab({ scope, meta, tick }: TabProps) {
           ) : null}
 
           {data.snapshots.map((s) => (
-            <SnapshotView key={`${s.company_id}-${s.id}`} snap={s} meta={meta} catalog={data.catalog} onChanged={refresh} readOnly={live} />
+            <SnapshotView
+              key={`${s.company_id}-${s.id}`}
+              snap={s}
+              meta={meta}
+              catalog={data.catalog}
+              onChanged={refresh}
+              readOnly={readOnly}
+              note={periodic ? "dönem sonu · kaydedilmez" : undefined}
+              prevLabel={prevLabel}
+            />
           ))}
         </>
       )}
@@ -277,12 +363,16 @@ function SnapshotView({
   catalog,
   onChanged,
   readOnly = false,
+  note = "anlık · kaydedilmez",
+  prevLabel = "önceki hafta",
 }: {
   snap: SnapshotCard;
   meta: Meta;
   catalog: Catalog;
   onChanged: () => void;
   readOnly?: boolean;
+  note?: string;
+  prevLabel?: string;
 }) {
   // Kesinleşmiş ya da anlık (kaydedilmeyen) bilanço değiştirilemez
   const frozen = snap.locked || readOnly;
@@ -363,8 +453,8 @@ function SnapshotView({
           <CompanyTag id={snap.company_id} /> {company?.name}
         </h2>
         <span className="hint">
-          {readOnly ? "anlık · kaydedilmez" : snap.locked ? `kesinleşti · ${day(snap.locked_at)}` : "taslak"} · {fxText || "kur yok"}
-          {snap.previous ? ` · önceki hafta özkaynak ${usd(snap.previous.equity_usd)} (${signed(sheet.equity_usd - snap.previous.equity_usd)})` : ""}
+          {readOnly ? note : snap.locked ? `kesinleşti · ${day(snap.locked_at)}` : "taslak"} · {fxText || "kur yok"}
+          {snap.previous ? ` · ${prevLabel} özkaynak ${usd(snap.previous.equity_usd)} (${signed(sheet.equity_usd - snap.previous.equity_usd)})` : ""}
         </span>
       </div>
       <div className="card-body">
