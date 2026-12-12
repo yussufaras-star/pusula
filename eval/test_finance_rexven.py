@@ -207,6 +207,14 @@ def test_uretici_odemeleri_yalniz_supplier_payout(store):
     assert calls[-1][2]["walletId"] == "77" and calls[-1][2]["startDate"] == "2026-10-01"
 
 
+def test_ulasilamazsa_netbird_ipucu(store):
+    def routes(request, path):
+        raise httpx.ConnectTimeout("zaman aşımı", request=request)
+
+    with pytest.raises(ProviderError, match="NetBird bağlı değil"):
+        rexven.fetch(_account("2"), datetime.now(TZ), _client(routes))
+
+
 def test_netbird_yoksa_erisilemez(monkeypatch):
     monkeypatch.delenv("REXVEN_NETBIRD", raising=False)
     assert not rexven.reachable()
