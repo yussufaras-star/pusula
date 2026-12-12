@@ -29,7 +29,7 @@ from pusula.db.models import (
 from pusula.finance import analytics, recurring, tax
 from pusula.finance.fx import FxTable
 from pusula.finance.loans import LoanEntry
-from pusula.finance.reserve import RESERVE_MONTHS, RISK_SHARE, FixedCosts, buckets, reserve
+from pusula.finance.reserve import AVG_WINDOWS, RESERVE_MONTHS, RISK_SHARE, FixedCosts, buckets, reserve
 from pusula.finance.snapshot import SECTIONS, BalanceSheet, balance_sheet, line_usd, section_of
 
 ALL = "all"
@@ -458,6 +458,8 @@ def reserve_out(
         "months_covered": None if r.months_covered is None else float(r.months_covered.quantize(Decimal("0.1"))),
         "from": fixed.start,
         "until": fixed.end,
+        "avg_months": fixed.months,
+        "avg_windows": list(AVG_WINDOWS),
         "fixed": [{"id": k, "name": names.get(k, k), "usd": money(v), "note": note} for k, v, note in fixed.rows],
         "buckets": {
             "operating_usd": money(b.operating),
