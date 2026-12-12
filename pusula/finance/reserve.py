@@ -47,6 +47,9 @@ YEAR_AVG = frozenset({"reklam"})
 # Yalnız düzenli ödenen karşı tarafların sayıldığı kategoriler
 RECURRING_ONLY = frozenset({"danismanlik"})
 RECURRING_MIN = 2
+# Düzenli görünse de gelire bağlı ödenen karşı taraflar (değişken, yedeğe girmez).
+# Sky Accounting: bize gelir geldikçe onlara ödenir.
+VARIABLE_PAYEES = frozenset({"sky accounting and consulting llc"})
 
 
 @dataclass(frozen=True)
@@ -112,9 +115,11 @@ def fixed_costs(
         a, b = (year_start, year_end) if cat in YEAR_AVG else (start, end)
         if not a <= t.booked_at <= b:
             continue
+        who = _payee(t)
+        if who in VARIABLE_PAYEES:
+            continue
         usd = -fx.to_usd(t.amount, t.currency, t.booked_at)
         if cat in RECURRING_ONLY:
-            who = _payee(t)
             payees.setdefault(cat, {})[who] = payees.get(cat, {}).get(who, ZERO) + usd
             payee_months.setdefault(f"{cat}|{who}", set()).add(t.booked_at.month)
         else:
