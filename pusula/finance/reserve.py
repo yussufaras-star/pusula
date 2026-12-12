@@ -6,8 +6,8 @@ tahmini vergi, birikmiş maaş ve kart borçları zaten bu bölümdedir. Sabit
 gider, gelir dursa bile ödenmeye devam eden kategorilerin son AVG_MONTHS tam
 aylık ortalamasıdır (USD, işlem günü kuru, iadeler netleşir). Reklam satışı
 sürdürmenin tabanı sayılır ve yılın tam aylarının ortalamasıyla girer;
-danışmanlıkta yalnız düzenli ödenen karşı taraflar (pencerenin en az
-RECURRING_MIN ayında ödeme) sayılır, tek seferlik hukuk / proje ödemeleri
+danışmanlıkta yalnız düzenli ödenen karşı taraflar (pencere aylarının en az
+üçte ikisinde ödeme) sayılır, tek seferlik hukuk / proje ödemeleri
 girmez. Kargo, üretici ve vergi sabit sayılmaz: ilk ikisi satışla birlikte
 durur, vergi bilançoda borç olarak durur.
 """
@@ -64,10 +64,15 @@ RISK_SHARE = Decimal("0.2")
 YEAR_AVG = frozenset({"reklam"})
 # Yalnız düzenli ödenen karşı tarafların sayıldığı kategoriler
 RECURRING_ONLY = frozenset({"danismanlik"})
-RECURRING_MIN = 2
-# Düzenli görünse de gelire bağlı ödenen karşı taraflar (değişken, yedeğe girmez).
-# Sky Accounting: bize gelir geldikçe onlara ödenir.
-VARIABLE_PAYEES = frozenset({"sky accounting and consulting llc"})
+# Pencerenin en az bu oranındaki aylarda ödeme (3 ayda 2, 6 ayda 4)
+RECURRING_SHARE = Decimal("2") / 3
+# Düzenli görünse de sabit sayılmayan karşı taraflar (yedeğe girmez).
+# Sky Accounting: bize gelir geldikçe onlara ödenir. Startup Law: proje / dava
+# bazlı hukuk ödemeleri, rutin değil (kullanıcı kararı).
+VARIABLE_PAYEES = frozenset({"sky accounting and consulting llc", "startup law consultancy, inc"})
+# İhtiyatlı ortalama: bu pencerelerden aylık sabit gideri yüksek olan seçilir;
+# gider artınca 3 ay hızlı yakalar, düşünce 6 ay yedeğin hemen küçülmesini önler.
+AVG_WINDOWS = (3, 6)
 
 
 @dataclass(frozen=True)
@@ -76,6 +81,7 @@ class FixedCosts:
     end: date
     rows: tuple[tuple[str, Decimal, str], ...]  # (kategori, aylık ortalama USD, not), büyükten küçüğe
     monthly: Decimal
+    months: int = AVG_MONTHS  # ortalama penceresi (ay)
 
 
 @dataclass(frozen=True)
@@ -104,7 +110,7 @@ def year_window(on: date) -> tuple[date, date]:
     return end.replace(month=1, day=1), end
 
 
-def load_start(on: date, months: int = AVG_MONTHS) -> date:
+def load_start(on: date, months: int = max(AVG_WINDOWS)) -> date:
     """Hesap için yüklenmesi gereken en eski hareket günü."""
     return min(window(on, months)[0], year_window(on)[0])
 
@@ -144,7 +150,8 @@ def fixed_costs(
         else:
             total[cat] = total.get(cat, ZERO) + usd
     for cat, by_payee in payees.items():
-        total[cat] = sum((v for who, v in by_payee.items() if len(payee_months[f"{cat}|{who}"]) >= RECURRING_MIN), ZERO)
+        need = months * RECURRING_SHARE
+        total[cat] = sum((v for who, v in by_payee.items() if len(payee_months[f"{cat}|{who}"]) >= need), ZERO)
 
     def row(cat: str, v: Decimal) -> tuple[str, Decimal, str]:
         if cat in YEAR_AVG:
@@ -152,7 +159,16 @@ def fixed_costs(
         return cat, v / months, "yalnız düzenli ödenenler" if cat in RECURRING_ONLY else ""
 
     rows = tuple(sorted((row(k, v) for k, v in total.items() if v > 0), key=lambda r: -r[1]))
-    return FixedCosts(start, end, rows, sum((r[1] for r in rows), ZERO))
+    return FixedCosts(start, end, rows, sum((r[1] for r in rows), ZERO), months)
+
+
+def prudent_fixed_costs(
+    txs: Iterable[FinTransaction], fx: FxTable, scope: Sequence[str], on: date
+) -> FixedCosts:
+    """AVG_WINDOWS pencerelerinden aylık sabit gideri en yüksek olanı (eşitlikte kısa pencere)."""
+    txs = list(txs)
+    options = [fixed_costs(txs, fx, scope, on, m) for m in AVG_WINDOWS]
+    return max(options, key=lambda f: (f.monthly, -f.months))
 
 
 @dataclass(frozen=True)
