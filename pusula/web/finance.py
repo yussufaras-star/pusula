@@ -503,6 +503,46 @@ def _stale_accounts(accounts: list[FinAccount], scope: list[str], now: datetime)
     ]
 
 
+@router.get("/snapshots/period")
+def snapshot_period(company: str = views.ALL, period: str = "ay", end: str | None = None) -> Any:
+    """Ay / çeyrek / yıl sonu bilançosu ve önceki dönem sonuyla kıyas. Haftalık
+    bilançonun aynı yoluyla, dönem sonu bakiyeleri hareketlerden geri hesaplanarak
+    kurulur ve işlem geri alınır (kaydedilmez). İçinde bulunulan dönem bugünle."""
+    if period not in weekly.PERIODS:
+        raise HTTPException(status_code=400, detail="Dönem ay, ceyrek ya da yil olmalı")
+    now = _now()
+    today = now.date()
+    with connect() as conn:
+        companies = store.load_companies(conn)
+        scope = _scope(company, companies)
+        starts = weekly.history_starts(conn)
+        since = min((starts[c] for c in scope if c in starts), default=None)
+        ends = weekly.period_ends(period, today, since)
+        chosen = weekly.period_end(period, _day(end, "Dönem sonu") or today)
+        previous = weekly.previous_end(period, chosen)
+        try:
+            ids = set(weekly.period_sheets(conn, scope, [previous, chosen], today))
+            _, snaps, lines = _snapshot_data(conn)
+            gaps = weekly.history_gaps(conn, scope, min(chosen, today))
+        finally:
+            conn.rollback()
+    built = [s for s in snaps if s.id in ids]
+    week = max((s.week_date for s in built), default=None)
+    view = views.snapshots_view(built, lines, scope, week)
+    return jsonable_encoder(
+        {
+            **view,
+            "period": period,
+            "end": min(chosen, today),
+            "ongoing": chosen > today,
+            "previous_end": previous,
+            "ends": ends,
+            "gaps": gaps,
+            "as_of": now,
+        }
+    )
+
+
 @router.get("/snapshots/live")
 def snapshot_live(company: str = views.ALL) -> Any:
     """Anlık bilanço: bu haftanın bilançosu güncel bakiyelerle kurulur, okunur ve

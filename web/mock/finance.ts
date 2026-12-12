@@ -543,6 +543,28 @@ export function mockFinance(method: string, url: string): unknown {
     };
   }
 
+  // Dönem sonu bilançosu: son iki hafta dönem sonu ve önceki dönem sonu yerine
+  if (path === "/api/finance/snapshots/period") {
+    const inScope = SNAPSHOTS.filter((s) => ids.includes(s.company_id));
+    const weeks = [...new Set(inScope.map((s) => s.week_date))].sort().reverse();
+    const cards = inScope.filter((s) => s.week_date === weeks[0]);
+    const multi = ids.length > 1;
+    const linesOf = (list: SnapshotCard[]) => list.flatMap((c) => c.lines);
+    const tot = sheetOf(linesOf(cards), multi);
+    const prev = weeks[1] ? brief(weeks[1], sheetOf(linesOf(inScope.filter((s) => s.week_date === weeks[1])), true)) : null;
+    const period = q.get("period") ?? "ay";
+    const ends = period === "yil" ? ["2026-12-31", "2025-12-31"] : period === "ceyrek" ? ["2026-12-31", "2026-09-30", "2026-06-30"] : ["2026-10-31", "2026-09-30", "2026-08-31"];
+    return {
+      weeks: weeks.slice(0, 2), week: weeks[0] ?? null, snapshots: cards,
+      consolidated: multi && cards.length ? sheetOf(linesOf(cards), true) : null,
+      previous_consolidated: multi ? prev : null,
+      totals: { assets_usd: tot.assets_usd, debts_usd: tot.debts_usd, equity_usd: tot.equity_usd },
+      missing_fx: [], catalog: CATALOG,
+      period, end: q.get("end") ?? ends[0], ongoing: !q.get("end"), previous_end: ends[1], ends, gaps: [],
+      as_of: new Date().toISOString(),
+    };
+  }
+
   if (path === "/api/finance/snapshots/summary") {
     return { text: "12 Eki 2026 haftalık finans özeti\n\nKONSOLİDE\nAktifler: $498.120\nPasifler: $86.400\nNet: $411.720\n" };
   }

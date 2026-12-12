@@ -50,6 +50,7 @@ def create_week(
     copy_previous: bool = True,
     include_intercompany: bool = False,
     refresh: bool = False,
+    end: date | None = None,
 ) -> list[int]:
     """Yeni hafta: hesap bakiyeleri + açık planlı kalemler + cüzdanlar + ödeme
     kuruluşunda bekleyen tahsilat + tahmini vergi + birikmiş maaş ve prim +
@@ -62,11 +63,15 @@ def create_week(
     kayıtlarındaki net transferler (bilanço tarihine kadar) şirketler arası
     alacak / borç satırı olur. refresh: o haftanın kilitlenmemiş bilançoları
     yerinde yeniden kurulur (elle satırlar aynı etiketli otomatik satırın
-    yerine geçer), kilitli olanlar atlanır.
+    yerine geçer), kilitli olanlar atlanır. end: bilanço tarihi pazar değil
+    de haftanın başka bir günüyse (ay / çeyrek / yıl sonu).
     """
     if week_date.isoweekday() != 1:
         raise ValueError("Hafta pazartesi olmalı")
-    end = week_end(week_date)
+    if end is None:
+        end = week_end(week_date)
+    elif not week_date <= end <= week_end(week_date):
+        raise ValueError("Bilanço tarihi haftanın içinde olmalı")
     past = end < today
     as_of = end if past else None
     year_first = date(end.year, 1, 1)
@@ -200,6 +205,117 @@ def create_closed_week(conn: psycopg.Connection, today: date, week_date: date | 
     todo = [c for c in auto_companies(conn) if c not in have]
     ids = create_week(conn, week, today, todo) if todo else []
     return {"week_date": week, "created": todo, "ids": ids, "skipped": sorted(have)}
+
+
+def rebuild_history(conn: psycopg.Connection, today: date, since: date | None = None) -> dict[str, int]:
+    """Geçmiş haftalar bugünkü hesapla yeniden: kilitlenmemiş bilançolar yerinde
+    kurulur (elle satırlar kalır), aktif hesabı olup o hafta bilançosu olmayan
+    şirkete, hareketleri başladıktan sonraki haftalarda bilanço açılır. since
+    verilmezse en eski bilançonun haftasından."""
+    snaps = store.load_snapshots(conn)
+    week = since or min((s.week_date for s in snaps), default=last_closed_week(today))
+    week -= timedelta(days=week.weekday())
+    starts = history_starts(conn)
+    wanted = [c for c in auto_companies(conn) if c in starts]
+    report = {"refreshed": 0, "created": 0}
+    while week <= last_closed_week(today):
+        have = {s.company_id for s in store.load_snapshots(conn) if s.week_date == week}
+        report["refreshed"] += len(create_week(conn, week, today, refresh=True)) if have else 0
+        todo = [c for c in wanted if c not in have and starts[c] <= week_end(week)]
+        report["created"] += len(create_week(conn, week, today, todo)) if todo else 0
+        conn.commit()
+        week += timedelta(days=7)
+    return report
+
+
+def history_starts(conn: psycopg.Connection) -> dict[str, date]:
+    """Şirket başına ilk banka hareketinin tarihi."""
+    rows = conn.execute(
+        "SELECT a.company_id, MIN(t.booked_at) FROM fin_transactions t"
+        " JOIN fin_accounts a ON a.id = t.account_id GROUP BY a.company_id"
+    ).fetchall()
+    return {company: first for company, first in rows}
+
+
+# --- dönem sonu bilançosu ------------------------------------------------------------
+# Bilanço normalde ay, çeyrek ve yıl sonunda çıkarılır. Dönem sonu bakiyeleri
+# hareketlerden geri hesaplanır (haftalık bilançodaki gibi); kaydedilmez.
+PERIODS = ("ay", "ceyrek", "yil")
+PERIOD_COUNT = {"ay": 24, "ceyrek": 8, "yil": 5}
+# Cüzdan bakiyesi bilanço gününden bu kadar eskiyse uyarı (tarama her gün)
+WALLET_STALE_DAYS = 1
+
+
+def period_start(period: str, day: date) -> date:
+    if period == "ay":
+        return day.replace(day=1)
+    if period == "ceyrek":
+        return date(day.year, (day.month - 1) // 3 * 3 + 1, 1)
+    return date(day.year, 1, 1)
+
+
+def period_end(period: str, day: date) -> date:
+    """'day'i içeren dönemin son günü."""
+    start = period_start(period, day)
+    months = {"ay": 1, "ceyrek": 3, "yil": 12}[period]
+    month = start.month - 1 + months
+    return date(start.year + month // 12, month % 12 + 1, 1) - timedelta(days=1)
+
+
+def previous_end(period: str, end: date) -> date:
+    return period_start(period, end) - timedelta(days=1)
+
+
+def period_ends(period: str, today: date, since: date | None) -> list[date]:
+    """Seçilebilir dönem sonları, yeniden eskiye; ilki içinde bulunulan dönem.
+    since (en eski hareket) öncesine inilmez."""
+    out = [period_end(period, today)]
+    while len(out) < PERIOD_COUNT[period]:
+        prev = previous_end(period, out[-1])
+        if since is not None and prev < since:
+            break
+        out.append(prev)
+    return out
+
+
+def period_sheets(
+    conn: psycopg.Connection, company_ids: Sequence[str], ends: Sequence[date], today: date
+) -> list[int]:
+    """Her tarih için bilanço kurulur (o haftanın kayıtlı bilançosu yerine).
+    Çağıran işlemi geri almalı: hiçbir şey kaydedilmez."""
+    wanted = set(auto_companies(conn))
+    ids: list[int] = []
+    for end in ends:
+        day = min(end, today)
+        week = day - timedelta(days=day.weekday())
+        conn.execute("DELETE FROM fin_snapshots WHERE week_date = %s", (week,))
+        ids += create_week(conn, week, today, [c for c in company_ids if c in wanted], end=day)
+    return ids
+
+
+def history_gaps(conn: psycopg.Connection, company_ids: Sequence[str], day: date) -> list[str]:
+    """'day' tarihinde bakiyesi tahmin olan kaynaklar: ekstre / Rexven hesabının
+    hareketleri o günden sonra başlıyor, cüzdan bakiyesi o güne yok ya da eski.
+    API hesapları açılıştan bu yana çekildiği için listelenmez."""
+    gaps = []
+    rows = conn.execute(
+        """SELECT a.name, MIN(t.booked_at) FROM fin_accounts a
+           JOIN fin_transactions t ON t.account_id = a.id
+           WHERE a.active AND a.company_id = ANY(%s) AND a.provider IN ('csv', 'manual', 'rexven')
+           GROUP BY a.id, a.name HAVING MIN(t.booked_at) > %s ORDER BY a.name""",
+        (list(company_ids), day),
+    ).fetchall()
+    gaps += [f"{name} (hareketler {first:%d.%m.%Y} sonrası)" for name, first in rows]
+    first, last = conn.execute(
+        "SELECT MIN(as_of), MAX(as_of) FILTER (WHERE as_of <= %s) FROM fin_wallets WHERE company_id = ANY(%s)",
+        (day, list(company_ids)),
+    ).fetchone()
+    if first and first > day:
+        gaps.append(f"Rexven cüzdanları ({first:%d.%m.%Y} öncesi yok)")
+    elif last and (day - last).days > WALLET_STALE_DAYS:
+        # Banka bakiyesi o günün, üretici borcu daha eski: aradaki ödemeler kasadan düşmüş, borçtan düşmemiş
+        gaps.append(f"Rexven cüzdanları {last:%d.%m.%Y} tarihli (bilanço gününe {(day - last).days} gün eski)")
+    return gaps
 
 
 def refresh_closed_week(conn: psycopg.Connection, today: date) -> list[int]:

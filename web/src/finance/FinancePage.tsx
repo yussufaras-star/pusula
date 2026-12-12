@@ -21,7 +21,7 @@ import type { Meta, Scope, SyncReport } from "./types";
 import { linkParams, Loading, PRESETS, presetRange, remember, store, type Preset, type TabProps } from "./ui";
 
 // Sekmeler finans işinin ritmine göre: her gün Genel ve Uyarılar, her hafta Ödeme planı,
-// her ay Nakit akışı, Kârlılık, Bilanço ve Vergi. Kararlar Genel'de, düzenli ödemeler
+// her ay Nakit akışı, Kârlılık, Bilanço (ay / çeyrek / yıl sonu; haftalık takip ayrıca) ve Vergi. Kararlar Genel'de, düzenli ödemeler
 // Ödeme planı'nda (projeksiyonun altında). Şirketler arası transferler Nakit akışı'nda kategori süzgeciyle.
 export type FinanceTab = "genel" | "seyir" | "akis" | "karlilik" | "projeksiyon" | "personel" | "bilanco" | "vergi" | "uyarilar" | "hesaplar";
 
@@ -31,7 +31,7 @@ const RHYTHM: Record<FinanceTab, string> = {
   seyir: "Günlük",
   uyarilar: "Günlük",
   projeksiyon: "Haftalık",
-  bilanco: "Haftalık",
+  bilanco: "Aylık",
   akis: "Aylık",
   karlilik: "Aylık",
   vergi: "Aylık",
@@ -46,7 +46,7 @@ const TITLES: Record<FinanceTab, [string, string]> = {
   karlilik: ["Platform kârlılığı", "Etsy, Amazon ve Trendyol: ürün ve kargo marjı, üreticiye göre kırılım"],
   personel: ["Maaş ve prim pusulası", "2027 maaşları, zam özeti, prim ve kurallar"],
   projeksiyon: ["Ödeme planı", "Planlı alacak ve borçlarla kasa seyri; geçmişte bulunan düzenli ödemeler ve abonelikler"],
-  bilanco: ["Haftalık bilanço", "Şirket başına aktif ve pasif"],
+  bilanco: ["Bilanço", "Borçlarla birlikte net varlık: ay, çeyrek ve yıl sonu ya da haftalık"],
   vergi: ["Cüzdan ve vergi", "LLC: satıcı ve üretici cüzdanları, yılın kârı ve yapıya göre ABD vergisi"],
   uyarilar: ["Uyarılar", "Yeni abonelik, olağan dışı transfer ve Rexven'e işlenmemiş üretici ödemesi"],
   hesaplar: ["Hesaplar", "Banka bağlantıları ve ekstre yükleme"],
