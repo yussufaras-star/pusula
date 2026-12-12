@@ -1,6 +1,7 @@
 """Dağıtılabilir nakit: kasadaki para − kısa vadeli borçlar − 6 aylık sabit gider yedeği.
 
 Kısa vadeli borçlar bilançodan gelir; satıcı cüzdanları (alınan avans),
+üretici bakiyeleri (ticari borç),
 tahmini vergi, birikmiş maaş ve kart borçları zaten bu bölümdedir. Sabit
 gider, gelir dursa bile ödenmeye devam eden kategorilerin son AVG_MONTHS tam
 aylık ortalamasıdır (USD, işlem günü kuru, iadeler netleşir). Kargo, üretici,

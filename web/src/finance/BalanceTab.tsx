@@ -281,7 +281,7 @@ function ReserveCard({ r }: { r: Reserve }) {
                 <tr>
                   <td>
                     − Kısa vadeli borçlar
-                    <div className="muted">satıcı cüzdanları, tahmini vergi, birikmiş maaş, kart borcu dahil</div>
+                    <div className="muted">satıcı cüzdanları, üretici bakiyeleri, tahmini vergi, birikmiş maaş, kart borcu dahil</div>
                   </td>
                   <td className="num">{usd(-r.current_debt_usd)}</td>
                 </tr>
