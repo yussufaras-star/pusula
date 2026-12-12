@@ -1,4 +1,4 @@
-"""Aylık sonuç: o ay gelen, giden ve kabaca kâr (konsolide, dolar).
+"""Gelir tablosu (Genel'deki kart): o ay gelir, gider ve kabaca kâr (konsolide, dolar).
 
 Gelirler
 - Hizmet satış gelirleri: CRM'de kazanılan satışlar (Premium, Plus, Re-Co, Kamp, danışmanlık),

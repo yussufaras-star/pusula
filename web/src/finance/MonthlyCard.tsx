@@ -25,10 +25,10 @@ function go(href: string | null) {
 export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
   const [pick, setPick] = useState<string | null>(null);
   const { data, error } = useFin<MonthlyResult>(`/api/finance/monthly${pick ? `?month=${pick}` : ""}`, tick);
-  if (!data) return error ? <div className="banner error">Aylık sonuç alınamadı: {error.message}</div> : null;
+  if (!data) return error ? <div className="banner error">Gelir tablosu alınamadı: {error.message}</div> : null;
   const h = data.hizmet;
   const p = data.platform;
-  const title = `Aylık sonuç · ${month(data.month)}${data.devam ? " (devam ediyor)" : ""}`;
+  const title = `Gelir tablosu · ${month(data.month)}${data.devam ? " (devam ediyor)" : ""}`;
   // aylar yeniden eskiye: önceki ay listede sonraki sırada.
   const at = data.aylar.indexOf(data.month);
   const older = at >= 0 ? data.aylar[at + 1] : undefined;
@@ -63,7 +63,7 @@ export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
       </div>
       <section className="card">
         <div className="card-head month-head">
-          <h2>Aylık sonuç</h2>
+          <h2>Gelir tablosu</h2>
           <div className="month-step" data-share-skip>
             <button className="btn" disabled={!older} onClick={() => older && setPick(older)} aria-label="Önceki ay">
               ‹
@@ -85,6 +85,7 @@ export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
           <ShareButton finans buyuk kart="aylik-sonuc" baslik={title} />
         </div>
         <div className="card-body">
+          <p className="muted fin-purpose">Hız göstergesi: bu ay işimiz kâr etti mi? Satıcı cüzdan parası gelir sayılmaz, platformdan yalnız bize kalan marj.</p>
           <div className="fin-split">
             <div>
               <h3 className="fin-h3">Gelirler</h3>

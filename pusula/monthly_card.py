@@ -1,4 +1,4 @@
-"""Aylık sonuç kartı (Finans > Genel'deki gelen / giden / kabaca kâr) görseli: HTML → PNG.
+"""Gelir tablosu kartı (Finans > Genel'deki gelir / gider / kabaca kâr) görseli: HTML → PNG.
 
 Sabah işi Cliq'e bunu gönderir; paneldeki kartla aynı satırlar, aynı sıra.
 """
@@ -26,7 +26,7 @@ def month_name(r: dict[str, Any]) -> str:
 
 
 def title(r: dict[str, Any]) -> str:
-    return f"Aylık sonuç · {month_name(r)}{' (devam ediyor)' if r['devam'] else ''}"
+    return f"Gelir tablosu · {month_name(r)}{' (devam ediyor)' if r['devam'] else ''}"
 
 
 def _row(label: str, value: float | None, note: str = "", strong: bool = False, neg: bool = False) -> str:
@@ -88,15 +88,16 @@ tr.sub-row td {{ padding-top: 10px; }}
 .foot {{ padding: 10px 28px 14px; font-size: 11.5px; color: {MUTED}; background: #f8f9fc; }}
 </style></head><body><div class="card" id="card">
   <div class="top">
-    <div class="t">Aylık sonuç · tüm şirketler</div>
+    <div class="t">Gelir tablosu · tüm şirketler</div>
     <div class="d">{escape(month_name(r))}</div>
     <div class="s">{escape(state)}</div>
     <div class="kpis">
-      <div class="kpi"><div class="v">{usd(r["gelir"])}</div><div class="l">gelen (gelir)</div></div>
-      <div class="kpi"><div class="v">{usd(r["gider"])}</div><div class="l">giden (gider)</div></div>
+      <div class="kpi"><div class="v">{usd(r["gelir"])}</div><div class="l">gelir</div></div>
+      <div class="kpi"><div class="v">{usd(r["gider"])}</div><div class="l">gider</div></div>
       <div class="kpi"><div class="v">{usd(r["kar"], sign=True)}</div><div class="l">kabaca kâr · {escape(margin)}</div></div>
     </div>
   </div>
+  <div class="note" style="padding:12px 28px 0;margin:0">Hız göstergesi: bu ay işimiz kâr etti mi? Satıcı cüzdan parası gelir sayılmaz, platformdan yalnız bize kalan marj.</div>
   <div class="section"><div class="h">Gelirler</div><table>{"".join(income)}</table></div>
   <div class="section"><div class="h">Giderler</div><table>{"".join(expense)}</table>{f'<div class="note">{loose}</div>' if loose else ""}</div>
   <div class="foot" style="border-top:3px solid {kar_color}">Tutarlar USD, işlem gününün kuruyla. Üretici, tedarikçi ve kargo ödemeleri platform marjının içinde; aktarımlar hariç · Pusula</div>

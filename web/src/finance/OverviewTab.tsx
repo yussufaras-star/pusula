@@ -8,7 +8,7 @@ import { FxNote, Loading, PRESETS, presetRange, remember, store, useFin, type Pr
 type Span = Exclude<Preset, "ozel">;
 const SPANS = PRESETS.filter((p): p is (typeof PRESETS)[number] & { key: Span } => p.key !== "ozel");
 
-/** Genel bakış: büyük nakit rakamı ve seyri, yanda şirketler ve uyarılar; altına aylık sonuç (children) gelir.
+/** Genel bakış: büyük nakit rakamı ve seyri, yanda şirketler ve uyarılar; altına gelir tablosu (children) gelir.
  * Dönem seçimi yalnız nakit seyrini ve ona bağlı rakamları etkiler; seçici o kartta durur. */
 export function OverviewTab({ scope, tick, children }: TabProps & { children?: ReactNode }) {
   const [span, setSpan] = useState<Span>(() => remember<Span>("genel.span", "6", ["3", "6", "12", "yil"]));

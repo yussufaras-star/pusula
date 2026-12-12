@@ -247,7 +247,7 @@ def own_platforms() -> dict[int, str]:
 
 
 def is_own_store_payout(company_id: str, amount: Decimal, description: str | None, counterparty: str | None) -> bool:
-    """Banka hareketi kendi mağazamızın platform hakedişi mi (aylık sonuçta hizmet satışı sayılmaz)."""
+    """Banka hareketi kendi mağazamızın platform hakedişi mi (gelir tablosunda hizmet satışı sayılmaz)."""
     if amount <= 0:
         return False
     return any(
@@ -257,7 +257,7 @@ def is_own_store_payout(company_id: str, amount: Decimal, description: str | Non
 
 
 def is_own_store_fee(company_id: str, amount: Decimal, description: str | None, counterparty: str | None) -> bool:
-    """Banka hareketi kendi mağazamızın platform ücreti mi (mağaza maliyetinde; aylık sonuçta ayrıca gider sayılmaz)."""
+    """Banka hareketi kendi mağazamızın platform ücreti mi (mağaza maliyetinde; gelir tablosunda ayrıca gider sayılmaz)."""
     if amount >= 0:
         return False
     return any(
@@ -649,7 +649,7 @@ def screen(
         c["usd"][key] += usd(amount, cur, d)
 
     def adjust(c: dict[str, Any], v: Decimal, v_usd: Decimal, kanal: str, monthly: bool) -> None:
-        # duzeltme hepsi; alt kırılımlar aylık sonuç için: kendi mağaza ve aylık (personel, bankada zaten gider)
+        # duzeltme hepsi; alt kırılımlar gelir tablosu için: kendi mağaza ve aylık (personel, bankada zaten gider)
         for key in ("duzeltme", *(("duzeltme_magaza",) if kanal == "magaza" else ()), *(("duzeltme_aylik",) if monthly else ())):
             c["native"][key] += v
             c["usd"][key] += v_usd
@@ -823,7 +823,7 @@ def screen(
         "adjustments": adjustments,
         "kargo_bank_usd": round(sum(kargo_month.values(), Decimal("0")), 2),
         "kargo_gelir_all_usd": round(sum(all_gelir.values(), Decimal("0")), 2),
-        # light: yalnız aylık kalemler (aylık sonuç kartı); kargo mutabakatı ve firma kıyasları atlanır
+        # light: yalnız aylık kalemler (gelir tablosu kartı); kargo mutabakatı ve firma kıyasları atlanır
         **({} if light else {
             "labels": label_profit(conn, start, end, platforms),
             "mutabakat": reconciliation(conn, fx, start, end, today),

@@ -1,4 +1,4 @@
-"""Aylık sonuç: ay sınırları ve ay listesi (veritabanısız)."""
+"""Gelir tablosu: ay sınırları ve ay listesi (veritabanısız)."""
 
 from datetime import date
 
@@ -36,5 +36,5 @@ def test_monthly_card_renders_rows_and_title() -> None:
         "giderler": [{"ad": "Maaş", "usd": 1200}], "kategorisiz": [], "kar": 2750,
     }
     html = monthly_card.render_html(r)
-    assert monthly_card.title(r) == "Aylık sonuç · Aralık 2026 (devam ediyor)"
+    assert monthly_card.title(r) == "Gelir tablosu · Aralık 2026 (devam ediyor)"
     assert "Premium" in html and "Maaş" in html and "Affiliate gelirleri" in html and "$300" in html and "%70" in html

@@ -22,7 +22,7 @@ import { linkParams, Loading, PRESETS, presetRange, remember, store, type Preset
 
 // Sekmeler finans işinin ritmine göre: her gün Genel ve Uyarılar, her hafta Ödeme planı,
 // her ay Nakit akışı, Kârlılık, Bilanço (ay / çeyrek / yıl sonu; haftalık takip ayrıca) ve Vergi. Kararlar Genel'de, düzenli ödemeler
-// Ödeme planı'nda (projeksiyonun altında). Şirketler arası transferler Nakit akışı'nda kategori süzgeciyle.
+// Ödeme planı'nda (projeksiyonun altında). Şirketler arası transferler Nakit akış tablosu'nda kategori süzgeciyle.
 export type FinanceTab = "genel" | "seyir" | "akis" | "karlilik" | "projeksiyon" | "personel" | "bilanco" | "vergi" | "uyarilar" | "hesaplar";
 
 // Sekmenin ritmi başlığın üstünde: ne sıklıkla bakılır
@@ -42,18 +42,18 @@ const RHYTHM: Record<FinanceTab, string> = {
 const TITLES: Record<FinanceTab, [string, string]> = {
   genel: ["Genel bakış", "Konsolide nakit, şirketler, uyarılar ve kararlar"],
   seyir: ["Seyir defteri", "Ayın ve günün finans işleri: vadeler, ödemeler, kontroller. Yaptıkça işaretle."],
-  akis: ["Nakit akışı", "Aylık giriş ve çıkış, kategoriler ve hareketler"],
+  akis: ["Nakit akış tablosu", "Yakıt göstergesi: kasaya ne girdi, ne çıktı? Satıcı cüzdan yüklemeleri dahil; kasadaki artış kâr demek değildir."],
   karlilik: ["Platform kârlılığı", "Etsy, Amazon ve Trendyol: ürün ve kargo marjı, üreticiye göre kırılım"],
   personel: ["Maaş ve prim pusulası", "2027 maaşları, zam özeti, prim ve kurallar"],
   projeksiyon: ["Ödeme planı", "Planlı alacak ve borçlarla kasa seyri; geçmişte bulunan düzenli ödemeler ve abonelikler"],
-  bilanco: ["Bilanço", "Borçlarla birlikte net varlık: ay, çeyrek ve yıl sonu ya da haftalık"],
+  bilanco: ["Bilanço", "Motor ve şasi: borçlar düşülünce net varlığımız ne, borç yükümüz sağlıklı mı?"],
   vergi: ["Cüzdan ve vergi", "LLC: satıcı ve üretici cüzdanları, yılın kârı ve yapıya göre ABD vergisi"],
   uyarilar: ["Uyarılar", "Yeni abonelik, olağan dışı transfer ve Rexven'e işlenmemiş üretici ödemesi"],
   hesaplar: ["Hesaplar", "Banka bağlantıları ve ekstre yükleme"],
 };
 
 // Tarih aralığı yalnız geçmiş veriye bakan bölümleri etkiler (Ödeme planı'nda düzenli ödemeler).
-// Genel'de dönem seçimi etkilediği kartların içinde: aylık sonuçta ay, nakit seyrinde aralık.
+// Genel'de dönem seçimi etkilediği kartların içinde: gelir tablosunda ay, nakit seyrinde aralık.
 const RANGED: FinanceTab[] = ["akis", "karlilik", "projeksiyon", "vergi"];
 
 
@@ -70,7 +70,7 @@ export function FinancePage({ tab, alerts = false }: { tab: FinanceTab; alerts?:
   const [title, sub] = TITLES[tab];
   const ranged = RANGED.includes(tab);
 
-  // Aylık sonuçtaki satırdan gelindiyse o ay ve tüm şirketler (hatırlanan seçimi değiştirmez)
+  // Gelir tablosundaki satırdan gelindiyse o ay ve tüm şirketler (hatırlanan seçimi değiştirmez)
   useEffect(() => {
     const p = linkParams();
     const a = p.get("baslangic");
