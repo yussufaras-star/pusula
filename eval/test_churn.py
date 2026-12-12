@@ -307,5 +307,5 @@ def test_price_alert_text_lists_customers() -> None:
     rows = [{"contact_id": "9", "musteri": "A B", "sahip": "Burcu Özkan", "vade": date(2026, 10, 14), "siparis_son": 40, "marj_son": 11.2}]
     text = price_alert_text(rows, "https://panel")
     assert text.startswith("*1 eski abone hâlâ premium fiyatından")
-    assert "[A B](https://crm.zoho.com/crm/tab/Contacts/9) · Burcu Özkan · paket bitti 14.10 · son 30 gün 40 sipariş, marj %11.2" in text
+    assert "[A B](https://crm.zoho.com/crm/tab/Contacts/9) · paket bitti 14.10 · son 30 gün 40 sipariş, marj %11.2" in text
     assert text.endswith("[Elde tutma › Churn](https://panel/#/elde-tutma)")

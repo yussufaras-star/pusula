@@ -68,7 +68,7 @@ vadeden sonraki siparişlerin marjı (fin_platform_order_products, USD) premium
 fiyatındaki %10 marjla kıyaslanır. Fazla marj − kaybedilen aylık abonelik = net.
 Kayıptan sonra da %15'in altında marjla alan müşteri Rexven'de hâlâ premium
 fiyatındadır: paketi Rexven'de düşürülmeli. Her finans senkronundan sonra yeni
-çıkanlar müşteri sahibine ve yöneticiye Cliq'ten bir kez bildirilir (price_notify).
+çıkanlar yalnız yöneticiye Cliq'ten bir kez bildirilir (price_notify).
 Rexven iç API'sinde paket ucu yok; fiyatı Rexven'in kestiği sipariş tutarından görürüz.
 """
 
@@ -464,7 +464,7 @@ def price_alert_text(rows: list[dict[str, Any]], panel: str | None) -> str:
              " Rexven'de paketleri hâlâ Premium görünüyor olabilir: düşürülmeli ya da yeniden abone yapılmalı."]
     for r in rows:
         lines.append(
-            f"• [{r['musteri']}](https://crm.zoho.com/crm/tab/Contacts/{r['contact_id']}) · {r.get('sahip') or 'sahipsiz'}"
+            f"• [{r['musteri']}](https://crm.zoho.com/crm/tab/Contacts/{r['contact_id']})"
             f" · paket bitti {r['vade']:%d.%m} · son {PRICE_WINDOW} gün {r['siparis_son']} sipariş, marj %{r['marj_son']}"
         )
     if panel:
@@ -473,8 +473,8 @@ def price_alert_text(rows: list[dict[str, Any]], panel: str | None) -> str:
 
 
 def price_notify(conn: Any, today: date, send: Any) -> int:
-    """Yeni "hâlâ premium fiyatında" müşterileri sahiplerine ve yöneticiye bir kez bildirir."""
-    from pusula.block_share import apply_shadow, load_sales_reps
+    """Yeni "hâlâ premium fiyatında" müşterileri yalnız yöneticiye bir kez bildirir (müşteri sahibine gitmez)."""
+    from pusula.block_share import apply_shadow
     from pusula.panel_auth import ADMIN_EMAIL
     from pusula.config import panel_url
 
@@ -487,8 +487,7 @@ def price_notify(conn: Any, today: date, send: Any) -> int:
     fresh = [r for r in flagged if (r["contact_id"], r["vade"]) not in sent]
     if not fresh:
         return 0
-    emails = {r.full_name: r.email for r in load_sales_reps() if r.email}
-    to = ",".join(sorted({ADMIN_EMAIL, *(emails[r["sahip"]] for r in fresh if r.get("sahip") in emails)}))
+    to = ADMIN_EMAIL
     body, shadow, is_shadow = apply_shadow(price_alert_text(fresh, panel_url()), to)
     send(body, shadow if is_shadow else to)
     with conn.cursor() as cur:
