@@ -439,7 +439,7 @@ def _snapshot_data(conn: Any) -> tuple[list[FinCompany], list[FinSnapshot], list
 
 def _fixed_costs(conn: Any, scope: list[str], on: date) -> tuple[reserve.FixedCosts, dict[str, str]]:
     """Dağıtılabilir nakit için `on` ayından önceki tam ayların sabit gider ortalaması."""
-    start, end = reserve.window(on)
+    start, end = reserve.load_start(on), reserve.window(on)[1]
     fixed = reserve.fixed_costs(store.load_transactions(conn, start, end), load_fx(conn, start), scope, on)
     return fixed, {c.id: c.name for c in store.load_categories(conn)}
 

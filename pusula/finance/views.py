@@ -449,7 +449,7 @@ def reserve_out(sheet: BalanceSheet, fixed: FixedCosts, names: dict[str, str]) -
         "months_covered": None if r.months_covered is None else float(r.months_covered.quantize(Decimal("0.1"))),
         "from": fixed.start,
         "until": fixed.end,
-        "fixed": [{"id": k, "name": names.get(k, k), "usd": money(v)} for k, v in fixed.rows],
+        "fixed": [{"id": k, "name": names.get(k, k), "usd": money(v), "note": note} for k, v, note in fixed.rows],
     }
 
 

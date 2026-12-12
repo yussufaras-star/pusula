@@ -4,9 +4,12 @@ Kısa vadeli borçlar bilançodan gelir; satıcı cüzdanları (alınan avans),
 üretici bakiyeleri (ticari borç),
 tahmini vergi, birikmiş maaş ve kart borçları zaten bu bölümdedir. Sabit
 gider, gelir dursa bile ödenmeye devam eden kategorilerin son AVG_MONTHS tam
-aylık ortalamasıdır (USD, işlem günü kuru, iadeler netleşir). Kargo, üretici,
-vergi ve reklam sabit sayılmaz: ilk ikisi satışla birlikte durur, vergi
-bilançoda borç olarak durur, reklam kriz anında kesilir.
+aylık ortalamasıdır (USD, işlem günü kuru, iadeler netleşir). Reklam satışı
+sürdürmenin tabanı sayılır ve yılın tam aylarının ortalamasıyla girer;
+danışmanlıkta yalnız düzenli ödenen karşı taraflar (pencerenin en az
+RECURRING_MIN ayında ödeme) sayılır, tek seferlik hukuk / proje ödemeleri
+girmez. Kargo, üretici ve vergi sabit sayılmaz: ilk ikisi satışla birlikte
+durur, vergi bilançoda borç olarak durur.
 """
 
 from __future__ import annotations
@@ -37,14 +40,20 @@ FIXED_CATEGORIES = (
     "arac",
     "depo",
     "mutfak",
+    "reklam",
 )
+# Yılın tam aylarının ortalamasıyla girenler (son 3 ay dalgalı)
+YEAR_AVG = frozenset({"reklam"})
+# Yalnız düzenli ödenen karşı tarafların sayıldığı kategoriler
+RECURRING_ONLY = frozenset({"danismanlik"})
+RECURRING_MIN = 2
 
 
 @dataclass(frozen=True)
 class FixedCosts:
     start: date
     end: date
-    rows: tuple[tuple[str, Decimal], ...]  # (kategori, aylık ortalama USD), büyükten küçüğe
+    rows: tuple[tuple[str, Decimal, str], ...]  # (kategori, aylık ortalama USD, not), büyükten küçüğe
     monthly: Decimal
 
 
@@ -67,6 +76,21 @@ def window(on: date, months: int = AVG_MONTHS) -> tuple[date, date]:
     return start, end
 
 
+def year_window(on: date) -> tuple[date, date]:
+    """`on` ayından önceki son tam ayın yılı: Ocak 1 – o ayın sonu."""
+    end = on.replace(day=1) - timedelta(days=1)
+    return end.replace(month=1, day=1), end
+
+
+def load_start(on: date, months: int = AVG_MONTHS) -> date:
+    """Hesap için yüklenmesi gereken en eski hareket günü."""
+    return min(window(on, months)[0], year_window(on)[0])
+
+
+def _payee(t: FinTransaction) -> str:
+    return " ".join((t.counterparty or t.description or "").lower().split())
+
+
 def fixed_costs(
     txs: Iterable[FinTransaction],
     fx: FxTable,
@@ -76,17 +100,35 @@ def fixed_costs(
 ) -> FixedCosts:
     """Sabit gider kategorilerinin aylık ortalaması (kapsamdaki şirketler, şirketler arası hariç)."""
     start, end = window(on, months)
+    year_start, year_end = year_window(on)
+    year_months = year_end.month
     total: dict[str, Decimal] = {}
+    payees: dict[str, dict[str, Decimal]] = {}
+    payee_months: dict[str, set[int]] = {}
     for t in txs:
-        if (
-            t.category_id in FIXED_CATEGORIES
-            and t.company_id in scope
-            and t.counterparty_company_id is None
-            and start <= t.booked_at <= end
-        ):
-            total[t.category_id] = total.get(t.category_id, ZERO) - fx.to_usd(t.amount, t.currency, t.booked_at)
-    rows = tuple(sorted(((k, v / months) for k, v in total.items() if v > 0), key=lambda r: -r[1]))
-    return FixedCosts(start, end, rows, sum((v for _, v in rows), ZERO))
+        cat = t.category_id
+        if cat not in FIXED_CATEGORIES or t.company_id not in scope or t.counterparty_company_id is not None:
+            continue
+        a, b = (year_start, year_end) if cat in YEAR_AVG else (start, end)
+        if not a <= t.booked_at <= b:
+            continue
+        usd = -fx.to_usd(t.amount, t.currency, t.booked_at)
+        if cat in RECURRING_ONLY:
+            who = _payee(t)
+            payees.setdefault(cat, {})[who] = payees.get(cat, {}).get(who, ZERO) + usd
+            payee_months.setdefault(f"{cat}|{who}", set()).add(t.booked_at.month)
+        else:
+            total[cat] = total.get(cat, ZERO) + usd
+    for cat, by_payee in payees.items():
+        total[cat] = sum((v for who, v in by_payee.items() if len(payee_months[f"{cat}|{who}"]) >= RECURRING_MIN), ZERO)
+
+    def row(cat: str, v: Decimal) -> tuple[str, Decimal, str]:
+        if cat in YEAR_AVG:
+            return cat, v / year_months, f"{year_end.year} aylık ortalaması"
+        return cat, v / months, "yalnız düzenli ödenenler" if cat in RECURRING_ONLY else ""
+
+    rows = tuple(sorted((row(k, v) for k, v in total.items() if v > 0), key=lambda r: -r[1]))
+    return FixedCosts(start, end, rows, sum((r[1] for r in rows), ZERO))
 
 
 def reserve(sheet: BalanceSheet, monthly_fixed: Decimal, months: int = RESERVE_MONTHS) -> Reserve:

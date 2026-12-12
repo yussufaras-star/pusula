@@ -42,9 +42,29 @@ def test_fixed_costs_average_only_fixed_categories():
         tx(10, "-6000", "kira", date(2026, 10, 1), cp_company="tr"),  # şirketler arası
     ]
     fixed = reserve.fixed_costs(rows, FX, ["llc"], date(2026, 12, 12))
-    assert dict(fixed.rows) == {"maas": D("3000"), "ortak": D("200")}
+    assert {k: v for k, v, _ in fixed.rows} == {"maas": D("3000"), "ortak": D("200")}
     assert fixed.monthly == D("3200")
     assert fixed.rows[0][0] == "maas"
+
+
+def test_ads_use_year_average_and_consulting_only_recurring():
+    rows = [
+        tx(1, "-1100", "reklam", date(2026, 1, 10)),  # yıl ortalamasına girer
+        tx(2, "-0", "reklam", date(2026, 6, 10)),
+        tx(3, "-100", "reklam", date(2026, 11, 10)),
+        tx(4, "-500", "reklam", date(2025, 12, 10)),  # geçen yıl
+        tx(5, "-600", "danismanlik", date(2026, 9, 3)),
+        tx(6, "-600", "danismanlik", date(2026, 11, 3)),
+        tx(7, "-45000", "danismanlik", date(2026, 11, 20)),  # tek seferlik
+    ]
+    rows[4] = rows[4].model_copy(update={"counterparty": "Muhasebeci"})
+    rows[5] = rows[5].model_copy(update={"counterparty": "MUHASEBECI "})
+    rows[6] = rows[6].model_copy(update={"counterparty": "Law Firm"})
+    assert reserve.load_start(date(2026, 12, 12)) == date(2026, 1, 1)
+    fixed = reserve.fixed_costs(rows, FX, ["llc"], date(2026, 12, 12))
+    got = {k: (v, note) for k, v, note in fixed.rows}
+    assert got["reklam"] == (D("1200") / 11, "2026 aylık ortalaması")
+    assert got["danismanlik"] == (D("400"), "yalnız düzenli ödenenler")
 
 
 def test_reserve_distributable_and_coverage():

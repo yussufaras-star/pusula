@@ -334,13 +334,16 @@ function ReserveCard({ r }: { r: Reserve }) {
                 </tr>
                 {r.fixed.map((f) => (
                   <tr key={f.id}>
-                    <td>{f.name}</td>
+                    <td>
+                      {f.name}
+                      {f.note ? <span className="muted"> · {f.note}</span> : null}
+                    </td>
                     <td className="num">{usd(f.usd)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <p className="muted fin-note">Kargo, üretici, vergi ve reklam sabit sayılmaz: ilk ikisi satışla birlikte durur, vergi borçlarda, reklam kesilebilir.</p>
+            <p className="muted fin-note">Kargo, üretici ve vergi sabit sayılmaz: ilk ikisi satışla birlikte durur, vergi borçlarda. Danışmanlıkta tek seferlik hukuk ve proje ödemeleri girmez.</p>
           </div>
         </div>
       </div>
