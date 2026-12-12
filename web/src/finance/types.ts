@@ -566,6 +566,8 @@ export interface CompassPersonPlan {
   adj: number;
   /** 2027 aylık tutar (listedeki para biriminde); pct bundan türetilir */
   amount?: number | null;
+  /** tutar net mi brüt mü (brüt: bordroda vergi öncesi, multinet hariç) */
+  basis?: "net" | "brut";
   note: string;
 }
 
@@ -589,6 +591,9 @@ export interface CompassLine {
   /** GmbH: brüt (bugün / 2027) */
   brut?: number | null;
   new_brut?: number | null;
+  /** her satırın brütü (sözleşmede tutarın kendisi): bugün / 2027 */
+  gross: number;
+  new_gross: number;
   cost_usd: number;
   cost27_usd: number;
 }
@@ -618,6 +623,8 @@ export interface CompassPerson {
   plan: CompassPersonPlan;
   /** listenin 2027 sütunu: tek para biriminde değilse null */
   pay27: { currency: string; amount: number } | null;
+  /** 2027 brüt (multinet hariç): tek para biriminde değilse null */
+  gross27: { currency: string; amount: number } | null;
   /** listenin sütunları: bugün net + prim → taban × kural × ek */
   table: {
     now_currency: string;

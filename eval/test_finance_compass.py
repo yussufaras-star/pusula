@@ -120,6 +120,29 @@ def test_amount_decision_sets_2027_pay() -> None:
     assert _person(_view([_line()], CompPlan(params=TL)))["pay27"]["amount"] == pytest.approx(130000)
 
 
+def test_gross_amount_decision() -> None:
+    # Ayarla'da brüt tutar: TR bordroda yüzde brüt hedefe göre bulunur, net de ona göre yazılır
+    line = _line(company_id="tr", kind="bordro", amount=Decimal("60000"))
+    base = _person(_view([line], CompPlan(params=TL)))
+    assert base["gross27"]["amount"] > base["pay27"]["amount"]
+    plan = CompPlan(params=TL, people={"A": PersonPlan(amount=110000, basis="brut")})
+    a = _person(_view([line], plan))
+    assert a["gross27"] == {"currency": "TRY", "amount": pytest.approx(110000, abs=1)}
+    assert a["pay27"]["amount"] < 110000
+    assert a["reasons"][0].startswith("Karar: brüt tutar 110.000")
+    # Sözleşmede brüt = net
+    c = _person(_view([_line()], CompPlan(params=TL, people={"A": PersonPlan(amount=120000, basis="brut")})))
+    assert c["pay27"]["amount"] == pytest.approx(120000, abs=1)
+
+
+def test_tr_gross_line_counts_net() -> None:
+    # Brüt girilmiş TR bordrosu: listede eline geçen (net) yazılır, brüt değil
+    gross = _line(company_id="tr", kind="bordro", basis="brut", amount=Decimal("80000"))
+    a = _person(_view([gross], CompPlan(params=TL)))
+    assert a["table"]["now_net"] < 80000
+    assert a["pay27"]["amount"] < a["gross27"]["amount"]
+
+
 def test_minimum_wage_only_person_gets_prim_and_table() -> None:
     # Tek satırı asgari ücret olan Türkiye'dedir: prim maaşa eklenir, ek zam uygulanır, tablo dolar
     prim = [{"month": date(2026, 1, 1), "person": "N", "kind": "havuz_prim", "currency": "USD", "amount": 40.0}]

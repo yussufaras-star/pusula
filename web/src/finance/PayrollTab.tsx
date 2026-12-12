@@ -240,7 +240,7 @@ function PersonRow({ p, open, onToggle, onEdit }: { p: PayrollPerson; open: bool
   );
 }
 
-function PayrollForm({ line, meta, onClose, onSaved }: { line: Partial<PayrollLine>; meta: Meta; onClose: () => void; onSaved: () => void }) {
+export function PayrollForm({ line, meta, onClose, onSaved }: { line: Partial<PayrollLine>; meta: Meta; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState({
     person: line.person ?? "",
     unit: line.unit ?? "",

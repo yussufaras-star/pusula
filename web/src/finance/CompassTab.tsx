@@ -3,8 +3,8 @@ import { Fragment, useState, type ChangeEvent } from "react";
 import { api, ApiError } from "../api";
 import { StatTile } from "../components/StatTile";
 import { COMPANY_SHORT, money, short, usd, when } from "./format";
-import { PayrollTab } from "./PayrollTab";
-import type { CompanyId, CompassMarket, CompassParams, CompassPayload, CompassPerson, CompassPersonPlan } from "./types";
+import { PayrollForm, PayrollTab } from "./PayrollTab";
+import type { CompanyId, CompassMarket, CompassParams, CompassPayload, CompassPerson, CompassPersonPlan, PayrollLine, PayrollPayload } from "./types";
 import { CompanyTag, Field, FxNote, Loading, Modal, useFin, type TabProps } from "./ui";
 
 const nf = (d: number) => new Intl.NumberFormat("tr-TR", { maximumFractionDigits: d });
@@ -25,7 +25,9 @@ const VIEWS: { key: View; label: string }[] = [
 export function CompassTab(props: TabProps) {
   const { scope, tick } = props;
   const [local, setLocal] = useState(0);
-  const [editing, setEditing] = useState<CompassPerson | null>(null);
+  // Ayarla: kişi adıyla tutulur ki kayıttan sonra güncel satırı açılsın; lineEdit açıkken bugünkü ödeme satırı düzenlenir
+  const [editing, setEditing] = useState<string | null>(null);
+  const [lineEdit, setLineEdit] = useState<Partial<PayrollLine> | null>(null);
   const [view, setView] = useState<View>("list");
   const { data, error } = useFin<CompassPayload>(`/api/finance/compass?company=${scope}`, tick + local);
   if (!data) return <Loading error={error} />;
@@ -42,6 +44,7 @@ export function CompassTab(props: TabProps) {
   }
 
   const t = data.totals;
+  const editP = editing ? data.people.find((p) => p.person === editing) : undefined;
 
   return (
     <>
@@ -97,7 +100,7 @@ export function CompassTab(props: TabProps) {
       {view === "list" ? (
         <PlanList
           data={data}
-          onEdit={setEditing}
+          onEdit={(p) => setEditing(p.person)}
           onAdj={async (p, adj) => {
             const people = { ...data.plan_people };
             const next = { ...(people[p.person] ?? { pct: null, amount: null, adj: 0, note: "" }), adj };
@@ -143,14 +146,27 @@ export function CompassTab(props: TabProps) {
         </>
       ) : null}
 
-      {editing ? (
+      {lineEdit ? (
+        <PayrollForm
+          line={lineEdit}
+          meta={props.meta}
+          onClose={() => setLineEdit(null)}
+          onSaved={() => {
+            setLineEdit(null);
+            reload();
+          }}
+        />
+      ) : editP ? (
         <PersonPlanForm
-          person={editing}
+          person={editP}
+          year={data.year}
+          tick={tick + local}
+          onEditLine={setLineEdit}
           onClose={() => setEditing(null)}
           onSave={async (plan) => {
             const people = { ...data.plan_people };
-            if (plan.pct === null && plan.amount == null && !plan.adj && !plan.note) delete people[editing.person];
-            else people[editing.person] = plan;
+            if (plan.pct === null && plan.amount == null && !plan.adj && !plan.note) delete people[editP.person];
+            else people[editP.person] = plan;
             await savePlan(data.params, people);
             setEditing(null);
           }}
@@ -1320,18 +1336,107 @@ function MentorKpi({ data }: { data: CompassPayload }) {
 // --- kişiye özel karar ----------------------------------------------------------------
 
 type PlanMode = "kural" | "yuzde" | "tutar";
+type Basis = "net" | "brut";
 
-function PersonPlanForm({ person, onClose, onSave }: { person: CompassPerson; onClose: () => void; onSave: (p: CompassPersonPlan) => Promise<void> }) {
+/** Ayarla penceresinin üstü: kişinin bugünkü ödeme satırları, net ve brüt; satır düzenlenir / eklenir. */
+function CurrentPay({ person, tick, onEditLine }: { person: string; tick: number; onEditLine: (l: Partial<PayrollLine>) => void }) {
+  const { data, error } = useFin<PayrollPayload>("/api/finance/payroll?company=all", tick);
+  if (!data) return <Loading error={error} />;
+  const lines = data.people.find((x) => x.person === person)?.lines ?? [];
+  const first = lines[0];
+  return (
+    <>
+      <h3 className="cp-sub">Bugün</h3>
+      {lines.length ? (
+        <div className="table-wrap">
+          <table className="board fin-table">
+            <thead>
+              <tr>
+                <th>Ödeme</th>
+                <th className="num">Girilen</th>
+                <th className="num">Net</th>
+                <th className="num">Brüt</th>
+                <th className="num">Multinet</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((l) => (
+                <tr key={l.id}>
+                  <td>
+                    <CompanyTag id={l.company_id} /> {l.kind === "bordro" ? "Bordro" : "Sözleşme"}
+                    {l.label ? <span className="muted"> · {l.label}</span> : null}
+                  </td>
+                  <td className="num">
+                    {money(l.amount, l.currency)}
+                    {l.kind === "bordro" ? <span className="muted"> {l.basis === "brut" ? "brüt" : "net"}</span> : null}
+                  </td>
+                  <td className="num">{money(l.net, l.currency)}</td>
+                  <td className="num">{money(l.brut, l.currency)}</td>
+                  <td className="num">{l.meal ? money(l.meal, "TRY") : "—"}</td>
+                  <td>
+                    <button className="btn sm" onClick={() => onEditLine(l)}>
+                      Düzenle
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="muted">Aktif ödeme satırı yok.</p>
+      )}
+      <div className="controls">
+        <button className="btn sm" onClick={() => onEditLine({ person, unit: first?.unit ?? "", c_level: first?.c_level ?? false, start_date: first?.start_date ?? null })}>
+          Ödeme satırı ekle
+        </button>
+        <span className="muted">Birim, işe giriş, şirket, tür, tutar, net/brüt, multinet, etiket, C-Level ve aktiflik satırdan değişir.</span>
+      </div>
+    </>
+  );
+}
+
+function PersonPlanForm({
+  person,
+  year,
+  tick,
+  onEditLine,
+  onClose,
+  onSave,
+}: {
+  person: CompassPerson;
+  year: number;
+  tick: number;
+  onEditLine: (l: Partial<PayrollLine>) => void;
+  onClose: () => void;
+  onSave: (p: CompassPersonPlan) => Promise<void>;
+}) {
   const pay = person.pay27;
+  const gross = person.gross27;
   const p0 = person.plan;
-  const [mode, setMode] = useState<PlanMode>(p0.amount != null && pay ? "tutar" : p0.pct !== null ? "yuzde" : "kural");
+  const b0: Basis = p0.basis ?? "net";
+  const current = (b: Basis) => (b === "brut" ? gross : pay);
+  const initial = (b: Basis) => {
+    const c = current(b);
+    return p0.amount != null && b0 === b ? String(p0.amount) : c ? String(Math.round(c.amount)) : "";
+  };
+  const [mode, setMode] = useState<PlanMode>(p0.amount != null && current(b0) ? "tutar" : p0.pct !== null ? "yuzde" : "kural");
+  const [basis, setBasisState] = useState<Basis>(current(b0) ? b0 : pay ? "net" : "brut");
   const [pctIn, setPct] = useState(p0.pct === null ? "" : String(Math.round(p0.pct * 1000) / 10));
-  const [amountIn, setAmount] = useState(p0.amount != null ? String(p0.amount) : pay ? String(Math.round(pay.amount)) : "");
+  const [amountIn, setAmount] = useState(initial(basis));
   const [adj, setAdj] = useState(p0.adj ? String(p0.adj * 100) : "");
   const [note, setNote] = useState(p0.note);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const num = (s: string) => Number(s.replace(/\./g, "").replace(",", "."));
+  const target = current(basis);
+  const tr = target?.currency === "TRY";
+
+  function setBasis(b: Basis) {
+    setBasisState(b);
+    setAmount(initial(b));
+  }
 
   async function save() {
     const plan: CompassPersonPlan = { pct: null, adj: 0, amount: null, note: note.trim() };
@@ -1344,6 +1449,7 @@ function PersonPlanForm({ person, onClose, onSave }: { person: CompassPerson; on
       const v = num(amountIn);
       if (!(v > 0)) return setErr("Tutar girin");
       plan.amount = v;
+      plan.basis = basis;
     }
     setBusy(true);
     setErr(null);
@@ -1361,17 +1467,31 @@ function PersonPlanForm({ person, onClose, onSave }: { person: CompassPerson; on
     { key: "tutar", label: "Tutar" },
   ];
   return (
-    <Modal title={`${person.person}: zam kararı`} onClose={onClose}>
+    <Modal title={`${person.person}: maaş ayarı`} onClose={onClose} wide>
+      <CurrentPay person={person.person} tick={tick} onEditLine={onEditLine} />
+
+      <h3 className="cp-sub">{year} kararı</h3>
       <p className="muted">
-        Şu an: {pay ? `${money(pay.amount, pay.currency)} / ay` : "birden çok para birimi"} · {pct(person.rate_tl ?? person.rate)} zam
+        Şu an: {pay ? `${money(pay.amount, pay.currency)} net` : "birden çok para birimi"}
+        {gross ? ` · ${money(gross.amount, gross.currency)} brüt` : ""} / ay · {pct(person.rate_tl ?? person.rate)} zam
       </p>
       <div className="seg" role="tablist" aria-label="Karar türü">
         {MODES.map((m) => (
-          <button key={m.key} role="tab" aria-selected={mode === m.key} disabled={m.key === "tutar" && !pay} onClick={() => setMode(m.key)}>
+          <button key={m.key} role="tab" aria-selected={mode === m.key} disabled={m.key === "tutar" && !pay && !gross} onClick={() => setMode(m.key)}>
             {m.label}
           </button>
         ))}
       </div>
+      {mode === "tutar" ? (
+        <div className="seg" role="tablist" aria-label="Net / brüt">
+          <button role="tab" aria-selected={basis === "net"} disabled={!pay} onClick={() => setBasis("net")}>
+            Net
+          </button>
+          <button role="tab" aria-selected={basis === "brut"} disabled={!gross} onClick={() => setBasis("brut")}>
+            Brüt
+          </button>
+        </div>
+      ) : null}
       <div className="f-grid">
         {mode === "kural" ? (
           <Field label="Kurala ek (%)" hint="isteğe bağlı: eşitlik / telafi; boş = kural olduğu gibi">
@@ -1383,10 +1503,16 @@ function PersonPlanForm({ person, onClose, onSave }: { person: CompassPerson; on
             <input className="f-input num" inputMode="decimal" value={pctIn} onChange={(e) => setPct(e.target.value)} autoFocus />
           </Field>
         ) : null}
-        {mode === "tutar" && pay ? (
+        {mode === "tutar" && target ? (
           <Field
-            label={`2027 aylık (${pay.currency})`}
-            hint={pay.currency === "TRY" ? "net, multinet dahil; yüzde kendiliğinden hesaplanır" : person.germany ? "net; yüzde kendiliğinden hesaplanır" : "yüzde kendiliğinden hesaplanır"}
+            label={`${year} aylık ${basis === "brut" ? "brüt" : "net"} (${target.currency})`}
+            hint={
+              basis === "brut"
+                ? `vergi ve sigorta öncesi${tr ? ", multinet hariç" : ""}; net ve yüzde kendiliğinden hesaplanır`
+                : tr
+                  ? "multinet dahil; brüt ve yüzde kendiliğinden hesaplanır"
+                  : "ele geçen; brüt ve yüzde kendiliğinden hesaplanır"
+            }
           >
             <input className="f-input num" inputMode="decimal" value={amountIn} onChange={(e) => setAmount(e.target.value)} autoFocus />
           </Field>
@@ -1402,7 +1528,7 @@ function PersonPlanForm({ person, onClose, onSave }: { person: CompassPerson; on
           Vazgeç
         </button>
         <button className="btn primary" onClick={save} disabled={busy}>
-          {busy ? "Kaydediliyor…" : "Kaydet"}
+          {busy ? "Kaydediliyor…" : "Kararı kaydet"}
         </button>
       </div>
     </Modal>
