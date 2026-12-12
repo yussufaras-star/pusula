@@ -1,5 +1,5 @@
 import { usd, when } from "./format";
-import type { ReserveLive } from "./types";
+import type { Reserve, ReserveLive } from "./types";
 import { useFin } from "./ui";
 
 const nf1 = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 });
@@ -133,8 +133,82 @@ export function ReserveCard({ tick, scope }: { tick: number; scope: string }) {
             </p>
           </details>
         </div>
+        <Advice r={r} />
       </div>
     </section>
+  );
+}
+
+/** Net nakdin katmanları: her kutu ne kadar, nerede durmalı, ne kadar risk. Genel çerçeve, ürün önerisi değil. */
+function Advice({ r }: { r: Reserve }) {
+  const b = r.buckets;
+  const open = r.distributable_usd > 0;
+  const pct = Math.round(b.risk_share * 100);
+  const boxes: { tone: string; risk: string; title: string; usd: number; where: string; rule: string; gap?: string }[] = [
+    {
+      tone: "neutral",
+      risk: "risk yok",
+      title: "İşletme nakdi",
+      usd: b.operating_usd,
+      where: "Vadesiz hesap",
+      rule: "Satıcı cüzdanı, üretici bakiyesi, vergi ve maaş karşılığı. Her an çekilebilir; hiçbir araca bağlanmaz.",
+    },
+    {
+      tone: "good",
+      risk: "çok düşük risk",
+      title: `Yedek · ${r.months} ay`,
+      usd: b.reserve_held_usd,
+      where: "Para piyasası fonu · kısa vadeli devlet tahvili (USD: T-bill / hazine fonu, TL: para piyasası fonu)",
+      rule: "Boşta durmasın ama anaparası oynamasın; 1–2 iş gününde nakde dönebilmeli. Hisse ya da uzun vadeli tahvil olmaz.",
+      gap: b.reserve_gap_usd > 0 ? `${usd(b.reserve_gap_usd)} eksik` : undefined,
+    },
+    {
+      tone: "warning",
+      risk: "orta risk",
+      title: "Değerlendirilebilir",
+      usd: b.invest_usd,
+      where: "Geniş endeks fonları · yatırım yapılabilir notlu tahvil fonları",
+      rule: `Fazlanın %${100 - pct}'i. En az 1–3 yıl dokunulmayacak para; tek hisseye değil yayılmış fonlara.`,
+    },
+    {
+      tone: "critical",
+      risk: "yüksek risk",
+      title: "Riske edilebilir",
+      usd: b.risk_usd,
+      where: "Tek hisse · girişim · yeni iş / kanal denemesi",
+      rule: `Fazlanın en fazla %${pct}'si. Tamamı kaybedilse şirketin işleyişi ve yedek etkilenmemeli.`,
+    },
+  ];
+  return (
+    <div className="rz-advice">
+      <div className="rz-advice-head">
+        <h3 className="fin-h3">Nakit nasıl değerlendirilmeli</h3>
+        <span className="muted">
+          {open
+            ? "Sıra: önce işletme nakdi, sonra yedek; yalnız kalan fazla fona ya da riske gider."
+            : `Yedek tamamlanmadan fona ya da riske para ayrılmaz; ortak dağıtımı da yedek dolunca.`}
+        </span>
+      </div>
+      <div className="rz-boxes">
+        {boxes.map((x) => {
+          const locked = (x.title === "Değerlendirilebilir" || x.title === "Riske edilebilir") && !open;
+          return (
+            <div key={x.title} className={`rz-box${locked ? " locked" : ""}`}>
+              <div className="rz-box-top">
+                <span>{x.title}</span>
+                <span className={`badge ${x.tone}`}>{x.risk}</span>
+              </div>
+              <div className="rz-box-usd">{usd(x.usd)}</div>
+              {x.gap ? <div className="rz-box-gap">{x.gap}</div> : null}
+              {locked ? <div className="rz-box-gap">yedek dolunca açılır</div> : null}
+              <div className="rz-box-where">{x.where}</div>
+              <p className="muted">{x.rule}</p>
+            </div>
+          );
+        })}
+      </div>
+      <p className="muted fin-note">Genel çerçeve; belirli fon ya da hisse önerisi değildir. Ürün seçimi ve vergi etkisi için mali müşavir ve bankayla netleştirin.</p>
+    </div>
   );
 }
 

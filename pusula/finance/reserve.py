@@ -57,6 +57,9 @@ VARIABLE_CATEGORIES = (
     "seyahat",
     "demirbas",
 )
+# Dağıtılabilir tutarın riske edilebilecek payı; kalanı değerlendirilir (fon / tahvil).
+# Genel kural: kaybı şirketi etkilemeyecek tutar, dağıtılabilirin en fazla beşte biri.
+RISK_SHARE = Decimal("0.2")
 # Yılın tam aylarının ortalamasıyla girenler (son 3 ay dalgalı)
 YEAR_AVG = frozenset({"reklam"})
 # Yalnız düzenli ödenen karşı tarafların sayıldığı kategoriler
@@ -150,6 +153,26 @@ def fixed_costs(
 
     rows = tuple(sorted((row(k, v) for k, v in total.items() if v > 0), key=lambda r: -r[1]))
     return FixedCosts(start, end, rows, sum((r[1] for r in rows), ZERO))
+
+
+@dataclass(frozen=True)
+class Buckets:
+    """Net nakdin katmanları: işletme (KV borç karşılığı) + yedek + değerlendirilebilir + riske edilebilir."""
+
+    operating: Decimal  # vadesizde kalır: satıcı / üretici / vergi / maaş
+    reserve_held: Decimal  # yedeğin bugün karşılanan kısmı
+    reserve_gap: Decimal  # yedeğin eksiği
+    invest: Decimal  # fon / tahvil: 1 yıldan uzun dokunulmayacak
+    risk: Decimal  # hisse, girişim, yeni iş denemesi
+
+
+def buckets(r: Reserve) -> Buckets:
+    net = r.cash - r.account_debt
+    other = r.current_debt - r.account_debt
+    held = min(max(r.free, ZERO), r.reserve)
+    extra = max(r.distributable, ZERO)
+    risk = extra * RISK_SHARE
+    return Buckets(min(max(net, ZERO), other), held, r.reserve - held, extra - risk, risk)
 
 
 def reserve(

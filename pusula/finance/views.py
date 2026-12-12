@@ -29,7 +29,7 @@ from pusula.db.models import (
 from pusula.finance import analytics, recurring, tax
 from pusula.finance.fx import FxTable
 from pusula.finance.loans import LoanEntry
-from pusula.finance.reserve import RESERVE_MONTHS, FixedCosts, reserve
+from pusula.finance.reserve import RESERVE_MONTHS, RISK_SHARE, FixedCosts, buckets, reserve
 from pusula.finance.snapshot import SECTIONS, BalanceSheet, balance_sheet, line_usd, section_of
 
 ALL = "all"
@@ -443,6 +443,7 @@ def reserve_out(
     Brüt nakitten önce kart borcu (eksi bakiyeli hesaplar) düşülür: ara toplam
     Genel'deki "toplam nakit" ile aynıdır; sonra kalan KV borçlar düşülür."""
     r = reserve(sheet, fixed.monthly, account_debt=account_debt)
+    b = buckets(r)
     return {
         "months": RESERVE_MONTHS,
         "cash_usd": money(r.cash),
@@ -458,6 +459,14 @@ def reserve_out(
         "from": fixed.start,
         "until": fixed.end,
         "fixed": [{"id": k, "name": names.get(k, k), "usd": money(v), "note": note} for k, v, note in fixed.rows],
+        "buckets": {
+            "operating_usd": money(b.operating),
+            "reserve_held_usd": money(b.reserve_held),
+            "reserve_gap_usd": money(b.reserve_gap),
+            "invest_usd": money(b.invest),
+            "risk_usd": money(b.risk),
+            "risk_share": float(RISK_SHARE),
+        },
     }
 
 

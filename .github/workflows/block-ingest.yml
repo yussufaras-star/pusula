@@ -45,6 +45,37 @@ jobs:
   # gitmedi). Bu iş her saat güvenilir geldiğinden, o gün gun-saati hiç
   # başlamadıysa (iptaller hariç) onu başlatır. gun-saati saati geçen kartı
   # atlar; çift başlarsa ikincisi sırada bekler.
+  # Finans senkronu (banka bakiyeleri) GitHub cron'una bırakılamaz: planlı
+  # saatler 08/12/16/20 İstanbul; son planlı saatten beri başlamış (iptal ya da
+  # hata olmayan) çalışma yoksa dispatch edilir.
+  finans-guvence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Finans senkronu son planlı saatten beri çalıştı mı
+        run: |
+          saat=$(TZ=Europe/Istanbul date +%H | sed 's/^0//')
+          son=""
+          for s in 8 12 16 20; do if [ "$saat" -ge "$s" ]; then son=$s; fi; done
+          if [ -z "$son" ]; then
+            esik=$(TZ=Europe/Istanbul date -d "yesterday 20:00" +%s)
+          else
+            esik=$(TZ=Europe/Istanbul date -d "today $son:00" +%s)
+          fi
+          n=$(gh run list --workflow finance-sync.yml --limit 10 --json createdAt,conclusion \
+            --jq "[.[] | select(.conclusion != \"cancelled\" and .conclusion != \"failure\") | .createdAt | fromdateiso8601 | select(. >= $esik)] | length")
+          if [ "$n" -gt 0 ]; then
+            echo "finance-sync son planlı saatten beri çalışmış ($n)"
+          else
+            echo "finance-sync son planlı saatten beri çalışmamış; tetikleniyor"
+            gh workflow run finance-sync.yml --ref main
+          fi
+
   gun-saati-guvence:
     runs-on: ubuntu-latest
     timeout-minutes: 5
