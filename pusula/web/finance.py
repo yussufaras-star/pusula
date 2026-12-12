@@ -456,9 +456,9 @@ def _payroll_forecast(conn: Any, scope: list[str], on: date) -> reserve.Payroll:
 def _fixed_costs(conn: Any, scope: list[str], on: date) -> tuple[reserve.FixedCosts, dict[str, str]]:
     """Dağıtılabilir nakit için önümüzdeki ayların sabit gideri (personel listesi + biten ay)."""
     start, end = reserve.load_start(on), reserve.window(on)[1]
-    fixed = reserve.forward_costs(
-        store.load_transactions(conn, start, end), load_fx(conn, start), scope, on, _payroll_forecast(conn, scope, on)
-    )
+    # Yalnız sabit gider ve personel kategorileri okunur; cüzdan yüklemeleri gibi binlerce satır gelmesin
+    txs = store.load_transactions(conn, start, end, categories=(*reserve.FIXED_CATEGORIES, *reserve.PAYROLL_CATEGORIES))
+    fixed = reserve.forward_costs(txs, load_fx(conn, start), scope, on, _payroll_forecast(conn, scope, on))
     names = {c.id: c.name for c in store.load_categories(conn)}
     return fixed, {**names, reserve.PAYROLL_KEY: "Personel (maaş, yüklenici, ortak, yan hak)"}
 

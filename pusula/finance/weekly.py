@@ -87,8 +87,8 @@ def create_week(
     planned = store.load_planned(conn)
     fx_table = load_fx(conn, None if include_intercompany else year_first - timedelta(days=7))
     fx_rates = fx_table.latest_rates(day=as_of)
-    # Yıl başından bugüne: geri hesap, yıl başı net varlık ve vergi için
-    txs = store.load_transactions(conn, year_first - timedelta(days=1), None)
+    # Yıl başından bugüne: geri hesap, yıl başı net varlık ve vergi için (günlük toplamlar yeter)
+    txs = store.load_daily_totals(conn, year_first - timedelta(days=1))
     ic_txs = store.load_transactions(conn, None, end) if include_intercompany else []
     names = {c.id: c.name for c in companies}
     # ABD vergisi yalnız ABD şirketine (LLC); AŞ / GmbH bilançosuna girmez
@@ -140,8 +140,7 @@ def create_week(
             store.set_snapshot_fx(conn, snapshot_id, fx_rates)
         else:
             snapshot_id = store.insert_snapshot(conn, company_id, week_date, fx_rates)
-        for line in lines:
-            store.insert_line(conn, snapshot_id, line.__dict__)
+        store.insert_lines(conn, snapshot_id, [line.__dict__ for line in lines])
         created.append(snapshot_id)
     return created
 
