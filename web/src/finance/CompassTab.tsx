@@ -2,7 +2,7 @@ import { Fragment, useState, type ChangeEvent } from "react";
 
 import { api, ApiError } from "../api";
 import { StatTile } from "../components/StatTile";
-import { COMPANY_SHORT, money, short, usd } from "./format";
+import { COMPANY_SHORT, money, short, usd, when } from "./format";
 import { PayrollTab } from "./PayrollTab";
 import type { CompanyId, CompassMarket, CompassParams, CompassPayload, CompassPerson, CompassPersonPlan } from "./types";
 import { CompanyTag, Field, FxNote, Loading, Modal, useFin, type TabProps } from "./ui";
@@ -36,6 +36,11 @@ export function CompassTab(props: TabProps) {
     reload();
   }
 
+  async function approve(on: boolean) {
+    await api("/api/finance/compass/plan/approve", { method: on ? "POST" : "DELETE" });
+    reload();
+  }
+
   const t = data.totals;
 
   return (
@@ -55,6 +60,30 @@ export function CompassTab(props: TabProps) {
           title={usd(t.cost27_usd - t.cost_usd)}
           expected={`aylık · yılda ${short((t.cost27_usd - t.cost_usd) * 12)}`}
         />
+      </div>
+
+      <div className={`banner${data.approval && !data.approval.changed ? " fin-info" : ""} cp-approval`}>
+        {data.approval ? (
+          <span>
+            {data.year} planı onaylı · {when(data.approval.at)}
+            {data.approval.by ? ` · ${data.approval.by}` : ""}. Dağıtılabilir nakit yedeği {data.year} aylarını bu planın maliyetiyle hesaplıyor.
+            {data.approval.changed ? " Plan onaydan sonra değişti; yedek güncel planı kullanıyor, gözden geçirip yeniden onaylayın." : ""}
+          </span>
+        ) : (
+          <span>
+            {data.year} planı onaylanmadı. Onaylanınca dağıtılabilir nakit yedeği {data.year} aylarını bu planın maliyetiyle ({usd(t.cost27_usd)}/ay)
+            hesaplar; onaya kadar bugünkü maaşlar kullanılır.
+          </span>
+        )}
+        <span className="spacer" />
+        {data.approval?.changed ? (
+          <button className="btn primary" onClick={() => approve(true)}>
+            Yeniden onayla
+          </button>
+        ) : null}
+        <button className={`btn${data.approval ? "" : " primary"}`} onClick={() => approve(!data.approval)}>
+          {data.approval ? "Onayı kaldır" : `${data.year} planını onayla`}
+        </button>
       </div>
 
       <div className="seg" role="tablist" aria-label="Bölüm">

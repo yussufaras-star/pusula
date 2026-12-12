@@ -1005,8 +1005,12 @@ CREATE TABLE IF NOT EXISTS fin_comp_plan (
     year        integer PRIMARY KEY,
     params      jsonb NOT NULL DEFAULT '{}',
     people      jsonb NOT NULL DEFAULT '{}',
-    updated_at  timestamptz NOT NULL DEFAULT now()
+    updated_at  timestamptz NOT NULL DEFAULT now(),
+    approved_at timestamptz,  -- plan onayı: dağıtılabilir nakit yedeği onaylı planı kullanır
+    approved_by text
 );
+ALTER TABLE fin_comp_plan ADD COLUMN IF NOT EXISTS approved_at timestamptz;
+ALTER TABLE fin_comp_plan ADD COLUMN IF NOT EXISTS approved_by text;
 
 -- Geçiş: Wise'ta iptal edilen giden transferin iade bacağı ayrı kimlik alır
 -- (referans + ':iade'); eskiden çıkış bacağı aynı referansa takılıp kayboluyordu.

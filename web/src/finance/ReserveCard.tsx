@@ -35,6 +35,7 @@ export function ReserveCard({ tick, scope }: { tick: number; scope: string }) {
         {data.stale_accounts.length ? (
           <div className="banner">Güncel olmayan hesap: {data.stale_accounts.map((a) => a.name).join(", ")}. Nakit eksik görünebilir.</div>
         ) : null}
+        <PayrollNotes r={r} />
         <div className="rz-grid">
           <div className="rz-compass">
             <Gauge value={covered} target={r.months} zone={zone} />
@@ -88,7 +89,7 @@ export function ReserveCard({ tick, scope }: { tick: number; scope: string }) {
                   <td>
                     − {r.months} aylık sabit gider yedeği
                     <div className="muted">
-                      aylık {usd(r.monthly_fixed_usd)} × {r.months}
+                      önümüzdeki {r.months} ay ({mon(r.from)} – {mon(r.until)}) · ortalama aylık {usd(r.monthly_fixed_usd)}
                     </div>
                   </td>
                   <td className="num">{usd(-r.reserve_usd)}</td>
@@ -111,7 +112,7 @@ export function ReserveCard({ tick, scope }: { tick: number; scope: string }) {
                 <strong>Aylık sabit gider {usd(r.monthly_fixed_usd)}</strong>
                 <span className="muted">
                   {" "}
-                  · son {r.avg_months} ay ({mon(r.from)} – {mon(r.until)}) ortalaması · {r.avg_windows.join(" ve ")} aylıktan yüksek olan · {r.fixed.length} kalem
+                  · önümüzdeki {r.months} ay ortalaması · {r.fixed.length} kalem
                 </span>
               </span>
             </summary>
@@ -128,14 +129,48 @@ export function ReserveCard({ tick, scope }: { tick: number; scope: string }) {
                 ))}
               </tbody>
             </table>
+            <div className="rz-months">
+              {r.months_detail.map((m) => (
+                <div key={m.month}>
+                  <span className="muted">{mon(m.month)}</span>
+                  <b>{usd(m.usd)}</b>
+                </div>
+              ))}
+            </div>
             <p className="muted fin-note">
-              Kargo, üretici ve vergi sabit sayılmaz: ilk ikisi satışla birlikte durur, vergi borçlarda. Danışmanlıkta tek seferlik hukuk ve proje ödemeleri girmez.
+              Personel, Personel listesinin bugünkü işveren maliyetinden gelir: yeni giren eklendiği, çıkan pasif yapıldığı an yansır; onaylı zam yürürlük
+              ayından itibaren. Diğer kalemler {mon(r.basis_from)} gerçekleşeni; yıllık ve üç aylık ödemeler 12 aya yayılır, son 3 ayda ödenmeyen düzenli
+              kalem iptal sayılır. Kargo, üretici ve vergi sabit sayılmaz; danışmanlıkta tek seferlik hukuk ve proje ödemeleri girmez.
             </p>
           </details>
         </div>
         <Advice r={r} />
       </div>
     </section>
+  );
+}
+
+/** Personel öngörüsünün uyarıları: onay bekleyen zam, bankayla tutmayan liste. */
+function PayrollNotes({ r }: { r: Reserve }) {
+  const p = r.payroll;
+  if (!p) return null;
+  const diff = p.planned_usd - p.now_usd;
+  const planMonths = r.months_detail.filter((m) => m.month >= `${p.plan_year}-01-01`).length;
+  return (
+    <>
+      {p.pending && diff ? (
+        <div className="banner">
+          {p.plan_year} zam planı onaylanmadı: {p.plan_year} ayları bugünkü maaşlarla hesaplanıyor. Plan onaylanırsa personel maliyeti aylık{" "}
+          {usd(diff)} artar, yedek {usd(diff * planMonths)} büyür. Onay: <a href="#/finans/personel">Personel › Maaş pusulası</a>.
+        </div>
+      ) : null}
+      {p.bank_gap !== null ? (
+        <div className="banner">
+          {mon(r.basis_from)} ayında bankadan personele {usd(p.bank_usd)} ödendi; Personel listesinin aylık maliyeti {usd(p.now_usd)} (
+          {p.bank_gap > 0 ? "+" : ""}%{nf1.format(p.bank_gap * 100)}). Listede eksik ya da eski kayıt varsa yedek yanlış çıkar.
+        </div>
+      ) : null}
+    </>
   );
 }
 

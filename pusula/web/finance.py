@@ -437,11 +437,30 @@ def _snapshot_data(conn: Any) -> tuple[list[FinCompany], list[FinSnapshot], list
     return companies, snapshots, lines
 
 
+def _payroll_forecast(conn: Any, scope: list[str], on: date) -> reserve.Payroll:
+    """Personel listesinin bugünkü ve plan yılı işveren maliyeti (kapsamdaki şirketler), plan onayı."""
+    payroll.ensure_schema(conn)
+    compass.ensure_schema(conn)
+    lines = payroll.load_payroll(conn)
+    view = compass.compass_view(
+        lines, compass.load_history(conn), compass.load_plan(conn), load_fx(conn, COMPASS_FX_SINCE), scope, on
+    )
+    return reserve.Payroll(
+        now=Decimal(str(sum(c["cost_usd"] for c in view["companies"]))),
+        planned=Decimal(str(sum(c["cost27_usd"] for c in view["companies"]))),
+        plan_from=date(compass.PLAN_YEAR, 1, 1),
+        approved=compass.load_approval(conn) is not None,
+    )
+
+
 def _fixed_costs(conn: Any, scope: list[str], on: date) -> tuple[reserve.FixedCosts, dict[str, str]]:
-    """Dağıtılabilir nakit için `on` ayından önceki tam ayların sabit gider ortalaması."""
+    """Dağıtılabilir nakit için önümüzdeki ayların sabit gideri (personel listesi + biten ay)."""
     start, end = reserve.load_start(on), reserve.window(on)[1]
-    fixed = reserve.prudent_fixed_costs(store.load_transactions(conn, start, end), load_fx(conn, start), scope, on)
-    return fixed, {c.id: c.name for c in store.load_categories(conn)}
+    fixed = reserve.forward_costs(
+        store.load_transactions(conn, start, end), load_fx(conn, start), scope, on, _payroll_forecast(conn, scope, on)
+    )
+    names = {c.id: c.name for c in store.load_categories(conn)}
+    return fixed, {**names, reserve.PAYROLL_KEY: "Personel (maaş, yüklenici, ortak, yan hak)"}
 
 
 @router.get("/snapshots")
@@ -850,10 +869,30 @@ def compass_screen(company: str = views.ALL) -> Any:
         lines = payroll.load_payroll(conn)
         history = compass.load_history(conn)
         plan = compass.load_plan(conn)
+        approval = compass.load_approval(conn)
         fx = load_fx(conn, COMPASS_FX_SINCE)
         kpis = kpi.kpi_view(conn, lines, history, _now().date())
     view = compass.compass_view(lines, history, plan, fx, _scope(company, companies), _now().date())
-    return jsonable_encoder({**view, "kpi": kpis, "fx_date": fx.latest_date(), "missing_fx": sorted(fx.missing)})
+    return jsonable_encoder(
+        {**view, "kpi": kpis, "approval": approval, "fx_date": fx.latest_date(), "missing_fx": sorted(fx.missing)}
+    )
+
+
+@router.post("/compass/plan/approve")
+def approve_compass_plan(user: AuthUser = Depends(finance_user)) -> Any:
+    """Plan yılının zamlarını onaylar: dağıtılabilir nakit yedeği o yılın aylarını onaylı maliyetle hesaplar."""
+    with connect() as conn, db_errors():
+        compass.ensure_schema(conn)
+        compass.set_approval(conn, user.full_name or user.email)
+    return {"ok": True}
+
+
+@router.delete("/compass/plan/approve")
+def unapprove_compass_plan() -> Any:
+    with connect() as conn, db_errors():
+        compass.ensure_schema(conn)
+        compass.set_approval(conn, None)
+    return {"ok": True}
 
 
 @router.put("/compass/plan")

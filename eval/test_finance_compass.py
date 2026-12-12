@@ -258,6 +258,7 @@ def client(monkeypatch):
     monkeypatch.setattr(payroll, "load_payroll", lambda conn: [_line()])
     monkeypatch.setattr(compass, "load_history", lambda conn: [])
     monkeypatch.setattr(compass, "load_plan", lambda conn: CompPlan())
+    monkeypatch.setattr(compass, "load_approval", lambda conn: None)
     monkeypatch.setattr(web_finance, "load_fx", lambda conn, since=None: FX)
     monkeypatch.setattr(kpi, "load_sales", lambda conn, people, since, until: [])
     monkeypatch.setattr(kpi, "mentor_baseline", lambda conn, mentors: {"mentors": mentors})
