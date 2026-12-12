@@ -207,11 +207,12 @@ function History({ data }: { data: CompassPayload }) {
           ) : null}
           <li>
             <b>
-              2026'da (Q1–Q3) {usd(h.prim_2026_usd)} prim
+              2026'da ({h.prim_2026_months} ay) {usd(h.prim_2026_usd)} prim
             </b>{" "}
             dağıtıldı: ayda {usd(h.prim_2026_usd / Math.max(1, h.prim_2026_months))}, kârın {pct(primShare)}'i ve bugünkü maaş yükünün{" "}
             {pct(h.prim_2026_usd / Math.max(1, h.prim_2026_months) / data.totals.cost_usd, 0)}'i. Havuz kârın %10'u; fark ayrı performans primi ve satış
-            primi. Ekim–Kasım tabloya girilince Q4 satırı oluşur; Aralık'tan itibaren yeni sistem.
+            primi. Aralık dahil 2026 eski sistemle; yeni prim sistemi Ocak {data.year}'de başlar. Maaşa eklenen ortalama tüm 2026'nın, Kasım ve Aralık tabloya girince
+            kesinleşir.
           </li>
           <li>
             <b>2026 zammı</b> (Aralık 2025 → Ocak 2026, maaş + multinet, C-Level hariç {h.raise_2026_count} kişi): ortanca {pct(h.raise_2026_median, 0)},
