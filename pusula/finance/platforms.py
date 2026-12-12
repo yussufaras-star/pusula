@@ -54,6 +54,10 @@ OWN_STORE_PAYOUTS = {
     "trendyol": ("tr", "trendyol marketpla", "Rexven Trendyol Mağazası: hakediş (banka)", "Garanti'ye gelen Trendyol ödemeleri; her senkronda otomatik"),
     "amazon": ("gmbh", "^amazon (payments|services)", "Rexven Amazon Mağazası: hakediş (banka)", "Commerzbank'a gelen Amazon ABD ve Almanya ödemeleri; her senkronda otomatik"),
 }
+# Kendi mağazanın bankadan/karttan çekilen platform ücreti: platform → (şirket, düzenli ifade, etiket, not); mağaza maliyeti
+OWN_STORE_FEES = {
+    "amazon": ("gmbh", r"amazon \*mktplce", "Rexven Amazon Mağazası: Amazon.de ücreti (kart)", "Commerzbank kartından çekilen Amazon Mktplce EU-DE ücreti; her senkronda otomatik"),
+}
 PLATFORM_LABEL = {"etsy": "Etsy", "amazon": "Amazon", "trendyol": "Trendyol", "manuel": "Manuel sipariş", "diger": "Diğer"}
 # Satıcı cüzdanından çıkan → gelir kalemi; üretici cüzdanına giren → maliyet kalemi
 SELLER_METRIC = {
@@ -249,6 +253,16 @@ def is_own_store_payout(company_id: str, amount: Decimal, description: str | Non
     return any(
         company_id == company and any(re.search(pattern, text or "", re.I) for text in (description, counterparty))
         for company, pattern, *_ in OWN_STORE_PAYOUTS.values()
+    )
+
+
+def is_own_store_fee(company_id: str, amount: Decimal, description: str | None, counterparty: str | None) -> bool:
+    """Banka hareketi kendi mağazamızın platform ücreti mi (mağaza maliyetinde; aylık sonuçta ayrıca gider sayılmaz)."""
+    if amount >= 0:
+        return False
+    return any(
+        company_id == company and any(re.search(pattern, text or "", re.I) for text in (description, counterparty))
+        for company, pattern, *_ in OWN_STORE_FEES.values()
     )
 
 
@@ -689,6 +703,32 @@ def screen(
             {
                 "id": 0, "platform": store, "kanal": "magaza", "label": label,
                 "start": first, "end": None, "amount": total_native, "currency": NATIVE.get(store, "USD"), "monthly": False,
+                "note": note, "in_range": total_native,
+            }
+        )
+
+    # Kendi mağazanın karttan çekilen platform ücreti mağaza maliyetidir
+    for store, (company, pattern, label, note) in OWN_STORE_FEES.items():
+        if store not in plats:
+            continue
+        fees = conn.execute(
+            "SELECT booked_at, amount, currency FROM fin_transactions"
+            " WHERE company_id = %s AND amount < 0 AND (description ~* %s OR counterparty ~* %s)"
+            " AND booked_at >= %s AND booked_at <= %s",
+            (company, pattern, pattern, start, end),
+        ).fetchall()
+        if not fees:
+            continue
+        total_native = Decimal("0")
+        for d, amount, cur in fees:
+            c = cell(store, _month(d), NATIVE.get(store, "USD"))
+            v = native(amount, cur, d, store)
+            adjust(c, v, usd(amount, cur, d), "magaza", False)
+            total_native += v
+        adjustments.append(
+            {
+                "id": 0, "platform": store, "kanal": "magaza", "label": label,
+                "start": start, "end": None, "amount": total_native, "currency": NATIVE.get(store, "USD"), "monthly": False,
                 "note": note, "in_range": total_native,
             }
         )

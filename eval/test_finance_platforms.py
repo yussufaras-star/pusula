@@ -92,6 +92,14 @@ def test_own_platforms_from_env(monkeypatch) -> None:
     assert platforms.own_platforms() == {7: "amazon"}
 
 
+def test_own_store_fee_only_marketplace_charge() -> None:
+    assert platforms.is_own_store_fee("gmbh", D("-77.29"), "Amazon *Mktplce EU-DE, LUXEMBOURG LU", "Amazon *Mktplce EU-DE, LUXEMBOURG")
+    # Kartla Amazon alışverişi ve hakediş mağaza ücreti değildir
+    assert not platforms.is_own_store_fee("gmbh", D("-611.62"), "AMAZON* ZG0WU92J4, LUXEMBOURG LU", "AMAZON* ZG0WU92J4, LUXEMBOURG LU")
+    assert not platforms.is_own_store_fee("gmbh", D("73.19"), "AMAZON PAYMENTS EUROPE S.C.A.", "AMAZON PAYMENTS EUROPE S.C.A.")
+    assert not platforms.is_own_store_fee("llc", D("-77.29"), "Amazon *Mktplce EU-DE", None)
+
+
 def test_own_store_payout_only_payment_entities() -> None:
     assert platforms.is_own_store_payout("gmbh", D("823.50"), "HSBC BANK PLC AMAZON PMTS US", "Amazon Services LLC")
     assert platforms.is_own_store_payout("gmbh", D("2246.11"), "JPMorgan Chase Bank AMAZON PAYMENTS, INC/US", "AMAZON PAYMENTS, INC")

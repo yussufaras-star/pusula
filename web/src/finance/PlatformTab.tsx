@@ -188,7 +188,7 @@ function ProductView({ data, rows, active, inUsd, cur }: { data: PlatformScreen;
                         <th className="num" title="Rexven mağazalarının (Trendyol, Amazon) siparişlerinde üreticiye yazılan ve kargo etiketi payı">
                           Rexven mağazası maliyeti
                         </th>
-                        <th className="num" title="Mağaza hakedişi (bankadan), cüzdan öncesi dönem, personel gibi kalemler">
+                        <th className="num" title="Mağaza hakedişi ve ücreti (bankadan), cüzdan öncesi dönem gibi kalemler">
                           Cüzdan dışı
                         </th>
                         <th className="num">Net</th>
@@ -238,7 +238,7 @@ function ProductView({ data, rows, active, inUsd, cur }: { data: PlatformScreen;
           </div>
           <div className="card-body">
             <p className="muted fin-note">
-              Cüzdanda görünmeyen gelir ve giderler: Rexven Trendyol Mağazası'nın hakedişi, cüzdan öncesi dönem, personel. Tek tutarlar
+              Cüzdanda görünmeyen gelir ve giderler: Rexven Trendyol ve Amazon mağazalarının hakedişi, Amazon.de ücreti, cüzdan öncesi dönem. Personel maliyeti şimdilik dahil değil. Tek tutarlar
               dönemin bitiş ayına, aylık tutarlar her aya yazılır; yalnız seçili döneme düşenler toplamlara girer.
             </p>
             <div className="table-wrap">
