@@ -220,17 +220,28 @@ def other_costs(
     return rows
 
 
-def payroll_forecast(conn: Any, scope: Sequence[str], on: date) -> Payroll:
-    """Personel listesinin bugünkü ve plan yılı işveren maliyeti (kapsamdaki şirketler), plan onayı."""
+def _payroll_view(conn: Any, scope: Sequence[str], on: date) -> dict[str, Any]:
     from pusula.finance import compass, payroll
     from pusula.finance.fx import load_fx
 
     payroll.ensure_schema(conn)
     compass.ensure_schema(conn)
     lines = payroll.load_payroll(conn)
-    view = compass.compass_view(
+    return compass.compass_view(
         lines, compass.load_history(conn), compass.load_plan(conn), load_fx(conn, compass.FX_SINCE), list(scope), on
     )
+
+
+def payroll_by_company(conn: Any, scope: Sequence[str], on: date) -> dict[str, Decimal]:
+    """Personel listesinin bugünkü aylık işveren maliyeti, şirket başına (USD)."""
+    return {c["company_id"]: Decimal(str(c["cost_usd"])) for c in _payroll_view(conn, scope, on)["companies"]}
+
+
+def payroll_forecast(conn: Any, scope: Sequence[str], on: date) -> Payroll:
+    """Personel listesinin bugünkü ve plan yılı işveren maliyeti (kapsamdaki şirketler), plan onayı."""
+    from pusula.finance import compass
+
+    view = _payroll_view(conn, scope, on)
     return Payroll(
         now=Decimal(str(sum(c["cost_usd"] for c in view["companies"]))),
         planned=Decimal(str(sum(c["cost27_usd"] for c in view["companies"]))),

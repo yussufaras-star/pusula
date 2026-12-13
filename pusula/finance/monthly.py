@@ -1,27 +1,32 @@
-"""Gelir tablosu (Genel'deki kart): net hasılattan net kâra basamak basamak (konsolide, dolar).
+"""Gelir tablosu (Genel'deki kart): çok adımlı, şirket bazında (LLC, TR, GmbH) ve konsolide, dolar.
 
-Gelirler
-- Hizmet satış gelirleri: CRM'de kazanılan satışlar (Premium, Plus, Re-Co, Kamp, danışmanlık),
-  satış gününe göre, TL → USD o günün kuruyla. Yurt dışı hizmet satışı bankadaki "Satış" girişinden.
-- Platform gelirleri: Rexven cüzdanlarından ürün marjı (satıcıdan alınan − üreticiye yazılan),
-  kendi mağazaların neti (Trendyol / Amazon hakedişi − mağaza üretim ve kargo maliyeti) ve kargo marjı (satıcıdan
-  kesilen kargo − etiket maliyeti). Etiket dökümünün bittiği günden sonrası son 30 günün oranıyla
-  tahmin edilir.
-- Diğer gelir: bankadaki proje / diğer giriş.
+Hasılat → satışların maliyeti → brüt kâr → faaliyet giderleri (niteliğe göre) ve amortisman →
+faaliyet kârı → finansman → vergi öncesi kâr → vergi (her şirketin kendi oranıyla) → net kâr.
+FAVÖK bilgi satırıdır (faaliyet kârı + amortisman).
+
+Hasılat
+- Hizmet satışları: CRM'de kazanılan satışlar (Premium, Plus, Re-Co, Kamp, danışmanlık) TR'nin,
+  satış gününe göre, TL → USD o günün kuruyla. Yurt dışı hizmet satışı bankadaki "Satış" girişinden, girişin şirketinde.
+- Platform ürün marjı (aracı, net): Rexven cüzdanlarından satıcıdan alınan − üreticiye yazılan;
+  Trendyol (TL cüzdanlar) TR'nin, kalanı LLC'nin.
+- Rexven mağazaları satışları (brüt): Trendyol hakedişi TR'nin, Amazon hakedişi GmbH'nin; mağaza üretim
+  ve kargo maliyeti satışların maliyetinde.
+- Kargo hizmet geliri (brüt): satıcıdan kesilen kargo; etiket maliyeti satışların maliyetinde. Etiketi
+  ödeyen şirkete (DHL → GmbH) maliyet payıyla bölünür. Etiket dökümünün bittiği günden sonrası son
+  30 günün oranıyla tahmin edilir.
+- Affiliate gelirleri bankadan, girişin şirketinde. Diğer giriş faaliyet kârından önce "diğer faaliyet geliri".
 
 Hasılattan düşenler: satış iadeleri ve devlete aktarılan KDV (KDV1, KDV2) → net hasılat.
 
-Faaliyet giderleri (tahakkuk): kapanan ayda bankadan çıkan işletme giderleri (maaş ayın sonunda
-ödendiği için ödeme ile hak ediş aynı ay). Süren ayda sabit giderler geçen günlerin payıyla en az
-beklenen tutar kadar yazılır: personel listesinin işveren maliyeti ve biten ayın düzenli ödemeleri
-(Fazla nakit kartıyla aynı hesap). Üretici, tedarikçi ve kargo ödemeleri platform marjının içinde,
+Faaliyet giderleri (tahakkuk): kapanan ayda bankadan çıkan işletme giderleri, ödeyen şirkette (maaş ayın
+sonunda ödendiği için ödeme ile hak ediş aynı ay). Süren ayda sabit giderler geçen günlerin payıyla en az
+beklenen tutar kadar yazılır: personel listesinin işveren maliyeti ve biten ayın düzenli ödemeleri, şirket
+başına (Fazla nakit kartıyla aynı hesap). Üretici, tedarikçi ve kargo ödemeleri platform kalemlerinin içinde,
 cüzdan yüklemeleri gelir değil; aktarımlar hariç. Personel avansı alacaktır, gider sayılmaz.
-Net maaş, SGK ve stopaj personel gideridir; ödenen kurumlar / geçici vergi gider değil,
-aşağıdaki tahmini vergiye dahildir.
+Net maaş, SGK ve stopaj personel gideridir; ödenen kurumlar / geçici vergi gider değil, tahmini vergiye dahildir.
 
-FAVÖK − amortisman (demirbaş alımları 3 yıla yayılır) = faaliyet kârı; − finansman (banka
-komisyonu) = vergi öncesi kâr; − tahmini gelir vergisi (LLC'nin vergi yapısının etkin oranı)
-= net kâr.
+Şirketler arası hizmet bedeli henüz yazılmıyor: şirket tabloları kayıtları olduğu gibi gösterir,
+konsolide şirketlerin toplamıdır (arasındaki para hareketi zaten aktarım, elenecek gelir / gider yok).
 """
 
 from __future__ import annotations
@@ -78,6 +83,18 @@ GENERAL = "Genel yönetim"
 ASSET = "demirbas"
 DEPRECIATION_MONTHS = 36
 FINANCE = frozenset({"banka"})
+# Ana şirket (platform ve kalan her şey); CRM'deki TL hizmet satışları TR'nin
+MAIN = "llc"
+SERVICE_COMPANY = "tr"
+# Girşimci tarafında platform → cüzdanın şirketi (Trendyol TL cüzdanları TR'de)
+PLATFORM_COMPANY = {"trendyol": "tr"}
+# Kargo firması → etiketi ödeyen şirket
+CARRIER_COMPANY = {"dhl": "gmbh", "shipink": "tr"}
+# Gelir vergisi: LLC kendi vergi yapısından; TR kurumlar %25; GmbH kurumlar + dayanışma + ticaret ≈ %30
+INCOME_TAX_RATE = {"tr": Decimal("0.25"), "gmbh": Decimal("0.30")}
+# Hasılat ve satışların maliyeti kalemleri (şirket başına tutarlar, maliyetler artı işaretli)
+REVENUE = ("hizmet", "urun_marji", "magaza", "kargo_gelir", "affiliate")
+COST_OF_SALES = ("magaza_maliyet", "magaza_kargo", "kargo_maliyet")
 
 
 def month_bounds(month: date, today: date) -> tuple[date, date, bool]:
@@ -108,13 +125,13 @@ def service_sales(conn: psycopg.Connection, fx: FxTable, a: date, b: date) -> li
     return [out[k] for k in SERVICE_ORDER if k in out]
 
 
-def kargo_cost(conn: psycopg.Connection, fx: FxTable, a: date, b: date) -> tuple[Decimal, date | None, Decimal | None]:
-    """Etiket maliyeti (dolar) ve dökümün son günü; döküm b'den önce bitiyorsa kalan günlerin
-    tahmini için son KARGO_RATIO_DAYS günün maliyet / satıcıdan kesilen oranı."""
+def kargo_cost(conn: psycopg.Connection, fx: FxTable, a: date, b: date) -> tuple[dict[str, Decimal], date | None, Decimal | None]:
+    """Etiket maliyeti (dolar, etiketi ödeyen şirket başına) ve dökümün son günü; döküm b'den önce bitiyorsa
+    kalan günlerin tahmini için son KARGO_RATIO_DAYS günün maliyet / satıcıdan kesilen oranı."""
     conn.execute(platforms.ORDER_SQL)
     last = conn.execute("SELECT max((ordered_at AT TIME ZONE 'Europe/Istanbul')::date) FROM fin_shipping_labels").fetchone()
     dump_end = last[0] if last and last[0] else None
-    cost = ZERO
+    cost: dict[str, Decimal] = defaultdict(Decimal)
     for carrier, d, amount in conn.execute(
         """
         SELECT carrier, (ordered_at AT TIME ZONE 'Europe/Istanbul')::date, sum(cost) FROM fin_shipping_labels
@@ -122,7 +139,7 @@ def kargo_cost(conn: psycopg.Connection, fx: FxTable, a: date, b: date) -> tuple
         """,
         (a, b),
     ).fetchall():
-        cost += _usd(fx, Decimal(amount), platforms.LABEL_CURRENCY.get(carrier, "USD"), d)
+        cost[CARRIER_COMPANY.get(carrier, MAIN)] += _usd(fx, Decimal(amount), platforms.LABEL_CURRENCY.get(carrier, "USD"), d)
     ratio = None
     if dump_end and dump_end < b:
         r0 = dump_end - timedelta(days=KARGO_RATIO_DAYS - 1)
@@ -138,45 +155,214 @@ def kargo_cost(conn: psycopg.Connection, fx: FxTable, a: date, b: date) -> tuple
             (r0, dump_end),
         ).fetchone()[0]
         ratio = Decimal(labels) / Decimal(gelir) if gelir else None
-    return cost, dump_end, ratio
+    return dict(cost), dump_end, ratio
+
+
+def _split(total: Decimal, weights: dict[str, Decimal]) -> dict[str, Decimal]:
+    """Tutarı ağırlık payıyla şirketlere böler; ağırlık yoksa tamamı ana şirkette."""
+    base = sum(weights.values(), ZERO)
+    if not base:
+        return {MAIN: total}
+    return {c: total * w / base for c, w in weights.items()}
+
+
+def subtotals(p: dict[str, dict[str, Decimal]], companies: list[str]) -> dict[str, dict[str, Decimal]]:
+    """Çok adımlı ara toplamlar, şirket başına. p: kalem → şirket → tutar (maliyetler artı işaretli)."""
+
+    def s(keys: tuple[str, ...], c: str) -> Decimal:
+        return sum((p.get(k, {}).get(c, ZERO) for k in keys), ZERO)
+
+    out: dict[str, dict[str, Decimal]] = defaultdict(dict)
+    for c in companies:
+        gross = s(REVENUE, c)
+        net = gross - s(("indirim",), c)
+        gp = net - s(COST_OF_SALES, c)
+        operating = gp - s(("faaliyet", "amortisman"), c) + s(("diger_gelir",), c)
+        pretax = operating - s(("finansman",), c)
+        out["brut_hasilat"][c] = gross
+        out["net_hasilat"][c] = net
+        out["smm"][c] = s(COST_OF_SALES, c)
+        out["brut_kar"][c] = gp
+        out["faaliyet_kari"][c] = operating
+        out["favok"][c] = operating + s(("amortisman",), c)
+        out["vergi_oncesi"][c] = pretax
+        out["net_kar"][c] = pretax - s(("vergi",), c)
+    return out
+
+
+def _txt(v: Decimal) -> str:
+    return f"${round(v):,}".replace(",", ".")
+
+
+def _rate(v: Decimal) -> str:
+    return f"%{float(v) * 100:.1f}".replace(".0", "").replace(".", ",")
+
+
+def _pct(v: Decimal, base: Decimal) -> str:
+    return _rate(v / base) if base else "—"
+
+
+def statement(
+    p: dict[str, dict[str, Decimal]],
+    companies: list[str],
+    services: list[dict[str, Any]],
+    deductions: dict[str, dict[str, Decimal]],
+    groups: list[dict[str, Any]],
+    notes: dict[str, str],
+) -> list[dict[str, Any]]:
+    """Gelir tablosunun satırları: her satırda şirket başına tutar ve konsolide toplam (giderler eksi).
+
+    tur: baslik (tutarsız bölüm adı) · satir · ara (ara toplam) · son (net kâr) · bilgi (FAVÖK).
+    git: satıra tıklanınca açılacak liste ("akis:<kategori>:<in|out>" ya da "karlilik")."""
+    sub = subtotals(p, companies)
+    net = sum(sub["net_hasilat"].values(), ZERO)
+    lines: list[dict[str, Any]] = []
+
+    def add(ad: str, vals: dict[str, Decimal], tur: str = "satir", note: str = "", level: int = 0, git: str | None = None, sign: int = 1) -> None:
+        values = {c: sign * vals.get(c, ZERO) or ZERO for c in companies}
+        total = sum(values.values(), ZERO)
+        if tur == "satir" and not any(values.values()):
+            return
+        lines.append({
+            "ad": ad, "not": note, "tur": tur, "seviye": level, "git": git,
+            "sirket": {c: float(round(v, 2)) for c, v in values.items()}, "toplam": float(round(total, 2)),
+        })
+
+    def head(ad: str) -> None:
+        lines.append({"ad": ad, "not": "", "tur": "baslik", "seviye": 0, "git": None, "sirket": {}, "toplam": None})
+
+    def margin(key: str) -> str:
+        return f"marj {_pct(sum(sub[key].values(), ZERO), net)}"
+
+    head("Hasılat")
+    add("Hizmet satışları", p["hizmet"], note="CRM'de kazanılan satış ve yurt dışı banka girişi")
+    for r in services:
+        add(r["ad"], {SERVICE_COMPANY: r["usd"]}, note=f"{r['adet']} satış · {r['tl_txt']}", level=1)
+    add("Yurt dışı hizmet satışı (banka)", p["yurtdisi"], level=1, git="akis:satis:in")
+    add("Hizmet satış iadesi", p["hizmet_iade"], level=1, git="akis:hizmet_iade:out", sign=-1)
+    add("Platform ürün marjı", p["urun_marji"], note="aracı: satıcıdan alınan − üreticiye yazılan", git="karlilik")
+    add("Rexven mağazaları satışları", p["magaza"], note="Trendyol ve Amazon hakedişi", git="karlilik")
+    add("Kargo hizmet geliri", p["kargo_gelir"], note="satıcıdan kesilen kargo", git="karlilik")
+    add("Affiliate gelirleri", p["affiliate"], note="Clemta, Mercury referans, Kittl", git="akis:affiliate:in")
+    add("Brüt hasılat", sub["brut_hasilat"], tur="ara")
+    for name, vals in deductions.items():
+        add(name, vals, sign=-1)
+    add("Net hasılat", sub["net_hasilat"], tur="ara")
+
+    head("Satışların maliyeti")
+    add("Mağaza ürün maliyeti", p["magaza_maliyet"], note="üretim, tasarım, hediye paketi", git="karlilik", sign=-1)
+    add("Mağaza kargo maliyeti", p["magaza_kargo"], git="karlilik", sign=-1)
+    add("Kargo etiket maliyeti", p["kargo_maliyet"], note=notes.get("kargo", ""), git="karlilik", sign=-1)
+    add("Brüt kâr", sub["brut_kar"], tur="ara", note=margin("brut_kar"))
+
+    head("Faaliyet giderleri")
+    for g in groups:
+        add(g["ad"], g["sirket"], sign=-1)
+        for r in g["satirlar"]:
+            git = f"akis:{r['id']}:out" if r["id"] else None
+            add(r["ad"], r["sirket"], note=r["not"], level=1, git=git, sign=-1)
+    add("Amortisman", p["amortisman"], note="demirbaş alımları 3 yıla yayılır", git="akis:demirbas:out", sign=-1)
+    add("Diğer faaliyet gelirleri", p["diger_gelir"], note="diğer giriş", git="akis:diger_gir:in")
+    add("Faaliyet kârı", sub["faaliyet_kari"], tur="ara", note=margin("faaliyet_kari"))
+
+    add("Finansman giderleri", p["finansman"], note="banka komisyonu", git="akis:banka:out", sign=-1)
+    add("Vergi öncesi kâr", sub["vergi_oncesi"], tur="ara")
+    add("Gelir vergisi (tahmini)", p["vergi"], note=notes.get("vergi", ""), sign=-1)
+    add("Net kâr", sub["net_kar"], tur="son", note=f"net {margin('net_kar')}")
+    add("FAVÖK", sub["favok"], tur="bilgi", note=f"faaliyet kârı + amortisman · {margin('favok')}")
+    return lines
+
+
+def _merge_groups(by_company: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    """Şirket başına gider gruplarını tek listede birleştirir: grup ve satır başına şirket tutarları."""
+    order = [name for name, _ in EXPENSE_GROUPS] + [GENERAL]
+    merged: dict[str, dict[str, Any]] = {}
+    for c, groups in by_company.items():
+        for g in groups:
+            mg = merged.setdefault(g["ad"], {"ad": g["ad"], "sirket": defaultdict(Decimal), "rows": {}})
+            mg["sirket"][c] += g["usd"]
+            for r in g["satirlar"]:
+                mr = mg["rows"].setdefault(r["ad"], {"ad": r["ad"], "id": r["id"], "sirket": defaultdict(Decimal), "tahmini": ZERO})
+                mr["sirket"][c] += r["usd"]
+                mr["tahmini"] += r["tahmini"]
+    out = []
+    for name in order:
+        if name not in merged:
+            continue
+        mg = merged[name]
+        rows = sorted(mg["rows"].values(), key=lambda r: -sum(r["sirket"].values(), ZERO))
+        for r in rows:
+            total = sum(r["sirket"].values(), ZERO)
+            r["not"] = "" if not r["tahmini"] else ("tahmini" if r["tahmini"] == total else f"{_txt(r['tahmini'])} tahmini")
+        out.append({"ad": name, "sirket": dict(mg["sirket"]), "satirlar": rows})
+    return out
+
+
+def company_tax(conn: psycopg.Connection, company: str, pretax: Decimal) -> tuple[Decimal, Decimal]:
+    """Şirketin tahmini gelir vergisi ve oranı: LLC vergi yapısının etkin oranı (aylık kâr × 12), diğerleri yasal oran."""
+    if pretax <= 0:
+        return ZERO, ZERO
+    if company == MAIN:
+        rate = tax_rate(store.load_tax_settings(conn, MAIN), pretax * 12)
+    else:
+        rate = INCOME_TAX_RATE.get(company, ZERO)
+    return pretax * rate, rate
 
 
 def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date) -> dict[str, Any]:
     a, b, ongoing = month_bounds(month, today)
+    companies = store.load_companies(conn)
+    cos = [c.id for c in companies]
+    p: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
 
-    # --- hizmet satış gelirleri ---
+    # --- hizmet satışları ---
     services = service_sales(conn, fx, a, b)
     txs = store.load_transactions(conn, a, b)
     kinds = analytics.category_kinds(store.load_categories(conn))
     names = {c.id: c.name for c in store.load_categories(conn)}
     live = [t for t in txs if not analytics.is_transfer(t, kinds)]
-    # Kendi mağazanın platform hakedişi (Amazon → GmbH) hizmet satışı değil, mağaza kârında
-    abroad = sum(
-        (
-            _usd(fx, t.amount, t.currency, t.booked_at)
-            for t in live
-            if t.amount > 0 and t.category_id == SERVICE_BANK and t.currency != "TRY"
-            and not platforms.is_own_store_payout(t.company_id, t.amount, t.description, t.counterparty)
-        ),
-        ZERO,
-    )
-    tr_cash = sum((_usd(fx, t.amount, t.currency, t.booked_at) for t in live if t.amount > 0 and t.category_id == SERVICE_BANK and t.currency == "TRY"), ZERO)
-    service_refund = -sum((_usd(fx, t.amount, t.currency, t.booked_at) for t in live if t.category_id == SERVICE_REFUND), ZERO)
-    other_income = sum((_usd(fx, t.amount, t.currency, t.booked_at) for t in live if t.amount > 0 and t.category_id in OTHER_INCOME), ZERO)
-    affiliate = sum((_usd(fx, t.amount, t.currency, t.booked_at) for t in live if t.amount > 0 and t.category_id == AFFILIATE), ZERO)
+    tr_cash = ZERO
+    for t in live:
+        if t.amount <= 0 and t.category_id != SERVICE_REFUND:
+            continue
+        v = _usd(fx, t.amount, t.currency, t.booked_at)
+        if t.category_id == SERVICE_BANK:
+            if t.currency == "TRY":
+                tr_cash += v
+            # Kendi mağazanın platform hakedişi (Amazon → GmbH) hizmet satışı değil, mağaza satışında
+            elif not platforms.is_own_store_payout(t.company_id, t.amount, t.description, t.counterparty):
+                p["yurtdisi"][t.company_id] += v
+        elif t.category_id == SERVICE_REFUND:
+            p["hizmet_iade"][t.company_id] -= v
+        elif t.category_id in OTHER_INCOME:
+            p["diger_gelir"][t.company_id] += v
+        elif t.category_id == AFFILIATE:
+            p["affiliate"][t.company_id] += v
+    p["hizmet"][SERVICE_COMPANY] += sum((r["usd"] for r in services), ZERO)
+    for c in cos:
+        p["hizmet"][c] += p["yurtdisi"][c] - p["hizmet_iade"][c]
 
-    # --- platform gelirleri (Rexven cüzdanları) ---
+    # --- platform (Rexven cüzdanları): ürün marjı net, mağaza ve kargo brüt ---
     scr = platforms.screen(conn, fx, a, b, platforms.PLATFORMS, today, light=True)
-    u: dict[str, Decimal] = defaultdict(Decimal)
+    kargo_gelir = ZERO
+    store_kargo_base: dict[str, Decimal] = defaultdict(Decimal)
     for r in scr["months"]:
-        for k in platforms._KEYS:
-            u[k] += Decimal(r.get(f"{k}_usd") or 0)
-    # Cüzdan dışı kalemler: kendi mağazanınki mağazaya, girişimci tarafındaki tek seferlikler ürün marjına;
-    # aylık olanlar (Trendyol personeli) bankadan maaş olarak zaten giderde, ikinci kez düşülmez
-    off_wallet = u["duzeltme"] - u["duzeltme_magaza"] - u["duzeltme_aylik"]
-    product = (u["urun_satis"] + u["tasarim_satis"] + u["hediye_satis"]) - (u["urun_maliyet"] + u["tasarim_maliyet"] + u["hediye_maliyet"]) + off_wallet
-    own_store = u["duzeltme_magaza"] - (u["magaza_urun_maliyet"] + u["magaza_tasarim_maliyet"] + u["magaza_hediye_maliyet"])
-    cost, dump_end, ratio = kargo_cost(conn, fx, a, b)
+        def g(k: str, r: dict[str, Any] = r) -> Decimal:
+            return Decimal(r.get(f"{k}_usd") or 0)
+
+        side = PLATFORM_COMPANY.get(r["platform"], MAIN)
+        shop = platforms.OWN_STORE_PAYOUTS.get(r["platform"], (MAIN,))[0]
+        # Cüzdan dışı kalemler: kendi mağazanınki mağazaya, girişimci tarafındaki tek seferlikler ürün marjına;
+        # aylık olanlar (Trendyol personeli) bankadan maaş olarak zaten giderde, ikinci kez düşülmez
+        p["urun_marji"][side] += sum((g(f"{x}_satis") - g(f"{x}_maliyet") for x in ("urun", "tasarim", "hediye")), ZERO) + (
+            g("duzeltme") - g("duzeltme_magaza") - g("duzeltme_aylik")
+        )
+        p["magaza"][shop] += g("duzeltme_magaza")
+        p["magaza_maliyet"][shop] += sum((g(f"magaza_{x}_maliyet") for x in ("urun", "tasarim", "hediye")), ZERO)
+        kargo_gelir += g("kargo_gelir")
+        store_kargo_base[shop] += g("magaza_kargo_gelir")
+    cost_by, dump_end, ratio = kargo_cost(conn, fx, a, b)
+    cost = sum(cost_by.values(), ZERO)
     tahmin = ZERO
     if ratio is not None and dump_end is not None:
         rest = conn.execute(
@@ -185,8 +371,8 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
             (max(a, dump_end + timedelta(days=1)), b),
         ).fetchone()[0]
         tahmin = Decimal(rest) * ratio
-    # Kendi mağazanın etiketleri: döküm içinde kargo ücreti payıyla, sonrası orana göre; kargo marjından mağazaya geçer
-    store_kargo = ZERO
+    # Kendi mağazanın etiketleri: döküm içinde kargo ücreti payıyla, sonrası orana göre; kargodan mağazaya geçer
+    store_kargo = dump_part = ZERO
     if dump_end is not None:
         in_dump = conn.execute(
             "SELECT coalesce(sum(amount) FILTER (WHERE kanal = 'magaza'), 0), coalesce(sum(amount), 0) FROM fin_platform_days"
@@ -195,7 +381,6 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
         ).fetchone()
         if in_dump[1]:
             dump_part = cost * Decimal(in_dump[0]) / Decimal(in_dump[1])
-            cost -= dump_part
             store_kargo += dump_part
         if ratio is not None:
             after = conn.execute(
@@ -204,98 +389,123 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
                 (max(a, dump_end + timedelta(days=1)), b),
             ).fetchone()[0]
             store_kargo += Decimal(after) * ratio
-    own_store -= store_kargo
-    kargo = u["kargo_gelir"] - cost - tahmin
+    # Tahmin yalnız girişimci kargosunu kapsar; mağazanın döküm sonrası payı etiket toplamında yok
+    kargo_maliyet = cost - dump_part + tahmin
+    # Kargo geliri ve etiket maliyeti etiketi ödeyen şirkete maliyet payıyla; mağaza kargosu mağazanın şirketine
+    for c, v in _split(kargo_gelir, cost_by).items():
+        p["kargo_gelir"][c] += v
+    for c, v in _split(kargo_maliyet, cost_by).items():
+        p["kargo_maliyet"][c] += v
+    for c, v in _split(store_kargo, dict(store_kargo_base)).items():
+        p["magaza_kargo"][c] += v
 
-    # --- giderler (kategori anahtarıyla) ---
-    paid: dict[str, Decimal] = defaultdict(Decimal)
-    deductions: dict[str, Decimal] = defaultdict(Decimal)
+    # --- giderler (kategori anahtarıyla, ödeyen şirkette) ---
+    paid: dict[str, dict[str, Decimal]] = {c: defaultdict(Decimal) for c in cos}
+    deductions: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
     paid_tax = ZERO  # ödenen gelir / kurumlar vergisi: tahmini vergide
     loose: dict[str, Decimal] = defaultdict(Decimal)
     for t in live:
         if t.amount >= 0 or t.category_id in NOT_EXPENSE or t.category_id == SERVICE_REFUND:
             continue
-        # Kendi mağazanın platform ücreti mağaza kârında düşülü
+        # Kendi mağazanın platform ücreti mağaza hakedişinde düşülü
         if platforms.is_own_store_fee(t.company_id, t.amount, t.description, t.counterparty):
             continue
         who = (t.counterparty or t.description or "").strip()
         if t.category_id is None and OWN_NAME in who.lower():
             continue
         v = -_usd(fx, t.amount, t.currency, t.booked_at)
+        c = t.company_id if t.company_id in paid else MAIN
         if t.category_id is None:
             # İhtiyatlı: gider sayılır, kartta ayrıca listelenir (sınıflandırılınca yerine geçer)
-            paid[UNCATEGORIZED] += v
+            paid[c][UNCATEGORIZED] += v
             loose[who[:50] or "?"] += v
         elif kinds.get(t.category_id) == "in":
-            deductions[REFUNDS] += v
+            deductions[REFUNDS][c] += v
         elif t.category_id in VAT_CATEGORIES:
-            deductions[names.get(t.category_id, t.category_id)] += v
+            deductions[names.get(t.category_id, t.category_id)][c] += v
         elif t.category_id == tax.TAX_CATEGORY:
             paid_tax += v
         elif t.category_id != ASSET:
-            paid[t.category_id] += v
+            paid[c][t.category_id] += v
 
-    # Süren ay: sabit giderler geçen günlerin payıyla en az beklenen kadar (tahakkuk)
-    accrual: dict[str, Decimal] = {}
+    # Süren ay: sabit giderler geçen günlerin payıyla en az beklenen kadar (tahakkuk), şirket başına
+    accrual: dict[str, dict[str, Decimal]] = {c: {} for c in cos}
     if ongoing:
         share = Decimal(b.day) / Decimal(month_days(b))
-        for key, monthly in expected_costs(conn, a).items():
-            have = sum((paid[c] for c in PERSONNEL_KEYS), ZERO) if key == PERSONNEL else paid[key]
-            if monthly * share > have:
-                accrual[key] = monthly * share - have
-    groups = expense_groups(paid, accrual, names)
-    opex = sum((g["usd"] for g in groups), ZERO)
+        for c, costs in expected_costs(conn, a, cos).items():
+            for key, monthly in costs.items():
+                have = sum((paid[c][k] for k in PERSONNEL_KEYS), ZERO) if key == PERSONNEL else paid[c][key]
+                if monthly * share > have:
+                    accrual[c][key] = monthly * share - have
+    by_company = {c: expense_groups(paid[c], accrual[c], names) for c in cos}
+    groups = _merge_groups(by_company)
+    for c in cos:
+        p["faaliyet"][c] = sum((g["usd"] for g in by_company[c]), ZERO)
+        p["finansman"][c] = sum((paid[c][k] for k in FINANCE), ZERO)
+        p["indirim"][c] = sum((d[c] for d in deductions.values()), ZERO)
+    for c, v in depreciation_for(conn, a, b).items():
+        p["amortisman"][c if c in cos else MAIN] += v
 
-    service_total = sum((r["usd"] for r in services), ZERO) + abroad - service_refund
-    platform_total = product + own_store + kargo
-    income = service_total + platform_total + affiliate + other_income
-    net_revenue = income - sum(deductions.values(), ZERO)
-    ebitda = net_revenue - opex
-    depreciation = depreciation_for(conn, a, b)
-    operating = ebitda - depreciation
-    finance_cost = sum((paid[c] for c in FINANCE), ZERO)
-    pretax = operating - finance_cost
-    settings = store.load_tax_settings(conn, "llc")
-    rate = tax_rate(settings, pretax * 12)
-    income_tax = max(pretax, ZERO) * rate
-    profit = pretax - income_tax
+    # --- vergi: her şirketin kendi kârına kendi oranıyla ---
+    pre = subtotals(p, cos)["vergi_oncesi"]
+    rates: dict[str, Decimal] = {}
+    for c in cos:
+        p["vergi"][c], rates[c] = company_tax(conn, c, pre[c])
+    sub = subtotals(p, cos)
+    settings = store.load_tax_settings(conn, MAIN)
+    label = {c.id: c.name.replace("Rexven ", "") for c in companies}
+    notes = {
+        "kargo": "girişimci siparişlerinin etiketleri" + (f" · {dump_end.day}.{dump_end.month:02d} sonrası tahmin" if tahmin and dump_end else ""),
+        "vergi": " · ".join(
+            f"{label[c]} {tax.STRUCTURE_LABEL[settings.structure] + ' ' if c == MAIN else ''}{_rate(rates[c])}"
+            for c in cos if rates[c]
+        ) or "kâr yok",
+    }
+    services_out = [{**r, "tl_txt": f"{round(r['tl']):,} TL".replace(",", ".")} for r in services]
+    lines = statement(p, cos, services_out, deductions, groups, notes)
 
     def q(v: Decimal) -> float:
         return float(round(v, 2))
 
+    def tot(key: str) -> Decimal:
+        return sum(p[key].values(), ZERO) if key in p else sum(sub[key].values(), ZERO)
+
+    pretax, profit = tot("vergi_oncesi"), tot("net_kar")
+    service_total = tot("hizmet")
+    platform_total = tot("urun_marji") + tot("magaza") + tot("kargo_gelir")
+    opex = tot("faaliyet")
     return {
         "month": a.isoformat()[:7], "from": a, "until": b, "devam": ongoing,
+        "sirketler": [{"id": c.id, "ad": label[c.id], "ulke": c.country} for c in companies],
+        "tablo": lines,
         "hizmet": {
             "satirlar": [{"ad": r["ad"], "adet": r["adet"], "tl": q(r["tl"]), "usd": q(r["usd"])} for r in services],
-            "yurtdisi": q(abroad), "iade": q(service_refund), "toplam": q(service_total), "tr_tahsilat": q(tr_cash),
+            "yurtdisi": q(tot("yurtdisi")), "iade": q(tot("hizmet_iade")), "toplam": q(service_total), "tr_tahsilat": q(tr_cash),
         },
         "platform": {
-            "urun": q(product), "magaza": q(own_store), "kargo": q(kargo), "toplam": q(platform_total),
-            "kargo_gelir": q(u["kargo_gelir"]), "kargo_maliyet": q(cost + tahmin), "kargo_tahmin": q(tahmin),
+            "urun": q(tot("urun_marji")), "magaza": q(tot("magaza") - tot("magaza_maliyet") - tot("magaza_kargo")),
+            "kargo": q(kargo_gelir - kargo_maliyet), "toplam": q(platform_total),
+            "kargo_gelir": q(kargo_gelir), "kargo_maliyet": q(kargo_maliyet), "kargo_tahmin": q(tahmin),
             "dokum_son": dump_end, "taranan": scr.get("scanned_until"),
         },
-        "affiliate": q(affiliate),
-        "diger_gelir": q(other_income),
-        "gelir": q(income),
-        "indirimler": [{"ad": k, "usd": q(v)} for k, v in deductions.items() if v],
-        "net_hasilat": q(net_revenue),
-        "gruplar": [
-            {"ad": g["ad"], "usd": q(g["usd"]), "satirlar": [{**r, "usd": q(r["usd"]), "tahmini": q(r["tahmini"])} for r in g["satirlar"]]}
-            for g in groups
-        ],
+        "affiliate": q(tot("affiliate")),
+        "diger_gelir": q(tot("diger_gelir")),
+        "gelir": q(tot("brut_hasilat")),
+        "net_hasilat": q(tot("net_hasilat")),
+        "smm": q(tot("smm")),
+        "brut_kar": q(tot("brut_kar")),
         "faaliyet_gider": q(opex),
-        "tahakkuk": q(sum(accrual.values(), ZERO)),
-        "favok": q(ebitda),
-        "amortisman": q(depreciation),
-        "faaliyet_kari": q(operating),
-        "finansman": q(finance_cost),
+        "tahakkuk": q(sum((v for acc in accrual.values() for v in acc.values()), ZERO)),
+        "favok": q(tot("favok")),
+        "amortisman": q(tot("amortisman")),
+        "faaliyet_kari": q(tot("faaliyet_kari")),
+        "finansman": q(tot("finansman")),
         "vergi_oncesi": q(pretax),
-        "vergi_orani": float(round(rate, 4)),
-        "vergi_yapisi": tax.STRUCTURE_LABEL[settings.structure],
-        "vergi": q(income_tax),
+        "vergi_orani": float(round(tot("vergi") / pretax, 4)) if pretax > 0 else 0.0,
+        "vergi": q(tot("vergi")),
         "odenen_vergi": q(paid_tax),
         # gelirden net kâra kadar düşülen her şey (gelir − gider = kâr)
-        "gider": q(income - profit),
+        "gider": q(tot("brut_hasilat") + tot("diger_gelir") - profit),
         "kategorisiz": [{"ad": k, "usd": q(v)} for k, v in sorted(loose.items(), key=lambda kv: -kv[1])[:6]],
         "kar": q(profit),
         "kur_eksik": sorted(fx.missing),
@@ -330,27 +540,30 @@ def expense_groups(paid: dict[str, Decimal], accrual: dict[str, Decimal], names:
     return out
 
 
-def expected_costs(conn: psycopg.Connection, first: date) -> dict[str, Decimal]:
-    """Ayın beklenen aylık sabit gideri (USD): personel listesi + biten ayın düzenli ödemeleri."""
-    scope = [c.id for c in store.load_companies(conn)]
+def expected_costs(conn: psycopg.Connection, first: date, companies: list[str]) -> dict[str, dict[str, Decimal]]:
+    """Ayın beklenen aylık sabit gideri (USD), şirket başına: personel listesi + biten ayın düzenli ödemeleri."""
     start = reserve.load_start(first)
     txs = store.load_transactions(conn, start, reserve.window(first)[1], categories=reserve.FIXED_CATEGORIES)
-    out = {cat: v for cat, v, _ in reserve.other_costs(txs, load_fx(conn, start), scope, first)}
-    out[PERSONNEL] = reserve.payroll_forecast(conn, scope, first).now
+    fx = load_fx(conn, start)
+    out = {c: {cat: v for cat, v, _ in reserve.other_costs(txs, fx, [c], first)} for c in companies}
+    for c, v in reserve.payroll_by_company(conn, companies, first).items():
+        out.setdefault(c, {})[PERSONNEL] = v
     return out
 
 
-def depreciation_for(conn: psycopg.Connection, a: date, b: date) -> Decimal:
-    """Ayın amortismanı: son DEPRECIATION_MONTHS ayda alınan demirbaşların aylık payı (süren ayda gün payıyla)."""
+def depreciation_for(conn: psycopg.Connection, a: date, b: date) -> dict[str, Decimal]:
+    """Ayın amortismanı, şirket başına: son DEPRECIATION_MONTHS ayda alınan demirbaşların aylık payı (süren ayda gün payıyla)."""
     start = a
     for _ in range(DEPRECIATION_MONTHS - 1):
         start = (start - timedelta(days=1)).replace(day=1)
     txs = [t for t in store.load_transactions(conn, start, b, categories=(ASSET,)) if t.amount < 0]
     if not txs:
-        return ZERO
+        return {}
     fx = load_fx(conn, start)
-    total = -sum((_usd(fx, t.amount, t.currency, t.booked_at) for t in txs), ZERO)
-    return total / DEPRECIATION_MONTHS * Decimal(b.day) / Decimal(month_days(b))
+    out: dict[str, Decimal] = defaultdict(Decimal)
+    for t in txs:
+        out[t.company_id] -= _usd(fx, t.amount, t.currency, t.booked_at) / DEPRECIATION_MONTHS * Decimal(b.day) / Decimal(month_days(b))
+    return dict(out)
 
 
 def tax_rate(settings: Any, yearly_profit: Decimal) -> Decimal:

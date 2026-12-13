@@ -1,4 +1,4 @@
-"""Gelir tablosu: ay sınırları ve ay listesi (veritabanısız)."""
+"""Gelir tablosu: ay sınırları, çok adımlı satırlar, şirket bölüşümü ve Cliq kartı (veritabanısız)."""
 
 from datetime import date
 
@@ -24,25 +24,74 @@ def test_staff_advance_is_not_expense() -> None:
     assert "personel_avans" in monthly.NOT_EXPENSE
 
 
+def _statement() -> tuple[dict, list]:
+    """İki şirketli küçük örnek: TR hizmet + KDV, LLC platform + kargo + gider."""
+    from collections import defaultdict
+    from decimal import Decimal as D
+
+    p: dict = defaultdict(lambda: defaultdict(D))
+    p["hizmet"]["tr"] = D("2500")
+    p["urun_marji"]["llc"] = D("1000")
+    p["kargo_gelir"]["llc"] = D("900")
+    p["kargo_maliyet"]["llc"] = D("700")
+    p["indirim"]["tr"] = D("950")
+    p["faaliyet"]["llc"] = D("1200")
+    p["vergi"]["llc"] = D("0")
+    deductions = {"KDV1 (aylık KDV)": {"tr": D("950")}}
+    groups = [{"ad": "Personel", "sirket": {"llc": D("1200")},
+               "satirlar": [{"ad": "Maaş", "id": "maas", "sirket": {"llc": D("1200")}, "not": "tahmini"}]}]
+    services = [{"ad": "Premium", "adet": 4, "tl": D("80000"), "usd": D("2500"), "tl_txt": "80.000 TL"}]
+    lines = monthly.statement(p, ["llc", "tr"], services, deductions, groups, {"vergi": "kâr yok"})
+    return p, lines
+
+
+def test_statement_multi_step_by_company() -> None:
+    p, lines = _statement()
+    by = {line["ad"]: line for line in lines}
+    # hasılat → net hasılat → brüt kâr → faaliyet kârı → net kâr; konsolide = şirketlerin toplamı
+    assert by["Brüt hasılat"]["sirket"] == {"llc": 1900.0, "tr": 2500.0} and by["Brüt hasılat"]["toplam"] == 4400.0
+    assert by["Net hasılat"]["toplam"] == 3450.0
+    assert by["Kargo etiket maliyeti"]["sirket"]["llc"] == -700.0
+    assert by["Brüt kâr"]["toplam"] == 2750.0 and by["Brüt kâr"]["not"] == "marj %79,7"
+    assert by["Faaliyet kârı"]["sirket"] == {"llc": 0.0, "tr": 1550.0}
+    assert by["Net kâr"]["tur"] == "son" and by["Net kâr"]["toplam"] == 1550.0
+    assert by["Premium"]["seviye"] == 1 and by["Premium"]["sirket"] == {"llc": 0.0, "tr": 2500.0}
+    # tutarı olmayan satır yazılmaz; bölüm başlıkları tutarsız
+    assert "Rexven mağazaları satışları" not in by and by["Hasılat"]["tur"] == "baslik"
+    names = [line["ad"] for line in lines]
+    assert names.index("Brüt kâr") < names.index("Personel") < names.index("Faaliyet kârı") < names.index("Net kâr") < names.index("FAVÖK")
+
+
+def test_split_by_weights_and_merge_groups() -> None:
+    from decimal import Decimal as D
+
+    assert monthly._split(D("100"), {"llc": D("3"), "gmbh": D("1")}) == {"llc": D("75"), "gmbh": D("25")}
+    assert monthly._split(D("100"), {}) == {"llc": D("100")}
+    merged = monthly._merge_groups({
+        "llc": [{"ad": "Personel", "usd": D("10"), "satirlar": [{"ad": "Maaş", "id": "maas", "usd": D("10"), "tahmini": D("0")}]}],
+        "tr": [{"ad": "Personel", "usd": D("5"), "satirlar": [{"ad": "Maaş", "id": "maas", "usd": D("5"), "tahmini": D("5")}]},
+               {"ad": "Genel yönetim", "usd": D("2"), "satirlar": [{"ad": "Seyahat", "id": "seyahat", "usd": D("2"), "tahmini": D("0")}]}],
+    })
+    assert [g["ad"] for g in merged] == ["Personel", "Genel yönetim"]
+    row = merged[0]["satirlar"][0]
+    assert dict(row["sirket"]) == {"llc": D("10"), "tr": D("5")} and row["not"] == "$5 tahmini"
+
+
 def test_monthly_card_renders_rows_and_title() -> None:
     from pusula import monthly_card
 
+    _, lines = _statement()
     r = {
         "month": "2026-12", "from": date(2026, 12, 1), "until": date(2026, 12, 3), "devam": True,
-        "hizmet": {"satirlar": [{"ad": "Premium", "adet": 4, "tl": 80000, "usd": 2000}], "yurtdisi": 500, "toplam": 2500, "tr_tahsilat": 0},
-        "platform": {"urun": 1000, "magaza": -50, "kargo": 200, "toplam": 1150, "kargo_gelir": 900, "kargo_maliyet": 700,
-                     "kargo_tahmin": 100, "dokum_son": date(2026, 12, 2), "taranan": None},
-        "affiliate": 300, "diger_gelir": 0, "gelir": 3950,
-        "indirimler": [{"ad": "KDV1 (aylık KDV)", "usd": 950}], "net_hasilat": 3000,
-        "gruplar": [{"ad": "Personel", "usd": 1200, "satirlar": [{"ad": "Maaş", "id": "maas", "usd": 1200, "tahmini": 400}]}],
-        "faaliyet_gider": 1200, "tahakkuk": 400, "favok": 1800, "amortisman": 0, "faaliyet_kari": 1800, "finansman": 0,
-        "vergi_oncesi": 1800, "vergi_orani": 0.21, "vergi_yapisi": "C-Corp", "vergi": 378, "odenen_vergi": 0,
-        "gider": 2528, "kategorisiz": [], "kar": 1422,
+        "sirketler": [{"id": "llc", "ad": "LLC", "ulke": "US"}, {"id": "tr", "ad": "TR", "ulke": "TR"}], "tablo": lines,
+        "net_hasilat": 3450, "brut_kar": 2750, "favok": 1550, "kar": 1550, "tahakkuk": 400, "kategorisiz": [],
     }
     html = monthly_card.render_html(r)
     assert monthly_card.title(r) == "Gelir tablosu · Aralık 2026 (devam ediyor)"
-    assert "Premium" in html and "Maaş" in html and "Affiliate gelirleri" in html and "$300" in html
-    assert "FAVÖK" in html and "Net kâr (tahmini)" in html and "%60" in html and "%47" in html
+    assert "Konsolide" in html and "Brüt kâr" in html and "Kargo etiket maliyeti" in html and "$2,5 bin" in html
+    # alt kırılımlar yalnız panelde
+    assert "Premium" not in html and "Maaş" not in html
+    assert "%80" in html and "%45" in html and "tahmini" in html
 
 
 def test_tax_categories_placed() -> None:

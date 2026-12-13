@@ -1017,12 +1017,28 @@ export interface PlatformScreen {
   fx_missing: string[];
 }
 
+/** Gelir tablosunun bir satırı: şirket başına tutar ve konsolide (giderler eksi). */
+export interface StatementLine {
+  ad: string;
+  not: string;
+  /** baslik: bölüm adı · satir · ara: ara toplam · son: net kâr · bilgi: FAVÖK */
+  tur: "baslik" | "satir" | "ara" | "son" | "bilgi";
+  seviye: number;
+  /** "akis:<kategori>:<in|out>" ya da "karlilik" */
+  git: string | null;
+  sirket: Partial<Record<CompanyId, number>>;
+  toplam: number | null;
+}
+
 export interface MonthlyResult {
   month: string;
   from: string;
   until: string;
   devam: boolean;
   aylar: string[];
+  sirketler: { id: CompanyId; ad: string; ulke: string }[];
+  /** Çok adımlı gelir tablosu: hasılat → brüt kâr → faaliyet kârı → net kâr */
+  tablo: StatementLine[];
   hizmet: {
     satirlar: { ad: string; adet: number; tl: number; usd: number }[];
     yurtdisi: number;
@@ -1033,8 +1049,11 @@ export interface MonthlyResult {
   };
   platform: {
     urun: number;
+    /** Mağazaların neti (hakediş − maliyet) */
     magaza: number;
+    /** Kargo marjı (kesilen − etiket) */
     kargo: number;
+    /** Platformun hasılata giren tutarı: ürün marjı + mağaza satışları + kargo geliri */
     toplam: number;
     kargo_gelir: number;
     kargo_maliyet: number;
@@ -1046,11 +1065,10 @@ export interface MonthlyResult {
   diger_gelir: number;
   /** Brüt hasılat */
   gelir: number;
-  /** Hasılattan düşenler: satış iadeleri, KDV */
-  indirimler: { ad: string; usd: number }[];
   net_hasilat: number;
-  /** Faaliyet giderleri: grup → satırlar; tahmini = süren ayın tahakkuk payı */
-  gruplar: { ad: string; usd: number; satirlar: { ad: string; id: string | null; usd: number; tahmini: number }[] }[];
+  /** Satışların maliyeti */
+  smm: number;
+  brut_kar: number;
   faaliyet_gider: number;
   tahakkuk: number;
   favok: number;
@@ -1058,8 +1076,8 @@ export interface MonthlyResult {
   faaliyet_kari: number;
   finansman: number;
   vergi_oncesi: number;
+  /** Konsolide etkin vergi oranı (şirket vergileri toplamı / vergi öncesi kâr) */
   vergi_orani: number;
-  vergi_yapisi: string;
   vergi: number;
   odenen_vergi: number;
   kategorisiz: { ad: string; usd: number }[];
