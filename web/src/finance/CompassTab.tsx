@@ -10,7 +10,6 @@ import { CompanyTag, Field, FxNote, Loading, Modal, useFin, type TabProps } from
 const nf = (d: number) => new Intl.NumberFormat("tr-TR", { maximumFractionDigits: d });
 /** %30 / %8,9 */
 const pct = (v: number | null | undefined, d = 1) => (v === null || v === undefined ? "—" : `%${nf(d).format(v * 100)}`);
-const pts = (v: number) => `${v > 0 ? "+" : ""}${nf(1).format(v * 100)} puan`;
 const change = (a: number, b: number) => (a ? b / a - 1 : 0);
 
 type View = "list" | "summary" | "prim" | "rules";
@@ -132,7 +131,7 @@ export function CompassTab(props: TabProps) {
               <MarketExample people={data.people} />
             </div>
           </section>
-          {data.params.kidem_step ? <Seniority data={data} /> : null}
+          <Seniority data={data} />
           <History data={data} />
           <details className="card cp-details">
             <summary className="card-head">
@@ -285,8 +284,6 @@ function Rules({ data, onSave }: { data: CompassPayload; onSave: (p: CompassPara
     asgari: p.asgari === null ? "" : String(p.asgari * 100),
     kur_artis: p.kur_artis === null ? "" : String(p.kur_artis * 100),
     c_level_usd: p.c_level_usd === null ? "" : String(p.c_level_usd * 100),
-    kidem_step: String(p.kidem_step * 100),
-    kidem_cap: String(p.kidem_cap),
   });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -305,8 +302,6 @@ function Rules({ data, onSave }: { data: CompassPayload; onSave: (p: CompassPara
         asgari: opt(f.asgari),
         kur_artis: opt(f.kur_artis),
         c_level_usd: opt(f.c_level_usd),
-        kidem_step: num(f.kidem_step),
-        kidem_cap: Math.round(Number(f.kidem_cap)),
       });
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "Kaydedilemedi");
@@ -342,13 +337,6 @@ function Rules({ data, onSave }: { data: CompassPayload; onSave: (p: CompassPara
       why: `USD/TRY bugün ${nf(2).format(d.usdtry_now ?? 0)}. Türkiye'de yaşayıp dövizle ödenen (LLC USD/EUR) artışı TL karşılığı TÜFE kadar büyüyecek şekilde: (1 + TÜFE) / (1 + değer kaybı) − 1 = ${pct(d.fx_rule)}.`,
     },
     {
-      key: "kidem_step",
-      title: "Kıdem payı (her tam yıl)",
-      unit: "puan",
-      why: "İlk yıldan sonraki her tam yıl için tabana eklenir; C-Level hariç. Bağlılığı ödüllendirir, maaşı enflasyondan koparmaz.",
-    },
-    { key: "kidem_cap", title: "Kıdem payı tavanı", unit: "yıl", why: "Bu kadar yıldan sonra kıdem payı artmaz (ör. 3 → en çok +3 puan, 4+ yıl kıdem)." },
-    {
       key: "c_level_usd",
       title: "Kurucuların döviz paketi",
       unit: "%",
@@ -380,7 +368,7 @@ function Rules({ data, onSave }: { data: CompassPayload; onSave: (p: CompassPara
         </div>
         <ul className="cp-points">
           <li>
-            <b>2026'da girenler</b>: maaşları giriş ayının fiyatlarıyla kuruldu; taban artış çalışılan aya oranlanır (Temmuz girişli 6/12). Kıdem payı ve
+            <b>2026'da girenler</b>: maaşları giriş ayının fiyatlarıyla kuruldu; taban artış çalışılan aya oranlanır (Temmuz girişli 6/12). Kıdem payı yok;
             kişiye özel düzeltme ayrıca eklenir.
           </li>
           <li>
@@ -408,10 +396,10 @@ function companyWhy(id: CompanyId, data: CompassPayload): string {
   const d = data.derived;
   const p = data.params;
   if (id === "tr")
-    return `Çalışanlar Türkiye'de, TL bordrolu. Taban TÜFE (${pct(p.tr, 0)}) + kıdem payı; asgari ücretliler yasal artışı alır. İşveren SGK payı (%21,75) ve kıdem karşılığı brütle büyür. TL yılda ~${pct(d.kur_artis, 0)} değer kaybettiği için USD maliyeti TL artışından az büyür.`;
+    return `Çalışanlar Türkiye'de, TL bordrolu. Taban TÜFE (${pct(p.tr, 0)}); asgari ücretliler yasal artışı alır. İşveren SGK payı (%21,75) ve kıdem karşılığı brütle büyür. TL yılda ~${pct(d.kur_artis, 0)} değer kaybettiği için USD maliyeti TL artışından az büyür.`;
   if (id === "llc")
-    return `Ekip Türkiye'de yaşıyor. TL sözleşmeler TÜFE (${pct(p.tr, 0)}) + kıdem payı alır. Dövizle ödenenlerde artış TL karşılığını korur (${pct(d.fx_rule)}); LLC + AŞ'den alanların (kurucular, Erkam) 2027'de tamamı LLC'den USD paketi; AŞ bordrosu kapanır. Kişiye özel kararlar (zam yok vb.) satırında. Sözleşmede işveren yükü yok, maliyet ödenen tutar.`;
-  return `Çalışanlar Almanya'da, EUR bordrolu. Taban ${pct(p.de, 0)} + kıdem payı; Türkiye oranı uygulanmaz çünkü Almanya enflasyonu %2,8. İşveren sosyal sigorta payı (~%21) ve %2 ek yük brütle birlikte artar. EUR/USD sabit varsayıldı.`;
+    return `Ekip Türkiye'de yaşıyor. TL sözleşmeler TÜFE (${pct(p.tr, 0)}) alır. Dövizle ödenenlerde artış TL karşılığını korur (${pct(d.fx_rule)}); LLC + AŞ'den alanların (kurucular, Erkam) 2027'de tamamı LLC'den USD paketi; AŞ bordrosu kapanır. Kişiye özel kararlar (zam yok vb.) satırında. Sözleşmede işveren yükü yok, maliyet ödenen tutar.`;
+  return `Çalışanlar Almanya'da, EUR bordrolu. Taban ${pct(p.de, 0)}; Türkiye oranı uygulanmaz çünkü Almanya enflasyonu %2,8. İşveren sosyal sigorta payı (~%21) ve %2 ek yük brütle birlikte artar. EUR/USD sabit varsayıldı.`;
 }
 
 function Companies({ data }: { data: CompassPayload }) {
@@ -537,6 +525,12 @@ function PlanList({
         </span>
       </div>
       <div className="card-body">
+        <p className="muted cp-lead">
+          Dolara bağlananlarda iki yüzde var: <b>Kural</b> dolar tutarının artışı, <b>Toplam zam</b> eline geçenin TL karşılığı. Bu değer koruması:{" "}
+          {data.year}'de dolar TL karşısında ~{pct(data.derived.kur_artis, 0)} değerleneceği için dolarda {pct(data.derived.fx_rule)} artış TL'de TÜFE (
+          {pct(data.params.tr, 0)}) eder. 2026'da girenler TÜFE'nin çalıştıkları ay kadarını alır (Temmuz girişli {pct(data.params.tr / 2, 0)}), dolar artışları
+          bu yüzden daha küçük görünür.
+        </p>
         <div className="cp-filters">
           <select className="f-input" value={co} onChange={(e) => setCo(e.target.value as "" | CompanyId)}>
             <option value="">Tüm şirketler</option>
@@ -583,7 +577,7 @@ function PlanList({
                 <th className="num" title={`İşveren maliyeti, USD, ${data.year} ortası beklenen kurla`}>
                   {data.year} maliyet
                 </th>
-                <th className="num" title="Bugünkü nete göre toplam artış. Türkiye'de yaşayanda eline geçenin TL karşılığı (2026 ort. → 2027 ort.).">
+                <th className="num" title="Bugünkü nete göre toplam artış. Türkiye'de yaşayanda eline geçenin TL karşılığı (2026 ort. → 2027 ort.); dolara bağlananda dolar tutarının artışı altında.">
                   Toplam zam
                 </th>
                 <th />
@@ -596,6 +590,8 @@ function PlanList({
                 const pr = primText(p);
                 const t = p.table;
                 const total = p.rate_tl ?? p.rate;
+                // Dolara bağlanan / dövizle alan: kural dolar tutarına uygulanır, TL karşılığı daha çok artar (değer koruması)
+                const peg = !p.open && p.rate_tl != null && Math.abs(p.rate_tl - p.rate) > 0.0005;
                 return (
                   <Fragment key={p.person}>
                     <tr className="cp-row" onClick={() => setOpen(isOpen ? null : p.person)} aria-expanded={isOpen}>
@@ -634,6 +630,7 @@ function PlanList({
                         ) : (
                           pct(Math.abs(t.rule) < 0.0005 ? 0 : t.rule)
                         )}
+                        {t && peg && !t.decision ? <div className="sub">dolar tutarına</div> : null}
                       </td>
                       <td className="num">{t ? <AdjInput key={t.adj} value={t.adj} disabled={t.decision || !!p.open} onSave={(v) => onAdj(p, v)} /> : "—"}</td>
                       <td className="num">
@@ -656,11 +653,7 @@ function PlanList({
                       </td>
                       <td className="num">
                         {p.open ? "—" : <b>{pct(total)}</b>}
-                        {!p.open && p.rate_tl != null && Math.abs(p.rate_tl - p.rate) > 0.0005 ? (
-                          <div className="sub">
-                            {t?.currency ?? "döviz"} bazında {pct(p.rate)}
-                          </div>
-                        ) : null}
+                        {peg ? <div className="sub">TL karşılığı · {t?.currency ?? "döviz"} tutarı {pct(p.rate)}</div> : null}
                       </td>
                       <td>
                         <button
@@ -693,7 +686,12 @@ function PlanList({
                                   {l.meal ? ` · multinet ${money(l.meal, "TRY")} → ${money(l.new_meal, "TRY")}` : ""}
                                 </div>
                               ))}
-                              {p.rate_tl != null && Math.abs(p.rate_tl - p.rate) > 0.0005 ? <div>Döviz cinsinden artış: {pct(p.rate)}</div> : null}
+                              {peg ? (
+                                <div>
+                                  Değer koruması: {t?.currency ?? "döviz"} tutarı {pct(p.rate)} artar; {data.year}'de dolar TL karşısında ~{pct(data.derived.kur_artis, 0)}{" "}
+                                  değerleneceği için eline geçenin TL karşılığı {pct(p.rate_tl)} artar.
+                                </div>
+                              ) : null}
                             </div>
                             <div>
                               <b>Prim ve maliyet</b>
@@ -798,7 +796,7 @@ function Notes({ data }: { data: CompassPayload }) {
           </li>
           <li>
             <b>LLC'den TL karşılığı alanlar USD'ye bağlandı.</b> USD/TRY bugün {nf(2).format(d.usdtry_now ?? 0)}, {data.year} ortası beklenen{" "}
-            {nf(2).format(d.usdtry_27 ?? 0)}. Bugünkü dolar karşılığının üstüne {pct(d.usd_index_raise)} (+ kıdem) yapılınca yıl ortalamasında TL karşılığı
+            {nf(2).format(d.usdtry_27 ?? 0)}. Bugünkü dolar karşılığının üstüne {pct(d.usd_index_raise)} yapılınca yıl ortalamasında TL karşılığı
             TÜFE ({pct(p.tr, 0)}) kadar büyür; yuvarlama yok. Oranlı yeni girişlerde dolar maaşı bugünkü karşılığının altına inmez. Zaten dövizle alanlarda artış{" "}
             {pct(d.fx_rule)}: onların dolar değeri 2026'da erimedi.
           </li>
@@ -838,63 +836,25 @@ function Notes({ data }: { data: CompassPayload }) {
 
 // --- kıdem ----------------------------------------------------------------------------
 
+/** Zamda kıdem payı yok; yalnız aynı işte daha kıdemsizin daha fazla aldığı durumlar listelenir. */
 function Seniority({ data }: { data: CompassPayload }) {
-  const p = data.params;
   const flagged = data.people.filter((x) => x.flags?.length);
-  const bands = [
-    { label: "1 yıldan az", test: (y: number) => y < 1 },
-    { label: "1–2 yıl", test: (y: number) => y >= 1 && y < 2 },
-    { label: "2–4 yıl", test: (y: number) => y >= 2 && y < 4 },
-    { label: "4+ yıl", test: (y: number) => y >= 4 },
-  ].map((b) => ({ ...b, n: data.people.filter((x) => !x.c_level && x.start_date && b.test(x.kidem_years)).length }));
+  if (!flagged.length) return null;
   return (
     <section className="card">
       <div className="card-head">
-        <h2>Kıdeme göre maaş nasıl belirlenir</h2>
-        <span className="muted">kıdem payının {data.year} maliyeti ~{usd(data.totals.kidem_cost27_usd)} / ay</span>
+        <h2>Kıdemle uyuşmayan maaşlar</h2>
+        <span className="muted">aynı birim, ülke ve ödeme türünde daha kıdemsiz biri daha fazla alıyor</span>
       </div>
       <div className="card-body">
-        <div className="cp-bands">
-          {bands.map((b) => (
-            <div key={b.label}>
-              <b>{b.n}</b>
-              <span className="muted">{b.label}</span>
-            </div>
+        <ul className="cp-points">
+          {flagged.map((x) => (
+            <li key={x.person}>
+              <b>{x.person}</b> ({x.unit}, {x.kidem}): {x.flags!.join("; ")}. Fark seviyeden geliyorsa gerekçesi yazılsın; gelmiyorsa “Ayarla” ile eşitlik
+              düzeltmesi planlanabilir.
+            </li>
           ))}
-        </div>
-        <ol className="cp-points">
-          <li>
-            <b>Kıdem zammın tabanını değiştirmez.</b> Herkes yaşadığı ülkenin enflasyonunu alır; kıdemli de yeni gelen de alım gücünü korur.
-          </li>
-          <li>
-            <b>Kıdem payı tabana eklenir:</b> ilk yıldan sonraki her tam yıl için {pts(p.kidem_step)}, en çok {p.kidem_cap} yıl (+
-            {nf(1).format(p.kidem_step * p.kidem_cap * 100)} puan). Bugünkü ekipte 4+ yıllıklar en çok, 2026 girişliler hiç almaz.
-          </li>
-          <li>
-            <b>Yeni girenler oranlı alır:</b> 2026'da girenin maaşı giriş ayının fiyatıyla kuruldu; tam enflasyon farkı ona iki kez ödemek olur.
-          </li>
-          <li>
-            <b>Kıdem rolün önüne geçmez:</b> yazılımda kıdemli ile yeni farkı seviye farkıdır; mentorlukta 2027 itibarıyla tek seviye var. Seviye atlama (terfi) zamdan ayrı bir
-            karar; yılda bir, gerekçesiyle.
-          </li>
-          <li>
-            <b>Sonraki adım: birim bandı.</b> Her birim için giriş, orta ve kıdemli maaş aralığı yazılırsa kıdem bant içindeki yeri belirler; yeni işe alım da
-            bant başından başlar ve “kıdemsiz biri daha fazla alıyor” durumu oluşmaz.
-          </li>
-        </ol>
-        {flagged.length ? (
-          <>
-            <h3 className="cp-sub">Kıdemle uyuşmayan maaşlar</h3>
-            <ul className="cp-points">
-              {flagged.map((x) => (
-                <li key={x.person}>
-                  <b>{x.person}</b> ({x.unit}, {x.kidem}): {x.flags!.join("; ")}. Fark seviyeden geliyorsa gerekçesi yazılsın; gelmiyorsa “Ayarla” ile eşitlik
-                  düzeltmesi planlanabilir.
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : null}
+        </ul>
       </div>
     </section>
   );
@@ -1061,7 +1021,7 @@ function RaiseSummary({ data }: { data: CompassPayload }) {
         </div>
         <p className="muted fin-note">
           Listede bir kişide “Ayarla” ile zammı ya da düzeltmeyi değiştirince bu tablo, toplamlar ve kişinin satırı hemen yeniden hesaplanır; kuralı
-          (TÜFE, Almanya, kıdem) değiştirince herkes için. Lokasyon: kişinin yaşadığı ülke (GmbH = Almanya). Şirket gruplamasında iki şirketten alan kişi
+          (TÜFE, Almanya) değiştirince herkes için. Lokasyon: kişinin yaşadığı ülke (GmbH = Almanya). Şirket gruplamasında iki şirketten alan kişi
           iki grupta da sayılır, maliyeti şirketine göre bölünür. Toplam satırındaki zam C-Level hariç ortancadır.
         </p>
       </div>
@@ -1357,6 +1317,9 @@ function CurrentPay({ person, tick, onEditLine }: { person: string; tick: number
                 <th className="num">Net</th>
                 <th className="num">Brüt</th>
                 <th className="num">Multinet</th>
+                <th className="num" title="Bordroda brüt (net + çalışan SGK + gelir vergisi + damga) + işveren SGK / sosyal sigorta + multinet + kıdem karşılığı; sözleşmede ödenen tutar">
+                  İşveren maliyeti
+                </th>
                 <th />
               </tr>
             </thead>
@@ -1374,6 +1337,15 @@ function CurrentPay({ person, tick, onEditLine }: { person: string; tick: number
                   <td className="num">{money(l.net, l.currency)}</td>
                   <td className="num">{money(l.brut, l.currency)}</td>
                   <td className="num">{l.meal ? money(l.meal, "TRY") : "—"}</td>
+                  <td className="num">
+                    {money(l.total, l.currency)}
+                    {l.kind === "bordro" ? (
+                      <div className="sub">
+                        vergi + SGK {money(l.employee + l.employer, l.currency)}
+                        {l.severance ? ` · kıdem ${money(l.severance, l.currency)}` : ""}
+                      </div>
+                    ) : null}
+                  </td>
                   <td>
                     <button className="btn sm" onClick={() => onEditLine(l)}>
                       Düzenle

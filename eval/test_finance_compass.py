@@ -45,7 +45,7 @@ def _person(view, name="A"):
     return next(p for p in view["people"] if p["person"] == name)
 
 
-def test_tr_base_plus_seniority_and_proration() -> None:
+def test_tr_base_no_seniority_and_proration() -> None:
     view = _view(
         [
             _line(person="Eski", start_date=date(2022, 3, 1)),
@@ -55,11 +55,12 @@ def test_tr_base_plus_seniority_and_proration() -> None:
         CompPlan(params=TL),
     )
     assert view["derived"]["kur_artis"] == pytest.approx(0.25)
-    assert _person(view, "Eski")["rate"] == pytest.approx(0.33)  # 4 yıl → +3 puan (tavan)
-    assert _person(view, "Orta")["rate"] == pytest.approx(0.31)  # 2 yıl → +1 puan
+    # Kıdem payı yok: kıdemli de yeni de taban TÜFE alır
+    assert _person(view, "Eski")["rate"] == pytest.approx(0.30)
+    assert _person(view, "Orta")["rate"] == pytest.approx(0.30)
     yeni = _person(view, "Yeni")
     assert yeni["rate"] == pytest.approx(0.15)  # Temmuz girişi: 6/12
-    assert any("6/12" in r for r in yeni["reasons"])
+    assert any("6/12" in r and "%15" in r for r in yeni["reasons"])
     assert _person(view, "Eski")["kidem"] == "4 yıl 8 ay"
 
 
@@ -118,6 +119,17 @@ def test_amount_decision_sets_2027_pay() -> None:
     assert a["rate"] == pytest.approx(0.2, abs=1e-4)
     assert a["reasons"][0].startswith("Karar: tutar 120.000")
     assert _person(_view([_line()], CompPlan(params=TL)))["pay27"]["amount"] == pytest.approx(130000)
+
+
+def test_usd_peg_reason_uses_own_rate() -> None:
+    # Değer koruması gerekçesi kişinin kendi dolar artışını yazar (Temmuz girişlide küçük)
+    view = _view([_line(person="Tam", start_date=date(2024, 1, 1)), _line(person="Yeni", start_date=date(2026, 7, 1))])
+    for name in ("Tam", "Yeni"):
+        p = _person(view, name)
+        usd_rate = p["lines"][0]["rate"]
+        why = next(r for r in p["reasons"] if r.startswith("Değer koruması"))
+        assert compass._pct(usd_rate) in why
+    assert _person(view, "Yeni")["lines"][0]["rate"] < _person(view, "Tam")["lines"][0]["rate"]
 
 
 def test_gross_amount_decision() -> None:
@@ -295,7 +307,7 @@ def test_api_view_and_plan_validation(client) -> None:
     body = client.get("/api/finance/compass").json()
     assert body["year"] == 2027 and body["people"][0]["person"] == "A"
     assert body["kpi"]["mentor"] == {"mentors": ["A"]} and body["people"][0]["market"]["title"]
-    ok = {"params": {"tr": 0.3, "de": 0.04, "kidem_step": 0.01, "kidem_cap": 3}, "people": {"A": {"pct": 0, "note": "x"}}}
+    ok = {"params": {"tr": 0.3, "de": 0.04, "kidem_step": 0.01}, "people": {"A": {"pct": 0, "note": "x"}}}
     assert client.put("/api/finance/compass/plan", json=ok).json() == {"ok": True}
     assert client.saved[0].people["A"].pct == 0
     assert client.put("/api/finance/compass/plan", json={"params": {"tr": 5}}).status_code == 422
@@ -328,5 +340,5 @@ def test_germany_shows_gross_and_tl_raise_is_comparable() -> None:
     assert de["lines"][0]["brut"] > 4000 and de["lines"][0]["new_brut"] == pytest.approx(de["lines"][0]["brut"] * 1.04, rel=0.02)
     assert de["rate_tl"] is None
     # TL alan: TL artışı = kural; dövizle alan: TL karşılığı 2026 ortalamasından 2027 ortalamasına
-    assert _person(view, "TL")["rate_tl"] == pytest.approx(0.33)
+    assert _person(view, "TL")["rate_tl"] == pytest.approx(0.30)
     assert _person(view, "USD")["rate_tl"] is not None

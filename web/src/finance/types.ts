@@ -553,8 +553,6 @@ export interface CompassParams {
   de: number;
   asgari: number | null;
   c_level_usd: number | null;
-  kidem_step: number;
-  kidem_cap: number;
   kur_artis: number | null;
   kpi_units: string[];
   llc_usd: boolean;
@@ -605,7 +603,6 @@ export interface CompassPerson {
   start_date: string | null;
   kidem: string;
   kidem_years: number;
-  kidem_bonus: number;
   companies: CompanyId[];
   lines: CompassLine[];
   rate: number;
@@ -782,7 +779,6 @@ export interface CompassPayload {
     headcount: number;
     staff_rate_median: number | null;
     staff_rate_local: number | null;
-    kidem_cost27_usd: number;
   };
   history: {
     months: (Omit<CompassQuarter, "quarter" | "months"> & { month: string; quarter: string })[];
