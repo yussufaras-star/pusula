@@ -37,6 +37,8 @@ ZERO = Decimal("0")
 RESERVE_MONTHS = 6
 FIXED_CATEGORIES = (
     "maas",
+    "sgk",
+    "stopaj",
     "ortak",
     "yuklenici",
     "personel_yan",
@@ -52,7 +54,7 @@ FIXED_CATEGORIES = (
     "reklam",
 )
 # Personel listesinden (bankadan değil) gelen kategoriler; banka yalnız kontrol
-PAYROLL_CATEGORIES = frozenset({"maas", "ortak", "yuklenici", "personel_yan"})
+PAYROLL_CATEGORIES = frozenset({"maas", "sgk", "stopaj", "ortak", "yuklenici", "personel_yan"})
 PAYROLL_KEY = "personel"
 # Banka personel ödemesi listeden bu oranda saparsa uyarı
 PAYROLL_TOLERANCE = Decimal("0.15")
@@ -61,7 +63,10 @@ PAYROLL_TOLERANCE = Decimal("0.15")
 VARIABLE_CATEGORIES = (
     "uretici",  # satışla birlikte durur
     "kargo",
-    "vergi",  # bilançoda ödenecek vergi olarak borçta
+    "vergi",  # diğer vergi ve harçlar: düzensiz
+    "kdv1",  # satışla birlikte; bilançoda ödenecek vergi
+    "kdv2",
+    "kurumlar",  # bilançoda ödenecek vergi olarak borçta
     "hizmet_iade",
     "cuzdan_iade",
     "personel_avans",  # geri alınacak avans

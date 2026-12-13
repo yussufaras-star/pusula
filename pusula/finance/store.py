@@ -437,7 +437,7 @@ def load_transactions(
 
 
 def load_daily_totals(conn: psycopg.Connection, start: date) -> list[FinTransaction]:
-    """Hesap × gün toplamları ('vergi' çıkışları ayrı satır): bilançonun bakiye geri
+    """Hesap × gün toplamları (kurumlar vergisi çıkışları ayrı satır): bilançonun bakiye geri
     hesabı ve vergi hesabı yalnız hesap, gün, tutar ve vergi kategorisini okur.
     Tek tek hareketlerin yerine geçer; satır sayısı onda birine iner."""
     rows = _rows(

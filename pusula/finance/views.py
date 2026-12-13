@@ -692,7 +692,7 @@ def tax_view(
     accounts = [a for a in bundle.accounts if a.company_id == company_id and a.active]
     first_tx = min((t.booked_at for t in own), default=None)
     partners_paid = tax.outflow_total(own, company_id, tax.PARTNER_CATEGORY, year_start, fx)
-    irs_paid = tax.outflow_total(own, company_id, "vergi", year_start, fx)
+    irs_paid = tax.outflow_total(own, company_id, tax.TAX_CATEGORY, year_start, fx)
     advice = tax.structure_advice(prof.projected, settings, foreign, partners_paid, irs_paid, today) if prof else []
     return {
         "company_id": company_id,
