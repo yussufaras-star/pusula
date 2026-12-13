@@ -555,6 +555,9 @@ export interface CompassParams {
   c_level_usd: number | null;
   kur_artis: number | null;
   kpi_units: string[];
+  /** piyasa ortalamasının bu katı ve üstü kuralın high_share kadarını alır */
+  high_ratio: number;
+  high_share: number;
   llc_usd: boolean;
   bagkur_end: boolean;
 }

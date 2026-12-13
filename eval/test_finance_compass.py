@@ -187,6 +187,20 @@ def test_advice_fold_and_llc() -> None:
     assert k["items"][0]["text"].startswith("Prim 2027'de KPI'ya bağlı") and "LLC" not in k["headline"]
 
 
+def test_high_earner_rule_and_advice() -> None:
+    # Piyasanın %30+ üstündeki (Yazılım ort. 95.000): varsayılan tam TÜFE + öneride yarım zam; kuralla yarısı uygulanır
+    line = _line(unit="Yazılım", company_id="tr", kind="bordro", amount=Decimal("150000"), start_date=date(2023, 1, 1))
+    full = _person(_view([line], CompPlan(params=TL)))
+    assert full["rate"] == pytest.approx(0.30) and full["high_share"] == 1.0
+    text = next(i["text"] for i in full["advice"]["items"] if "yarısı" in i["text"])
+    assert "ek zam −%11,5" in text and "TÜFE'den az zam" in full["advice"]["headline"]
+    half = _person(_view([line], CompPlan(params=TL.model_copy(update={"high_share": 0.5}))))
+    assert half["rate"] == pytest.approx(0.15) and any("kuralın %50'i" in r for r in half["reasons"])
+    # Piyasaya yakın olan etkilenmez
+    near = _person(_view([_line(unit="Yazılım", company_id="tr", kind="bordro", amount=Decimal("90000"))], CompPlan(params=TL.model_copy(update={"high_share": 0.5}))))
+    assert near["rate"] == pytest.approx(0.30)
+
+
 def test_gross_amount_decision() -> None:
     # Ayarla'da brüt tutar: TR bordroda yüzde brüt hedefe göre bulunur, net de ona göre yazılır
     line = _line(company_id="tr", kind="bordro", amount=Decimal("60000"))

@@ -287,6 +287,8 @@ function Rules({ data, onSave }: { data: CompassPayload; onSave: (p: CompassPara
     asgari: p.asgari === null ? "" : String(p.asgari * 100),
     kur_artis: p.kur_artis === null ? "" : String(p.kur_artis * 100),
     c_level_usd: p.c_level_usd === null ? "" : String(p.c_level_usd * 100),
+    high_ratio: String(Math.round((p.high_ratio - 1) * 1000) / 10),
+    high_share: String(Math.round(p.high_share * 1000) / 10),
   });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -305,6 +307,8 @@ function Rules({ data, onSave }: { data: CompassPayload; onSave: (p: CompassPara
         asgari: opt(f.asgari),
         kur_artis: opt(f.kur_artis),
         c_level_usd: opt(f.c_level_usd),
+        high_ratio: 1 + num(f.high_ratio),
+        high_share: Math.min(1, Math.max(0, num(f.high_share))),
       });
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "Kaydedilemedi");
@@ -338,6 +342,18 @@ function Rules({ data, onSave }: { data: CompassPayload; onSave: (p: CompassPara
       unit: "%",
       placeholder: `son 12 ay ${pct(d.kur_artis_observed)}`,
       why: `USD/TRY bugün ${nf(2).format(d.usdtry_now ?? 0)}. Türkiye'de yaşayıp dövizle ödenen (LLC USD/EUR) artışı TL karşılığı TÜFE kadar büyüyecek şekilde: (1 + TÜFE) / (1 + değer kaybı) − 1 = ${pct(d.fx_rule)}.`,
+    },
+    {
+      key: "high_ratio",
+      title: "Piyasa üstü eşiği",
+      unit: "%",
+      why: "Bugünkü maaşı (multinet dahil, prim hariç) pozisyonunun piyasa ortalamasının bu kadar üstünde olanlar aşağıdaki orana tabi.",
+    },
+    {
+      key: "high_share",
+      title: "Piyasa üstündekilere zam",
+      unit: "% (kuralın)",
+      why: "100 = kuralın tamamı (TÜFE). 50 yazılırsa piyasa üstündekiler TÜFE'nin yarısını alır; piyasa da TÜFE kadar artacağı için yine üstte kalırlar. C-Level ve kurucu paketleri hariç.",
     },
     {
       key: "c_level_usd",
