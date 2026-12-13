@@ -30,6 +30,8 @@ FX = FxTable(
 )
 ALL = ["llc", "gmbh", "tr"]
 TL = PlanParams(llc_usd=False)  # LLC TL sözleşmesi TL'de kalsın (kural testleri)
+OVER = PlanParams(prim_in_raise=False)  # eski kural: prim önce maaşa eklenir, TÜFE onun da üstüne
+TL_OVER = TL.model_copy(update={"prim_in_raise": False})
 
 
 def _line(**kw) -> FinPayroll:
@@ -134,13 +136,13 @@ def test_fold_toggle_by_person() -> None:
     # Prim kararı kişiye özel: KPI birimine de eklenir, varsayılan birimden çıkarılır; fark 2027'ye yazılır
     prim = [{"month": date(2026, 1, 1), "person": n, "kind": "havuz_prim", "currency": "USD", "amount": 200.0} for n in ("M", "S")]
     lines = [_line(person="M", unit="Mentor", company_id="tr", kind="bordro"), _line(person="S", unit="Support", company_id="tr", kind="bordro")]
-    base = _view(lines, CompPlan(params=TL), prim)
+    base = _view(lines, CompPlan(params=TL_OVER), prim)
     m0, s0 = _person(base, "M"), _person(base, "S")
     assert m0["prim_fold"] is None and m0["fold_can"] and not m0["fold_default"]
     assert s0["prim_fold"] is not None and s0["fold_default"]
     # 10.000 TL prim × 1,30 = 13.000 TL fark
     assert m0["fold_delta"] == pytest.approx(13000, abs=1) and s0["fold_delta"] == pytest.approx(13000, abs=1)
-    flipped = _view(lines, CompPlan(params=TL, people={"M": PersonPlan(fold=True), "S": PersonPlan(fold=False)}), prim)
+    flipped = _view(lines, CompPlan(params=TL_OVER, people={"M": PersonPlan(fold=True), "S": PersonPlan(fold=False)}), prim)
     m1, s1 = _person(flipped, "M"), _person(flipped, "S")
     assert m1["prim_fold"] is not None and m1["pay27"]["amount"] == pytest.approx(m0["pay27"]["amount"] + 13000, abs=1)
     assert s1["prim_fold"] is None and s1["pay27"]["amount"] == pytest.approx(s0["pay27"]["amount"] - 13000, abs=1)
@@ -178,10 +180,12 @@ def test_advice_fold_and_llc() -> None:
     line = _line(unit="Yazılım", company_id="tr", kind="bordro", amount=Decimal("133000"), meal=Decimal("7000"), start_date=date(2025, 6, 1))
     a = _person(_view([line], CompPlan(params=TL), prim))["advice"]
     assert a["headline"].startswith("Öneri: primi maaşa kat, LLC'ye geçir")
-    assert "maaş + prime göre %30" in a["headline"]
+    assert "maaşa göre %30" in a["headline"]
+    parts = next(i["text"] for i in a["items"] if i["text"].startswith("Zammın parçaları"))
+    assert "prim maaşa katılır" in parts and "bizim zammımız" in parts
     tones = [x["tone"] for x in a["items"]]
-    assert tones[:3] == ["info", "good", "warn"]
-    assert "kendini öder" in a["items"][1]["text"] and "Bağ-Kur" in a["items"][2]["text"]
+    assert tones[:4] == ["info", "info", "good", "warn"]  # prim, zammın parçaları, LLC, dikkat
+    assert "kendini öder" in a["items"][2]["text"] and "Bağ-Kur" in a["items"][3]["text"]
     # KPI birimi: prim ayrı; LLC'li TL sözleşmesi: LLC önerisi yok
     k = _person(_view([_line(unit="Mentor")], CompPlan(params=TL), [{**prim[0]}]))["advice"]
     assert k["items"][0]["text"].startswith("Prim 2027'de KPI'ya bağlı") and "LLC" not in k["headline"]
@@ -199,6 +203,28 @@ def test_high_earner_rule_and_advice() -> None:
     # Piyasaya yakın olan etkilenmez
     near = _person(_view([_line(unit="Yazılım", company_id="tr", kind="bordro", amount=Decimal("90000"))], CompPlan(params=TL.model_copy(update={"high_share": 0.5}))))
     assert near["rate"] == pytest.approx(0.30)
+
+
+def test_prim_part_of_raise() -> None:
+    # Varsayılan: prim 2027'de maaşa katılınca zammın parçası; hedef maaşa %30, kalan bizim zammımız
+    prim = [{"month": date(2026, 1, 1), "person": n, "kind": "havuz_prim", "currency": "USD", "amount": v} for n, v in (("A", 200.0), ("B", 800.0))]
+    lines = [_line(person="A", unit="Support", company_id="tr", kind="bordro"), _line(person="B", unit="Support", company_id="tr", kind="bordro")]
+    view = _view(lines, CompPlan(params=TL), prim)
+    a, b = _person(view, "A"), _person(view, "B")
+    # A: 100.000 + 10.000 prim → hedef 130.000 (prim 10 puanı karşılar, 20 puan bizim)
+    assert a["pay27"]["amount"] == pytest.approx(130000, abs=1) and a["prim_fold"]["share"] == pytest.approx(0.10)
+    parts = next(i["text"] for i in a["advice"]["items"] if i["text"].startswith("Zammın parçaları"))
+    assert "prim maaşa katılır +%10" in parts and "bizim zammımız +%18,2" in parts
+    # B: prim (40.000) hedefi aşar → maaş + prim korunur, ek zam yok
+    assert b["pay27"]["amount"] == pytest.approx(140000, abs=1)
+    assert "bizim zammımız gerekmez" in next(i["text"] for i in b["advice"]["items"] if i["text"].startswith("Zammın parçaları"))
+
+
+def test_usd_peg_parts_show_fx() -> None:
+    # Dolara bağlanan: zammın bir kısmı kur; dolar artışı + kur = TL'de %30
+    p = _person(_view([_line(start_date=date(2024, 1, 1))]))
+    parts = next(i["text"] for i in p["advice"]["items"] if i["text"].startswith("Zammın parçaları"))
+    assert "dolara bağlanınca kur +" in parts and "bizim zammımız +" in parts
 
 
 def test_gross_amount_decision() -> None:
@@ -299,7 +325,7 @@ def test_prim_policy_fold_usd_and_market() -> None:
         _line(person="Kurucu", unit="C-Level", c_level=True, currency="USD", amount=Decimal("4000")),
         _line(person="Alman", unit="Support", company_id="gmbh", kind="bordro", currency="EUR", amount=Decimal("4100"), basis="brut"),
     ]
-    view = _view(lines, history=prim)
+    view = _view(lines, CompPlan(params=OVER), prim)
     step = 1 / view["derived"]["usdtry_27"] / 0.02  # TL → USD 2027 kuru, bugün 1/50
     d, y, m, k, a = (_person(view, n) for n in ("Destek", "Yazılımcı", "Mentor", "Kurucu", "Alman"))
 
@@ -338,7 +364,7 @@ def test_bagkur_ends_equalized_base_and_2026_cost() -> None:
         _line(person="R", unit="Support", amount=Decimal("84000")),
     ]
     # Ek zam (maaş + prim) tabanına uygulanır: prim 300 $ = 15.000 TL (1/50)
-    plan = CompPlan(people={"F": PersonPlan(adj=(84000 + 15000) / (70000 + 15000) - 1, note="eşitlik")})
+    plan = CompPlan(params=OVER, people={"F": PersonPlan(adj=(84000 + 15000) / (70000 + 15000) - 1, note="eşitlik")})
     view = _view(lines, plan, prim)
     f, r = _person(view, "F"), _person(view, "R")
     assert f["lines"][1]["new_amount"] == 0 and any("Bağ-Kur" in x for x in f["reasons"])

@@ -290,6 +290,7 @@ function Rules({ data, onSave }: { data: CompassPayload; onSave: (p: CompassPara
     high_ratio: String(Math.round((p.high_ratio - 1) * 1000) / 10),
     high_share: String(Math.round(p.high_share * 1000) / 10),
   });
+  const [inRaise, setInRaise] = useState(p.prim_in_raise);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const num = (s: string) => Number(s.replace(",", ".")) / 100;
@@ -309,6 +310,7 @@ function Rules({ data, onSave }: { data: CompassPayload; onSave: (p: CompassPara
         c_level_usd: opt(f.c_level_usd),
         high_ratio: 1 + num(f.high_ratio),
         high_share: Math.min(1, Math.max(0, num(f.high_share))),
+        prim_in_raise: inRaise,
       });
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "Kaydedilemedi");
@@ -394,9 +396,13 @@ function Rules({ data, onSave }: { data: CompassPayload; onSave: (p: CompassPara
             <b>Kişiye özel karar</b> (zam yok, eşitlik düzeltmesi, telafi) listedeki “Ayarla” ile girilir; gerekçesi satırda görünür.
           </li>
           <li>
-            <b>Prim:</b> {p.kpi_units.join(", ")} KPI primi alır; C-Level yıl sonu toplu prim; kalanın 2026 ortalama primi maaşa eklenir, zam üstüne.
+            <b>Prim:</b> {p.kpi_units.join(", ")} KPI primi alır; C-Level yıl sonu toplu prim; kalanın 2026 ortalama primi {p.prim_in_raise ? "2027'de maaşa katılır ve zammın parçası sayılır" : "maaşa eklenir, zam üstüne"}.
           </li>
         </ul>
+        <label className="check">
+          <input type="checkbox" checked={inRaise} onChange={(e) => setInRaise(e.target.checked)} />
+          Prim maaşa katılınca zammın parçası sayılsın (hedef maaşa TÜFE; prim karşılıyorsa ek zam yok). İşaretsiz: prim önce maaşa eklenir, TÜFE onun da üstüne.
+        </label>
         {err ? <div className="banner error">{err}</div> : null}
         <div className="f-actions">
           <div className="spacer" />
@@ -544,7 +550,13 @@ function FoldToggle({ p, currency, onSave }: { p: CompassPerson; currency: strin
           }
         }}
       />{" "}
-      {on ? `maaşa eklendi${delta ? `: 2027 +${delta}` : ""}` : `maaşa ekle${delta ? ` (2027 +${delta})` : ""}`}
+      {delta
+        ? on
+          ? `maaşa eklendi: 2027 +${delta}`
+          : `maaşa ekle (2027 +${delta})`
+        : on
+          ? "maaşa eklendi (zammın parçası)"
+          : "maaşa ekle (zammın parçası olur)"}
     </label>
   );
 }
@@ -886,8 +898,10 @@ function Notes({ data }: { data: CompassPayload }) {
         <ol className="cp-points">
           <li>
             <b>Prim:</b> {data.year}'de yalnız {p.kpi_units.join(", ")} prim alır, KPI'ya bağlı. Şirketin geri kalanı 2026 primini maaşın parçası görmediği için
-            2026 aylık ortalama primi önce maaşa eklenir, kural zammı ve kişiye özel ek zam bunun üstüne uygulanır (ör. 100 maaş + 15 prim = 115 taban, %30
-            ile 149,5).
+            2026 aylık ortalama primi 2027'de maaşa katılır.{" "}
+            {p.prim_in_raise
+              ? "Prim zammın parçası sayılır: hedef maaşa kural zammı (ör. 100 maaş + 15 prim, %30 hedef → 130; prim 15'i karşılar, kalan 15 bizim zammımız)."
+              : "Kural zammı ve kişiye özel ek zam bunun üstüne uygulanır (ör. 100 maaş + 15 prim = 115 taban, %30 ile 149,5)."}
             {noFold.length ? <> Kişiye özel kararı olanlarda ({noFold.map((x) => x.person.split(" ")[0]).join(", ")}) prim katılmadı.</> : null}
           </li>
           <li>

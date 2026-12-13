@@ -558,6 +558,8 @@ export interface CompassParams {
   /** piyasa ortalamasının bu katı ve üstü kuralın high_share kadarını alır */
   high_ratio: number;
   high_share: number;
+  /** prim 2027'de maaşa katılınca zammın parçası sayılır */
+  prim_in_raise: boolean;
   llc_usd: boolean;
   bagkur_end: boolean;
 }
