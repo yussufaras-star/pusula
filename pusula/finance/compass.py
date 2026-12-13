@@ -87,6 +87,9 @@ class PlanParams(BaseModel):
     kpi_units: list[Annotated[str, Field(max_length=60)]] = ["Satış", "Mentor"]
     llc_usd: bool = True  # LLC'den TL karşılığı alanlar USD'ye bağlanır
     bagkur_end: bool = True  # şirket 2027'de kimsenin Bağ-Kur'unu ödemez
+    # Piyasanın belirgin üstündekiler kuralın bir kısmını alır (piyasa da TÜFE kadar artar, yine üstte kalırlar)
+    high_ratio: Annotated[float, Field(ge=1, le=3)] = 1.3  # piyasa ortalamasının bu katı ve üstü
+    high_share: Annotated[float, Field(ge=0, le=1)] = 1.0  # kuralın ne kadarı (1 = tamamı)
 
 
 class PersonPlan(BaseModel):
@@ -547,12 +550,32 @@ def advice(row: dict[str, Any], p: PlanParams, fx: FxTable, try_usd_27: float) -
             if moved or ((payback is None or payback <= LLC_PAYBACK_MONTHS) and net_save > 0):
                 acts.append("LLC'ye geçir" if not moved else "LLC'ye geçiyor")
 
-    # 3. Piyasa
+    # 3. Piyasa: çok üstündekine kuralın tamamı şart değil (piyasa da TÜFE kadar artar)
     m = row.get("market")
     if m and m.get("ratio"):
         r = m["ratio"]
-        if r >= 1.3:
-            items.append({"tone": "info", "text": f"Piyasanın {_pct(r - 1)} üstünde ({m['title']}, ortalama {_cur(m['median'], m['currency'])}): ek zam gerekmez."})
+        growth = p.de if row["germany"] else p.tr
+        where = f"Piyasanın {_pct(r - 1)} üstünde ({m['title']}, ortalama {_cur(m['median'], m['currency'])})"
+        if r >= p.high_ratio and row.get("high_share", 1.0) < 1:
+            r27 = r * (after / now) / (1 + growth) if now else r
+            items.append({"tone": "info", "text": (
+                f"{where}: kuralın {_pct(row['high_share'])}'i uygulandı; 2027'de piyasanın ~{_pct(r27 - 1)} üstünde kalır "
+                "(piyasa da TÜFE kadar artarsa).")})
+            acts.append(f"piyasa üstü, kuralın {_pct(row['high_share'])}'i")
+        elif r >= p.high_ratio and not t["decision"] and t["rule"] > 0:
+            half = t["rule"] / 2
+            half_net = t["base"] * (1 + half) * (1 + t["adj"])
+            calc = t["net_tl"] if t["net_tl"] is not None else t["net"]
+            r27 = r * (half_net / now) / (1 + growth) if now else r
+            save = row["cost27_usd"] * (1 - half_net / calc) * 12 if calc else 0.0
+            adj = (1 + half) / (1 + t["rule"]) - 1
+            items.append({"tone": "info", "text": (
+                f"{where}. Zam kuralın yarısı ({_pct(half)}) olsa 2027'de {_cur(half_net, t['base_currency'])} alır, "
+                f"piyasanın ~{_pct(r27 - 1)} üstünde kalır (piyasa da TÜFE kadar artarsa); şirkete yılda ≈ {_cur(save, 'USD')} daha az. "
+                f"Yalnız ona: ek zam −{_pct(-adj)}; piyasa üstündekilerin hepsine: Kurallar → Piyasa üstündekilere zam.")})
+            acts.append("TÜFE'den az zam düşünülebilir")
+        elif r >= p.high_ratio:
+            items.append({"tone": "info", "text": f"{where}: ek zam gerekmez."})
             acts.append("ek zam yok")
         elif r < 0.85:
             items.append({"tone": "warn", "text": f"Piyasanın {_pct(1 - r)} altında ({m['title']}, ortalama {_cur(m['median'], m['currency'])}): ek zam düşünülebilir, kaybetme riski var."})
@@ -627,8 +650,12 @@ def _plan_person(
     has_asgari = any(_is_asgari(x) for x in lines)
     fx_lines = [x for x in lines if x.currency != "TRY" and not _is_asgari(x) and x.company_id != "gmbh"]
     package = has_asgari and len(fx_lines) == 1 and len(lines) == 2
+    # Piyasa üstü: kuralın bir kısmı (Kurallar'dan; varsayılan tamamı)
+    market = market_view(unit, c_level, lines, fx)
+    high = bool(market and market["ratio"] >= p.high_ratio and not c_level and not package and p.high_share < 1)
+    high_k = p.high_share if high else 1.0
     for idx, line in enumerate(lines):
-        rates[idx] = asgari if _is_asgari(line) else base_rate(line) * prorate
+        rates[idx] = asgari if _is_asgari(line) else base_rate(line) * prorate * high_k
 
     # Prim maaşa eklenir, kural zammı (maaş + prim) üstüne; kişiye özel ek zam bunun da üstüne.
     fold: dict[str, Any] | None = None
@@ -679,7 +706,7 @@ def _plan_person(
     # ortalamasına TL alanla aynı oranda büyür (döviz satırı bunu tamamlar)
     if fx_lines and not germany and not open_ and own.pct is None and fold is None and try_usd_27:
         tl_26 = sum(base_of(x) * _try_avg_2026(fx, x.currency, start, today) for x in lines)
-        goal = tl_26 * (1 + p.tr * prorate) * (1 + own.adj)
+        goal = tl_26 * (1 + p.tr * prorate * high_k) * (1 + own.adj)
         tl_try = sum(float(x.amount) * (1 + rates[i]) for i, x in enumerate(lines) if x not in fx_lines)
         tl_fx = sum(float(x.amount) * _usd(fx, x.currency) / try_usd_27 for x in fx_lines)
         if tl_fx:
@@ -769,7 +796,6 @@ def _plan_person(
         rate = target / total0 - 1  # paket döviz cinsinden büyür
     converted = any(x["new_currency"] != x["currency"] for x in out_lines)
 
-    market = market_view(unit, c_level, lines, fx)
     if package and market and try_usd_now:
         # Paket USD sözleşme gibi: piyasa da USD karşılığıyla
         market = {**market, "currency": "USD", "median": round(market["median"] * try_usd_now, 2), "own": round(total0, 2)}
@@ -803,6 +829,8 @@ def _plan_person(
         if prorate < 1:
             tl_base = f" (TÜFE {_pct(p.tr)} yerine {_pct(p.tr * prorate)})" if any(x.currency == "TRY" and x.company_id != "gmbh" for x in lines) else ""
             reasons.append(f"{start.strftime('%m.%Y') if start else ''}'de girdi: taban {round(prorate * 12)}/12 oranında{tl_base}")
+        if high:
+            reasons.append(f"Piyasanın {_pct(market['ratio'] - 1)} üstünde: kuralın {_pct(high_k)}'i uygulanır")
         if usd_floor:
             reasons.append("Dolar maaşı bugünkü dolar karşılığının altına inmez (Ocak'ta TL'de kayıp olmasın)")
         if fold:
@@ -846,6 +874,7 @@ def _plan_person(
         "fold_can": fold_can,
         "fold_default": fold_default,
         "llc_can": llc_can,
+        "high_share": high_k,
         "severance": severance(lines, today),
         "converted": converted,
         "market": market,
