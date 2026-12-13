@@ -13,8 +13,8 @@ Kurallar (yıl bazlı, 1 Ocak'ta yürürlüğe girer):
 - AŞ asgari ücret + döviz paketi (kurucular, Erkam): sözleşmeli gibi, USD paketi
   olarak değerlendirilir. Paket döviz kuralıyla büyür; 2027'de tamamı LLC'den ödenir,
   AŞ'deki asgari ücret bordrosu kapanır (LLC + AŞ ikili ödeme yok).
-- Kıdem: ilk yıldan sonraki her tam yıl için ek puan (tavanlı); 2026'da girenlerin
-  taban artışı çalışılan aya oranlanır (maaşları giriş ayının fiyatlarıyla kuruldu).
+- Kıdem payı yok; 2026'da girenlerin taban artışı çalışılan aya oranlanır (maaşları
+  giriş ayının fiyatlarıyla kuruldu).
 - Kişiye özel karar (zam yok, eşitlik düzeltmesi) kuralı geçersiz kılar.
 - Prim (2027): satış ve mentorlar KPI primi alır; C-Level aylık prim almaz (yıl sonu
   toplu prim); kalanın 2026 aylık ortalama primi önce maaşa eklenir, kural zammı ve
@@ -81,8 +81,6 @@ class PlanParams(BaseModel):
     de: Rate = 0.04  # Almanya: enflasyon (%2,8) + ~1 puan reel
     asgari: Rate | None = None  # 2027 asgari ücret artışı; None → tr
     c_level_usd: Rate | None = None  # kurucuların döviz paketi; None → alım gücü kuralı
-    kidem_step: Annotated[float, Field(ge=0, le=0.1)] = 0.01
-    kidem_cap: Annotated[int, Field(ge=0, le=10)] = 3
     kur_artis: Rate | None = None  # yıllık TL değer kaybı; None → son 12 ay
     # 2027 prim düzeni: bu birimler KPI primi alır; C-Level yıl sonu toplu prim; kalanın
     # 2026 primi maaşa eklenir, zam üstüne
@@ -431,7 +429,6 @@ def _plan_person(
     start = min((x.start_date for x in lines if x.start_date), default=None)
     unit = next((x.unit for x in lines if x.unit), "")
     on = date(PLAN_YEAR, 1, 1)
-    years = kidem_years(start, on)
     asgari = p.asgari if p.asgari is not None else p.tr
     fx_rule = (1 + p.tr) / (1 + kur_artis) - 1  # TR'de yaşayana döviz: TL karşılığı TÜFE kadar
     try_usd_now = _usd(fx, "TRY")
@@ -451,7 +448,6 @@ def _plan_person(
     prorate = 1.0
     if start and start >= date(PLAN_YEAR - 1, 1, 1) and not germany:
         prorate = min(1.0, _months_between(start, on) / 12)
-    bonus = 0.0 if c_level else p.kidem_step * min(max(years - 1, 0), p.kidem_cap)
 
     def base_rate(line: FinPayroll) -> float:
         if line.company_id == "gmbh":
@@ -467,7 +463,7 @@ def _plan_person(
     fx_lines = [x for x in lines if x.currency != "TRY" and not _is_asgari(x) and x.company_id != "gmbh"]
     package = has_asgari and len(fx_lines) == 1 and len(lines) == 2
     for idx, line in enumerate(lines):
-        rates[idx] = asgari if _is_asgari(line) else base_rate(line) * prorate + bonus
+        rates[idx] = asgari if _is_asgari(line) else base_rate(line) * prorate
 
     # Prim maaşa eklenir, kural zammı (maaş + prim) üstüne; kişiye özel ek zam bunun da üstüne.
     fold: dict[str, Any] | None = None
@@ -515,7 +511,7 @@ def _plan_person(
     # ortalamasına TL alanla aynı oranda büyür (döviz satırı bunu tamamlar)
     if fx_lines and not germany and not open_ and own.pct is None and fold is None and try_usd_27:
         tl_26 = sum(float(x.amount) * _try_avg_2026(fx, x.currency, start, today) for x in lines)
-        goal = tl_26 * (1 + p.tr * prorate + bonus) * (1 + own.adj)
+        goal = tl_26 * (1 + p.tr * prorate) * (1 + own.adj)
         tl_try = sum(float(x.amount) * (1 + rates[i]) for i, x in enumerate(lines) if x not in fx_lines)
         tl_fx = sum(float(x.amount) * _usd(fx, x.currency) / try_usd_27 for x in fx_lines)
         if tl_fx:
@@ -618,7 +614,10 @@ def _plan_person(
         if any(x.company_id != "gmbh" and x.currency == "TRY" and not _is_asgari(x) for x in lines):
             reasons.append(f"Türkiye tabanı {_pct(p.tr)} (TÜFE)")
         if converted:
-            reasons.append(f"LLC'den USD'ye bağlandı: bugünkü dolar karşılığına {_pct(usd_step * (1 + p.tr) - 1)} = yıl ortalamasında TL'de TÜFE")
+            # Değer koruması: dolar artışı küçük görünür, çünkü 2027'de dolar TL karşısında değerlenir
+            usd_rate = next(x["rate"] for x in out_lines if x["new_currency"] != x["currency"])
+            tl_txt = f", eline geçenin TL karşılığı (2026 ort. → 2027 ort.) {_pct(rate_tl)} artar" if rate_tl is not None else ""
+            reasons.append(f"Değer koruması: maaş USD'ye bağlandı; dolar tutarı {_pct(usd_rate)} artar{tl_txt}")
         if package:
             pct_txt = _pct(p.c_level_usd) + " (kurucu kararı)" if c_level and p.c_level_usd is not None else _pct(target / total0 - 1)
             usd_txt = lambda v: f"${v:,.0f}".replace(",", ".")  # noqa: E731
@@ -630,9 +629,8 @@ def _plan_person(
             else:
                 reasons.append(f"Dövizle ödeniyor: TL karşılığı TÜFE kadar büyür → {_pct(fx_rule)}")
         if prorate < 1:
-            reasons.append(f"{start.strftime('%m.%Y') if start else ''}'de girdi: taban {round(prorate * 12)}/12 oranında")
-        if bonus:
-            reasons.append(f"Kıdem {years} yıl: +{bonus * 100:.0f} puan")
+            tl_base = f" (TÜFE {_pct(p.tr)} yerine {_pct(p.tr * prorate)})" if any(x.currency == "TRY" and x.company_id != "gmbh" for x in lines) else ""
+            reasons.append(f"{start.strftime('%m.%Y') if start else ''}'de girdi: taban {round(prorate * 12)}/12 oranında{tl_base}")
         if usd_floor:
             reasons.append("Dolar maaşı bugünkü dolar karşılığının altına inmez (Ocak'ta TL'de kayıp olmasın)")
         if fold:
@@ -657,7 +655,6 @@ def _plan_person(
         "start_date": start,
         "kidem": kidem_label(start, today),
         "kidem_years": kidem_years(start, today),
-        "kidem_bonus": 0.0 if own.pct is not None else round(bonus, 4),
         "companies": sorted({x.company_id for x in lines}),
         "lines": out_lines,
         "rate": round(rate, 4),
@@ -935,8 +932,6 @@ def compass_view(
             "cost27_usd": round(total_27, 2),
             "headcount": len(people),
             "staff_rate_median": round(statistics.median([r["rate"] for r in staff]), 4) if staff else None,
-            # Kıdem payının 2027 maliyeti (yaklaşık: kişinin artışındaki payı kadar)
-            "kidem_cost27_usd": round(sum(r["cost27_usd"] * r["kidem_bonus"] / (1 + r["rate"]) for r in people), 2),
             "staff_rate_local": round(sum(r["value_usd"] * (1 + r["rate"]) for r in staff) / sum(r["value_usd"] for r in staff) - 1, 4) if staff else None,
         },
         "history": {
