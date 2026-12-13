@@ -96,6 +96,7 @@ class PersonPlan(BaseModel):
     # pct bundan türetilir
     amount: Annotated[float, Field(gt=0)] | None = None
     basis: Literal["net", "brut"] = "net"  # tutar net mi brüt mü (brüt: bordroda vergi öncesi, multinet hariç)
+    fold: bool | None = None  # 2026 primi maaşa eklensin mi; None → birim kuralı (KPI birimleri ve C-Level hariç)
     note: Annotated[str, Field(max_length=300)] = ""
 
 
@@ -270,33 +271,46 @@ def pay_now(row: dict[str, Any]) -> dict[str, Any] | None:
     return {"currency": cur, "amount": round(v, 2)}
 
 
-def table_row(row: dict[str, Any], prim_usd: float | None, fx: FxTable) -> dict[str, Any] | None:
-    """Listenin tek bakışta okunan sütunları: bugün net + prim → 2027 taban (maaş + prim) × kural × ek."""
+def table_row(row: dict[str, Any], prim_usd: float | None, fx: FxTable, try_usd_27: float = 0.0) -> dict[str, Any] | None:
+    """Listenin tek bakışta okunan sütunları: bugün net + prim → 2027 taban (maaş + prim) × kural × ek.
+
+    TL alıp 2027'de dolara bağlanan: hesap TL'de yürür (taban TL, 2027 TL karşılığı beklenen kurla),
+    böylece taban × kural × ek = 2027 TL karşılığı; dolar tutarı ayrıca yazılır.
+    """
     now, nxt = pay_now(row), row.get("pay27")
     if not now or not nxt:
         return None
     to_now = _usd(fx, now["currency"])
     to_27 = _usd(fx, nxt["currency"])
+    peg = now["currency"] == "TRY" and nxt["currency"] != "TRY" and bool(try_usd_27)
+    # 2027 tutarının ölçüldüğü para: dolara bağlananda TL (2027 ortası kur), diğerlerinde ödeme parası
+    net_tl = round(nxt["amount"] * to_27 / try_usd_27, 2) if peg else None
+    calc_cur, calc_to, calc_net = ("TRY", to_now, net_tl) if peg else (nxt["currency"], to_27, nxt["amount"])
     prim_now = prim_usd / to_now if prim_usd and to_now else 0.0
     folded = row["prim_fold"] is not None
-    base = now["amount"] * to_now / to_27 if to_27 else 0.0
-    if folded and to_27:
-        base += prim_usd / to_27
+    base = now["amount"] * to_now / calc_to if calc_to else 0.0
+    if folded and calc_to:
+        base += prim_usd / calc_to
     plan = row["plan"]
     decision = plan.get("pct") is not None or plan.get("amount") is not None
     adj = 0.0 if decision or row["open"] else float(plan.get("adj") or 0.0)
-    rule = nxt["amount"] / base / (1 + adj) - 1 if base else 0.0
+    rule = calc_net / base / (1 + adj) - 1 if base else 0.0
+    # Toplam zam: 2027 tutarı / bugünkü tutar (aynı parada) — taban × kural × ek ile birebir
+    now_calc = now["amount"] * to_now / calc_to if calc_to else 0.0
     return {
         "now_currency": now["currency"],
         "now_net": now["amount"],
         "prim": round(prim_now, 2),
         "currency": nxt["currency"],
+        "base_currency": calc_cur,
         "base": round(base, 2),
         "folded": folded,
         "rule": round(rule, 4),
         "adj": adj,
         "decision": decision,
         "net": nxt["amount"],
+        "net_tl": net_tl,
+        "total": round(calc_net / now_calc - 1, 4) if now_calc else None,
     }
 
 
@@ -359,6 +373,14 @@ def plan_person(
     if own.amount is None:
         row = _plan_person(person, lines, plan, *args)
         row["pay27"], row["gross27"] = pay_27(row), gross_27(row)
+        row["fold_delta"] = None
+        if row["fold_can"] and row["pay27"]:
+            # Prim eklenirse / çıkarılırsa 2027 maaşı ne kadar değişir (ödeme para biriminde)
+            on = row["prim_fold"] is not None
+            flip = plan.model_copy(update={"people": {**plan.people, person: own.model_copy(update={"fold": not on})}})
+            alt = pay_27(_plan_person(person, lines, flip, *args))
+            if alt and alt["currency"] == row["pay27"]["currency"]:
+                row["fold_delta"] = round(abs(row["pay27"]["amount"] - alt["amount"]), 2)
         return row
 
     # Tutar kararı: yüzdeyi bul (TR'de net-brüt dilimi, Almanya vergisi doğrusal değil; kiriş yöntemi)
@@ -393,12 +415,12 @@ def plan_person(
     if pct is None:
         row = _plan_person(person, lines, plan, *args)
         row["reasons"].insert(0, "Tutar kararı uygulanamadı: ödeme birden çok para biriminde, yüzde girin")
-        row["pay27"], row["gross27"] = pay_27(row), gross_27(row)
+        row["pay27"], row["gross27"], row["fold_delta"] = pay_27(row), gross_27(row), None
         return row
     fixed = plan.model_copy(update={"people": {**plan.people, person: own.model_copy(update={"pct": pct})}})
     row = _plan_person(person, lines, fixed, *args)
     row["plan"] = own.model_dump()
-    row["pay27"], row["gross27"] = pay_27(row), gross_27(row)
+    row["pay27"], row["gross27"], row["fold_delta"] = pay_27(row), gross_27(row), None
     hit = measure(row)
     got = hit["amount"] if hit else own.amount
     rate = row["rate_tl"] if row["rate_tl"] is not None else row["rate"]
@@ -468,8 +490,10 @@ def _plan_person(
     # Prim maaşa eklenir, kural zammı (maaş + prim) üstüne; kişiye özel ek zam bunun da üstüne.
     fold: dict[str, Any] | None = None
     usd_floor = False
-    # Almanya: yalnız Almanya tabanı, 2026 primi maaşa katılmaz
-    if policy == "maas" and prim_usd and own.pct is None and not package and not germany:
+    # Almanya: yalnız Almanya tabanı, 2026 primi kendiliğinden maaşa katılmaz; elle eklenebilir
+    fold_default = policy == "maas" and not germany
+    fold_can = bool(prim_usd) and own.pct is None and not package and not open_
+    if fold_can and (own.fold if own.fold is not None else fold_default):
         i = _main_index(lines, fx)
         line = lines[i]
         amount = float(line.amount)
@@ -614,10 +638,8 @@ def _plan_person(
         if any(x.company_id != "gmbh" and x.currency == "TRY" and not _is_asgari(x) for x in lines):
             reasons.append(f"Türkiye tabanı {_pct(p.tr)} (TÜFE)")
         if converted:
-            # Değer koruması: dolar artışı küçük görünür, çünkü 2027'de dolar TL karşısında değerlenir
-            usd_rate = next(x["rate"] for x in out_lines if x["new_currency"] != x["currency"])
-            tl_txt = f", eline geçenin TL karşılığı (2026 ort. → 2027 ort.) {_pct(rate_tl)} artar" if rate_tl is not None else ""
-            reasons.append(f"Değer koruması: maaş USD'ye bağlandı; dolar tutarı {_pct(usd_rate)} artar{tl_txt}")
+            kur = f"{1 / try_usd_27:.1f}".replace(".", ",") if try_usd_27 else "?"
+            reasons.append(f"2027'de maaş dolarla ödenir; TL karşılığı 2027 ortası beklenen kurla (USD/TRY {kur})")
         if package:
             pct_txt = _pct(p.c_level_usd) + " (kurucu kararı)" if c_level and p.c_level_usd is not None else _pct(target / total0 - 1)
             usd_txt = lambda v: f"${v:,.0f}".replace(",", ".")  # noqa: E731
@@ -634,7 +656,9 @@ def _plan_person(
         if usd_floor:
             reasons.append("Dolar maaşı bugünkü dolar karşılığının altına inmez (Ocak'ta TL'de kayıp olmasın)")
         if fold:
-            reasons.append(f"2026 ortalama primi maaşa eklendi (+{_pct(fold['share'])}), kural zammı {_pct(fold['rule'])} bunun üstüne")
+            reasons.append(f"2026 ortalama primi maaşa eklendi (+{_pct(fold['share'])}); zam bunun üstüne")
+        elif fold_can and fold_default and own.fold is False:
+            reasons.append("Prim maaşa eklenmedi (kişiye özel karar)")
         if own.adj:
             reasons.append(f"Düzeltme {'+' if own.adj > 0 else ''}{_pct(own.adj)}" + (f" — {own.note}" if own.note else ""))
         elif own.note:
@@ -643,7 +667,7 @@ def _plan_person(
         reasons.append("Şirketin ödediği Bağ-Kur 2027'de biter; kişi kendisi öder")
     if has_asgari and not package and not open_ and not solo_asgari and not all(_is_bagkur(x) for x in lines if _is_asgari(x)):
         reasons.append(f"Asgari ücrete bağlı kısım yasal artışla ({_pct(asgari)})")
-    if policy == "kpi":
+    if policy == "kpi" and not fold:
         reasons.append("Prim ayrı: 2027'de KPI'ya bağlı")
     elif policy == "yil_sonu":
         reasons.append("Aylık prim yok: yıl sonu toplu prim")
@@ -669,6 +693,8 @@ def _plan_person(
         "kinds": "+".join(sorted({x.kind for x in lines if not _is_asgari(x)})),
         "prim_policy": policy,
         "prim_fold": fold,
+        "fold_can": fold_can,
+        "fold_default": fold_default,
         "converted": converted,
         "market": market,
         "package": {"usd_now": round(total0, 2), "usd_27": round(target, 2)} if package else None,
@@ -852,7 +878,7 @@ def compass_view(
         prim = norm_prim.get(_norm(person))
         row = plan_person(person, plines, plan, fx, kur_artis, try_usd_27, today, prim or 0.0)
         row["prim_2026_usd"] = prim
-        row["table"] = table_row(row, prim, fx)
+        row["table"] = table_row(row, prim, fx, try_usd_27)
         row["prim_12m_usd"] = norm_12m.get(_norm(person))
         row["raise_2026"] = norm_raise.get(_norm(person))
         people.append(row)

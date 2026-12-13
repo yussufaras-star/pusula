@@ -566,6 +566,8 @@ export interface CompassPersonPlan {
   amount?: number | null;
   /** tutar net mi brüt mü (brüt: bordroda vergi öncesi, multinet hariç) */
   basis?: "net" | "brut";
+  /** 2026 primi maaşa eklensin mi; null → birim kuralı */
+  fold?: boolean | null;
   note: string;
 }
 
@@ -628,13 +630,23 @@ export interface CompassPerson {
     now_net: number;
     prim: number;
     currency: string;
+    /** taban ve kuralın ölçüldüğü para: dolara bağlananda TRY */
+    base_currency: string;
     base: number;
     folded: boolean;
     rule: number;
     adj: number;
     decision: boolean;
     net: number;
+    /** dolara bağlananda 2027 tutarının TL karşılığı (2027 ortası kur) */
+    net_tl: number | null;
+    /** toplam zam: 2027 tutarı / bugünkü tutar (taban × kural × ek ile aynı) */
+    total: number | null;
   } | null;
+  /** prim maaşa eklenebilir mi, birim kuralında ekleniyor mu, ekleme 2027 maaşını ne kadar değiştirir */
+  fold_can: boolean;
+  fold_default: boolean;
+  fold_delta: number | null;
   germany: boolean;
   prim_2026_usd: number | null;
   raise_2026: { old: number; new: number; rate: number } | null;
