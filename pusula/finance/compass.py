@@ -475,6 +475,93 @@ def plan_person(
     return row
 
 
+SYMBOL = {"TRY": "₺", "USD": "$", "EUR": "€"}
+# Kişinin kendi ödeyeceği en düşük Bağ-Kur (asgari brüt × %29,75, 5 puan teşvikli)
+BAGKUR_RATE = 0.2975
+# LLC'ye geçiş kıdem tazminatını bu kadar ayda çıkarıyorsa önerilir
+LLC_PAYBACK_MONTHS = 12
+
+
+def _cur(v: float, currency: str) -> str:
+    sym = SYMBOL.get(currency, "")
+    return f"{sym}{_money(v)}" if sym in ("$", "€") else f"{_money(v)} {sym or currency}"
+
+
+def advice(row: dict[str, Any], p: PlanParams, fx: FxTable, try_usd_27: float) -> dict[str, Any] | None:
+    """Pusula önerisi: kişinin 2027 kararı tek cümlede, altında rakamlı gerekçe ve dikkat edilecekler.
+
+    Prim maaşa katılınca gerçek artış maaş + prime göre ölçülür; LLC'ye geçiş şirketin aylık
+    tasarrufu ve AŞ'den çıkışta kıdem tazminatının kaç ayda çıktığıyla tartılır.
+    """
+    t = row.get("table")
+    if not t or row["open"] or t["total"] is None:
+        return None
+    items: list[dict[str, str]] = []
+    acts: list[str] = []
+    cur_now, now = t["now_currency"], t["now_net"]
+    after = t["net_tl"] if t["net_tl"] is not None else t["net"]
+    after_cur = "TRY" if t["net_tl"] is not None else t["currency"]
+    paid = f"{_cur(t['net'], t['currency'])} ≈ {_cur(t['net_tl'], 'TRY')}" if t["net_tl"] is not None else _cur(t["net"], t["currency"])
+
+    # 1. Prim: gerçek gelir maaş + prim; katılınca prim garantili maaş olur
+    goal = f"2027'de {paid} ({_pct(t['total'])})"
+    if t["prim"] and after_cur == cur_now:
+        income = now + t["prim"]
+        if t["folded"]:
+            goal = f"2027'de {paid} (maaş + prime göre {_pct(after / income - 1)})"
+            items.append({"tone": "info", "text": (
+                f"Bugün eline geçen maaş {_cur(now, cur_now)} + ortalama prim {_cur(t['prim'], cur_now)} = {_cur(income, cur_now)}. "
+                f"Prim maaşa katılınca 2027'de {paid} sabit alır: maaş + prime göre {_pct(after / income - 1)}, "
+                f"yalnız maaşa göre {_pct(t['total'])} artış.")})
+            acts.append("primi maaşa kat")
+        elif row["prim_policy"] == "kpi":
+            items.append({"tone": "info", "text": f"Prim 2027'de KPI'ya bağlı, maaştan ayrı ödenir (2026 ortalaması {_cur(t['prim'], cur_now)} / ay)."})
+        elif row["fold_can"] and row.get("fold_delta"):
+            items.append({"tone": "info", "text": (
+                f"Prim ({_cur(t['prim'], cur_now)} / ay) ayrı kalır; maaş 2027'de {paid} ({_pct(t['total'])}). "
+                f"Maaşa katılırsa ayda +{_cur(row['fold_delta'], t['currency'])} daha olur ve prim garantiye döner.")})
+
+    # 2. LLC'ye geçiş: şirket tasarrufu, kıdem tazminatı, geri dönüş süresi
+    alt, sev = row.get("llc_alt"), row.get("severance")
+    moved = bool(row["plan"].get("llc"))
+    try_usd_now = _usd(fx, "TRY")
+    sev_usd = (sev["net"] * try_usd_now) if sev and sev["amount"] and try_usd_now else 0.0
+    if row["llc_can"] and alt:
+        here, there = (alt["cost27_usd"], row["cost27_usd"]) if moved else (row["cost27_usd"], alt["cost27_usd"])
+        save = here - there  # AŞ'de kalma maliyeti − LLC maliyeti (aylık USD)
+        payback = sev_usd / save if save > 0 else None
+        sev_txt = f"; AŞ'den çıkışta kıdem tazminatı ≈ {_cur(sev['net'], 'TRY')} bir kez ödenir" if sev_usd else ""
+        pay_txt = f", {max(1, round(payback))} ayda kendini öder" if payback else ""
+        if save > 0:
+            head = "LLC'ye geçiyor" if moved else "LLC'ye geçerse"
+            items.append({"tone": "good", "text": (
+                f"{head}: eline geçen aynı, şirkete maliyet {_cur(here, 'USD')} → {_cur(there, 'USD')} / ay "
+                f"(yılda {_cur(save * 12, 'USD')} tasarruf){sev_txt}{pay_txt}.")})
+            bagkur = TR.asgari_brut * (1 + (p.asgari if p.asgari is not None else p.tr)) * BAGKUR_RATE
+            net_save = save - bagkur * try_usd_27
+            keep = (f" Bağ-Kur'u maaşına eklenip telafi edilse bile şirket yılda {_cur(net_save * 12, 'USD')} kazanır."
+                    if net_save > 0 else " Bağ-Kur telafi edilirse tasarruf kalmaz.")
+            items.append({"tone": "warn", "text": (
+                f"Dikkat: SGK'lı çalışanlıktan çıkar. Emeklilik ve sağlık primini kendisi öder (en düşük Bağ-Kur ≈ {_cur(bagkur, 'TRY')} / ay), "
+                f"gelirinin vergisini kendisi beyan eder; kur riski şirkete geçer.{keep} Kişiyle konuşulmalı, mali müşavire sorulmalı.")})
+            if moved or ((payback is None or payback <= LLC_PAYBACK_MONTHS) and net_save > 0):
+                acts.append("LLC'ye geçir" if not moved else "LLC'ye geçiyor")
+
+    # 3. Piyasa
+    m = row.get("market")
+    if m and m.get("ratio"):
+        r = m["ratio"]
+        if r >= 1.3:
+            items.append({"tone": "info", "text": f"Piyasanın {_pct(r - 1)} üstünde ({m['title']}, ortalama {_cur(m['median'], m['currency'])}): ek zam gerekmez."})
+            acts.append("ek zam yok")
+        elif r < 0.85:
+            items.append({"tone": "warn", "text": f"Piyasanın {_pct(1 - r)} altında ({m['title']}, ortalama {_cur(m['median'], m['currency'])}): ek zam düşünülebilir, kaybetme riski var."})
+            acts.append("ek zam düşün")
+
+    headline = (f"Öneri: {', '.join(acts)}. " if acts else "Öneri: kural yeterli. ") + goal + "."
+    return {"headline": headline, "items": items}
+
+
 def _money(v: float) -> str:
     return f"{v:,.0f}".replace(",", ".")
 
@@ -944,6 +1031,7 @@ def compass_view(
         row = plan_person(person, plines, plan, fx, kur_artis, try_usd_27, today, prim or 0.0)
         row["prim_2026_usd"] = prim
         row["table"] = table_row(row, prim, fx, try_usd_27)
+        row["advice"] = advice(row, plan.params, fx, try_usd_27)
         row["prim_12m_usd"] = norm_12m.get(_norm(person))
         row["raise_2026"] = norm_raise.get(_norm(person))
         people.append(row)

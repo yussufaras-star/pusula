@@ -472,40 +472,38 @@ function severanceText(s: NonNullable<CompassPerson["severance"]>): string {
   return `Şu an ayrılsa kıdem tazminatı ≈ ${money(s.net, "TRY")} (${yil} yıl × ${base})`;
 }
 
-/** Açıklamada LLC'ye geçiş: TL maaşı 2027'de LLC'den dolarla; öbür seçeneğin maaşı ve maliyeti yanında. */
-function LlcChoice({ p, onSave }: { p: CompassPerson; onSave: (on: boolean) => Promise<void> }) {
+const ADVICE_TONE = { good: "good", warn: "warning", info: "neutral" } as const;
+
+/** Pusula önerisi: kişinin 2027 kararı tek cümlede, altında rakamlı gerekçe; LLC'ye geçiş buradan seçilir. */
+function Advice({ p, onLlc }: { p: CompassPerson; onLlc: (on: boolean) => Promise<void> }) {
   const [busy, setBusy] = useState(false);
+  const a = p.advice!;
   const on = !!p.plan.llc;
-  const alt = p.llc_alt;
-  const t = p.table!;
-  const altTl = alt?.pay27_tl ?? null;
-  const altTotal = altTl != null && t.now_currency === "TRY" ? altTl / t.now_net - 1 : null;
   async function click() {
     setBusy(true);
     try {
-      await onSave(!on);
+      await onLlc(!on);
     } finally {
       setBusy(false);
     }
   }
-  const sev = p.severance?.amount ? ` · AŞ'den çıkışta kıdem tazminatı ≈ ${money(p.severance.net, "TRY")}` : "";
   return (
-    <div className="cp-llc">
-      {on ? (
-        <span>
-          2027'de LLC'den dolarla ödenir.
-          {alt?.pay27 ? ` AŞ'de kalsaydı: ${money(alt.pay27.amount, alt.pay27.currency)}, şirkete ${usd(alt.cost27_usd)} / ay.` : ""}
-        </span>
-      ) : (
-        <span>
-          LLC'ye geçip dolarla ödenirse: {alt?.pay27 ? money(alt.pay27.amount, alt.pay27.currency) : "—"}
-          {altTl != null ? ` ≈ ${money(altTl, "TRY")}` : ""}
-          {altTotal != null ? ` (toplam zam yine ${pct(altTotal)})` : ""} · şirkete {usd(p.cost27_usd)} yerine {alt ? usd(alt.cost27_usd) : "—"} / ay{sev}
-        </span>
-      )}{" "}
-      <button className="btn sm" disabled={busy} onClick={click}>
-        {on ? "AŞ'de kalsın" : "LLC'ye geçir"}
-      </button>
+    <div className="cp-advice">
+      <div className="cp-advice-head">
+        <b>{a.headline}</b>
+        {p.llc_can ? (
+          <button className={`btn sm${on ? "" : " primary"}`} disabled={busy} onClick={click}>
+            {on ? "AŞ'de kalsın" : "LLC'ye geçir"}
+          </button>
+        ) : null}
+      </div>
+      <ul>
+        {a.items.map((x) => (
+          <li key={x.text} className={`cp-advice-${ADVICE_TONE[x.tone]}`}>
+            {x.text}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -750,6 +748,7 @@ function PlanList({
                     {isOpen ? (
                       <tr className="cp-detail">
                         <td colSpan={11}>
+                          {p.advice ? <Advice p={p} onLlc={(on) => onPatch(p, { llc: on })} /> : null}
                           <div className="cp-detail-grid">
                             <div>
                               <b>Neden</b>
@@ -766,7 +765,6 @@ function PlanList({
                                   {l.meal ? ` · multinet ${money(l.meal, "TRY")} → ${money(l.new_meal, "TRY")}` : ""}
                                 </div>
                               ))}
-                              {p.llc_can && t ? <LlcChoice p={p} onSave={(on) => onPatch(p, { llc: on })} /> : null}
                               {t && t.net_tl != null ? (
                                 <div>
                                   {data.year}: {money(t.net, t.currency)} × {nf(1).format(data.derived.usdtry_27 ?? 0)} ≈ {money(t.net_tl, "TRY")}; bugünkü{" "}
