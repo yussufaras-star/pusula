@@ -568,6 +568,8 @@ export interface CompassPersonPlan {
   basis?: "net" | "brut";
   /** 2026 primi maaşa eklensin mi; null → birim kuralı */
   fold?: boolean | null;
+  /** TL maaşı 2027'de LLC'den dolarla ödensin */
+  llc?: boolean;
   note: string;
 }
 
@@ -647,6 +649,11 @@ export interface CompassPerson {
   fold_can: boolean;
   fold_default: boolean;
   fold_delta: number | null;
+  /** LLC'ye geçiş seçilebilir mi; öbür seçeneğin 2027 maaşı ve maliyeti */
+  llc_can: boolean;
+  llc_alt: { pay27: { currency: string; amount: number } | null; pay27_tl: number | null; cost27_usd: number } | null;
+  /** şu an ayrılsa yaklaşık kıdem tazminatı (AŞ bordrosu) */
+  severance: { years: number; gross: number; capped: number; cap: number; amount: number; net: number } | null;
   germany: boolean;
   prim_2026_usd: number | null;
   raise_2026: { old: number; new: number; rate: number } | null;

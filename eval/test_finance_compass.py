@@ -146,6 +146,32 @@ def test_fold_toggle_by_person() -> None:
     assert s1["prim_fold"] is None and s1["pay27"]["amount"] == pytest.approx(s0["pay27"]["amount"] - 13000, abs=1)
 
 
+def test_llc_move_keeps_tl_raise_and_drops_burden() -> None:
+    # AŞ bordrosu LLC'ye geçince: eline geçen (net + multinet) dolara bağlanır, TL karşılığı yine %30;
+    # dolar artışı %30'dan küçük (kur koruması), işveren yükü kalkar
+    line = _line(company_id="tr", kind="bordro", amount=Decimal("100000"), meal=Decimal("7000"), start_date=date(2022, 1, 1))
+    stay = _person(_view([line], CompPlan(params=TL)))
+    move = _person(_view([line], CompPlan(params=TL, people={"A": PersonPlan(llc=True)})))
+    assert stay["llc_can"] and stay["llc_alt"]["pay27"]["currency"] == "USD"
+    assert move["pay27"]["currency"] == "USD" and move["table"]["net_tl"] == pytest.approx(107000 * 1.30, rel=1e-3)
+    assert move["table"]["total"] == pytest.approx(0.30, abs=1e-3)
+    usd_raise = move["lines"][0]["rate"]
+    assert 0 < usd_raise < 0.30
+    assert move["cost27_usd"] < stay["cost27_usd"]
+    assert move["llc_alt"]["cost27_usd"] == pytest.approx(stay["cost27_usd"])
+
+
+def test_severance_now() -> None:
+    # 4 yıl 10 ay, brüt + multinet tavanı aşar → tavan × yıl; 1 yıldan az → hak yok; LLC → yok
+    old = _line(company_id="tr", kind="bordro", amount=Decimal("100000"), meal=Decimal("7000"), start_date=date(2022, 1, 20))
+    sev = _person(_view([old]))["severance"]
+    assert sev["capped"] == pytest.approx(payroll.TR.kidem_tavan) and sev["years"] == pytest.approx(4.83, abs=0.01)
+    assert sev["amount"] == pytest.approx(sev["capped"] * sev["years"], rel=1e-3)
+    new = _line(company_id="tr", kind="bordro", amount=Decimal("40000"), start_date=date(2026, 3, 1))
+    assert _person(_view([new]))["severance"]["amount"] == 0
+    assert _person(_view([_line()]))["severance"] is None
+
+
 def test_gross_amount_decision() -> None:
     # Ayarla'da brüt tutar: TR bordroda yüzde brüt hedefe göre bulunur, net de ona göre yazılır
     line = _line(company_id="tr", kind="bordro", amount=Decimal("60000"))

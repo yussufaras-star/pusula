@@ -15,7 +15,7 @@ const change = (a: number, b: number) => (a ? b / a - 1 : 0);
 type View = "list" | "summary" | "prim" | "rules";
 
 /** Kişiye özel karar yoksa plan satırı tutulmaz. */
-const emptyPlan = (x: CompassPersonPlan) => x.pct === null && x.amount == null && !x.adj && !x.note && x.fold == null;
+const emptyPlan = (x: CompassPersonPlan) => x.pct === null && x.amount == null && !x.adj && !x.note && x.fold == null && !x.llc;
 const VIEWS: { key: View; label: string }[] = [
   { key: "list", label: "Maaşlar" },
   { key: "summary", label: "Zam özeti" },
@@ -465,6 +465,51 @@ function primText(p: CompassPerson): { main: string; sub?: string; short: string
   return { main: `prim maaşa eklendi (+${pct(f.share)})`, sub: "zam bunun üstüne", short: "maaşa eklendi" };
 }
 
+function severanceText(s: NonNullable<CompassPerson["severance"]>): string {
+  const yil = nf(1).format(s.years);
+  if (!s.amount) return `Kıdem tazminatı: yok, 1 yılı doldurmadı (${yil} yıl)`;
+  const base = s.gross > s.cap ? `${money(s.cap, "TRY")} tavan` : `${money(s.gross, "TRY")} brüt + multinet`;
+  return `Şu an ayrılsa kıdem tazminatı ≈ ${money(s.net, "TRY")} (${yil} yıl × ${base})`;
+}
+
+/** Açıklamada LLC'ye geçiş: TL maaşı 2027'de LLC'den dolarla; öbür seçeneğin maaşı ve maliyeti yanında. */
+function LlcChoice({ p, onSave }: { p: CompassPerson; onSave: (on: boolean) => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const on = !!p.plan.llc;
+  const alt = p.llc_alt;
+  const t = p.table!;
+  const altTl = alt?.pay27_tl ?? null;
+  const altTotal = altTl != null && t.now_currency === "TRY" ? altTl / t.now_net - 1 : null;
+  async function click() {
+    setBusy(true);
+    try {
+      await onSave(!on);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const sev = p.severance?.amount ? ` · AŞ'den çıkışta kıdem tazminatı ≈ ${money(p.severance.net, "TRY")}` : "";
+  return (
+    <div className="cp-llc">
+      {on ? (
+        <span>
+          2027'de LLC'den dolarla ödenir.
+          {alt?.pay27 ? ` AŞ'de kalsaydı: ${money(alt.pay27.amount, alt.pay27.currency)}, şirkete ${usd(alt.cost27_usd)} / ay.` : ""}
+        </span>
+      ) : (
+        <span>
+          LLC'ye geçip dolarla ödenirse: {alt?.pay27 ? money(alt.pay27.amount, alt.pay27.currency) : "—"}
+          {altTl != null ? ` ≈ ${money(altTl, "TRY")}` : ""}
+          {altTotal != null ? ` (toplam zam yine ${pct(altTotal)})` : ""} · şirkete {usd(p.cost27_usd)} yerine {alt ? usd(alt.cost27_usd) : "—"} / ay{sev}
+        </span>
+      )}{" "}
+      <button className="btn sm" disabled={busy} onClick={click}>
+        {on ? "AŞ'de kalsın" : "LLC'ye geçir"}
+      </button>
+    </div>
+  );
+}
+
 /** Tabloda prim kutusu: işaretlenince 2026 ortalama primi maaşa eklenir; 2027 maaşına etkisi yanında yazar. */
 function FoldToggle({ p, currency, onSave }: { p: CompassPerson; currency: string; onSave: (on: boolean) => Promise<void> }) {
   const on = p.prim_fold !== null;
@@ -721,6 +766,7 @@ function PlanList({
                                   {l.meal ? ` · multinet ${money(l.meal, "TRY")} → ${money(l.new_meal, "TRY")}` : ""}
                                 </div>
                               ))}
+                              {p.llc_can && t ? <LlcChoice p={p} onSave={(on) => onPatch(p, { llc: on })} /> : null}
                               {t && t.net_tl != null ? (
                                 <div>
                                   {data.year}: {money(t.net, t.currency)} × {nf(1).format(data.derived.usdtry_27 ?? 0)} ≈ {money(t.net_tl, "TRY")}; bugünkü{" "}
@@ -740,6 +786,7 @@ function PlanList({
                               <div>
                                 İşveren maliyeti: {usd(p.cost_usd)} → {usd(p.cost27_usd)} / ay
                               </div>
+                              {p.severance ? <div>{severanceText(p.severance)}</div> : null}
                               {m ? (
                                 <div>
                                   Piyasa: {m.title}, ortalama {money(m.median, m.currency)}, kendisi ortalamanın {pct(m.ratio, 0)}'i
@@ -1446,7 +1493,7 @@ function PersonPlanForm({
   }
 
   async function save() {
-    const plan: CompassPersonPlan = { pct: null, adj: 0, amount: null, note: note.trim(), fold: p0.fold ?? null };
+    const plan: CompassPersonPlan = { pct: null, adj: 0, amount: null, note: note.trim(), fold: p0.fold ?? null, llc: p0.llc ?? false };
     if (mode === "kural") plan.adj = adj.trim() === "" ? 0 : Number(adj.replace(",", ".")) / 100;
     if (mode === "yuzde") {
       if (pctIn.trim() === "") return setErr("Yüzde girin");
