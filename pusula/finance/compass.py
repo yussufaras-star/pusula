@@ -44,6 +44,8 @@ from pusula.finance.fx import FxTable
 from pusula.finance.payroll import TR, FinPayroll, _net_to_brut, de_brut_to_net, line_cost, tr_brut_to_net
 
 PLAN_YEAR = 2027
+# Prim geçmişinin başı: TL tutarlar o ayın kuruyla çevrilir
+FX_SINCE = date(2025, 6, 1)
 ASGARI_NET_2026 = 28075.50
 
 PrimPolicy = Literal["kpi", "maas", "yil_sonu"]

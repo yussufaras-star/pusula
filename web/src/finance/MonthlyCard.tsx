@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
 import { ShareButton } from "../components/ShareButton";
 import { day, money } from "./format";
@@ -21,7 +21,7 @@ function go(href: string | null) {
   return href ? { onClick: () => (window.location.hash = href), className: "fin-go", title: "Ayrıntıyı aç" } : {};
 }
 
-/** Ayın gelen / giden / kabaca kârı (konsolide, dolar). İçinde bulunulan ay "devam ediyor"; önceki aylara ‹ › ile geçilir. */
+/** Gelir tablosu: net hasılattan net kâra (konsolide, dolar). İçinde bulunulan ay "devam ediyor"; önceki aylara ‹ › ile geçilir. */
 export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
   const [pick, setPick] = useState<string | null>(null);
   const { data, error } = useFin<MonthlyResult>(`/api/finance/monthly${pick ? `?month=${pick}` : ""}`, tick);
@@ -38,27 +38,40 @@ export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
   const range = `baslangic=${data.from}&bitis=${data.until}`;
   const flows = (kategori: string | null, tur: "in" | "out") => (kategori ? `#/finans/akis?${range}&kategori=${kategori}&tur=${tur}` : `#/finans/akis?${range}&tur=${tur}`);
   const platform = `#/finans/karlilik?${range}`;
-  const margin = data.gelir ? Math.round((data.kar / data.gelir) * 1000) / 10 : null;
+  const pct = (v: number) => (data.net_hasilat ? `%${(Math.round((v / data.net_hasilat) * 1000) / 10).toLocaleString("tr-TR")}` : "—");
+  const est = data.devam ? " (tahmini)" : "";
+  // Kârın basamakları: [etiket, tutar, ara toplam mı, not]
+  const ladder: [string, number, boolean, string][] = [
+    ["Net hasılat", data.net_hasilat, true, ""],
+    ["− Faaliyet giderleri", -data.faaliyet_gider, false, ""],
+    ["= FAVÖK", data.favok, true, `marj ${pct(data.favok)}`],
+    ["− Amortisman", -data.amortisman, false, "demirbaş alımları 3 yıla yayılır"],
+    ["= Faaliyet kârı", data.faaliyet_kari, true, ""],
+    ["− Finansman giderleri", -data.finansman, false, "banka komisyonu"],
+    ["= Vergi öncesi kâr", data.vergi_oncesi, true, ""],
+    ["− Tahmini gelir vergisi", -data.vergi, false, `${data.vergi_yapisi} etkin oranı %${Math.round(data.vergi_orani * 1000) / 10}`],
+    [`= Net kâr${est}`, data.kar, true, `net marj ${pct(data.kar)}`],
+  ];
 
   return (
     <div className="gn-month" data-share>
       <div className="gn-kpis">
         <div className="card gn-kpi">
-          <div className="gn-label">Gelir · {name}</div>
-          <div className="gn-kpi-value">{money(data.gelir)}</div>
+          <div className="gn-label">Net hasılat · {name}</div>
+          <div className="gn-kpi-value">{money(data.net_hasilat)}</div>
           <div className="gn-kpi-foot">
             hizmet {money(h.toplam)} · platform {money(p.toplam)}
           </div>
         </div>
         <div className="card gn-kpi">
-          <div className="gn-label">Gider · {name}</div>
-          <div className="gn-kpi-value">{money(data.gider)}</div>
-          <div className="gn-kpi-foot">bankadan işletme giderleri</div>
+          <div className="gn-label">FAVÖK · {name}</div>
+          <div className={`gn-kpi-value ${data.favok >= 0 ? "" : "fin-neg"}`}>{money(data.favok)}</div>
+          <div className="gn-kpi-foot">faaliyet kârı, amortisman ve vergi öncesi · marj {pct(data.favok)}</div>
         </div>
         <div className="card gn-kpi">
-          <div className="gn-label">Kabaca kâr</div>
+          <div className="gn-label">Net kâr{est}</div>
           <div className={`gn-kpi-value ${data.kar >= 0 ? "" : "fin-neg"}`}>{money(data.kar)}</div>
-          <div className={`gn-kpi-foot ${data.kar >= 0 ? "accent" : "fin-neg"}`}>{margin !== null ? `Marj %${margin.toLocaleString("tr-TR")}` : "—"}</div>
+          <div className={`gn-kpi-foot ${data.kar >= 0 ? "accent" : "fin-neg"}`}>net marj {pct(data.kar)} · vergi sonrası</div>
         </div>
       </div>
       <section className="card">
@@ -170,37 +183,87 @@ export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
                   ) : null}
                   <tr className="fin-sub">
                     <td>
-                      <strong>Toplam</strong>
+                      <strong>Brüt hasılat</strong>
                     </td>
                     <td className="num">
                       <strong>{money(data.gelir)}</strong>
+                    </td>
+                  </tr>
+                  {data.indirimler.map((r) => (
+                    <tr key={r.ad}>
+                      <td>− {r.ad}</td>
+                      <td className="num">−{money(r.usd)}</td>
+                    </tr>
+                  ))}
+                  <tr className="fin-sub">
+                    <td>
+                      <strong>Net hasılat</strong>
+                    </td>
+                    <td className="num">
+                      <strong>{money(data.net_hasilat)}</strong>
                     </td>
                   </tr>
                 </tbody>
               </table>
             </div>
             <div>
-              <h3 className="fin-h3">Giderler</h3>
+              <h3 className="fin-h3">Faaliyet giderleri</h3>
               <table className="board fin-table">
                 <tbody>
-                  {data.giderler.map((g) => (
-                    <tr key={g.ad} {...go(flows(g.id, "out"))}>
-                      <td>{g.ad}</td>
-                      <td className="num">{money(g.usd)}</td>
-                    </tr>
+                  {data.gruplar.map((g) => (
+                    <Fragment key={g.ad}>
+                      <tr className="fin-sub">
+                        <td>
+                          <strong>{g.ad}</strong>
+                        </td>
+                        <td className="num">
+                          <strong>{money(g.usd)}</strong>
+                        </td>
+                      </tr>
+                      {g.satirlar.map((r) => (
+                        <tr key={r.ad} {...go(r.id ? flows(r.id, "out") : null)}>
+                          <td>
+                            {r.ad}
+                            {r.tahmini ? <span className="muted"> · {r.tahmini === r.usd ? "tahmini" : `${money(r.tahmini)} tahmini`}</span> : null}
+                          </td>
+                          <td className="num">{money(r.usd)}</td>
+                        </tr>
+                      ))}
+                    </Fragment>
                   ))}
                   <tr className="fin-sub">
                     <td>
-                      <strong>Toplam</strong>
+                      <strong>Toplam faaliyet giderleri</strong>
                     </td>
                     <td className="num">
-                      <strong>{money(data.gider)}</strong>
+                      <strong>{money(data.faaliyet_gider)}</strong>
                     </td>
                   </tr>
                 </tbody>
               </table>
             </div>
           </div>
+          <h3 className="fin-h3">Kârın basamakları</h3>
+          <table className="board fin-table fin-ladder">
+            <tbody>
+              {ladder.map(([label, v, strong, note]) => (
+                <tr key={label} className={strong ? "fin-sub" : ""}>
+                  <td>
+                    {strong ? <strong>{label}</strong> : label}
+                    {note ? <span className="muted"> · {note}</span> : null}
+                  </td>
+                  <td className={`num ${v < 0 && strong ? "neg" : ""}`}>{strong ? <strong>{money(v)}</strong> : v ? `−${money(-v)}` : money(0)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="muted fin-note">
+            {data.devam && data.tahakkuk
+              ? `Ay sürüyor: maaş ve düzenli giderler henüz ödenmemiş olsa da geçen günlerin payıyla yazıldı (${money(data.tahakkuk)} tahmini). `
+              : ""}
+            {data.odenen_vergi ? `Bu ay ödenen ${money(data.odenen_vergi)} kurumlar / geçici vergi gider sayılmadı, tahmini vergiye dahil. ` : ""}
+            Vergi tahmini tüm şirketlerin kârına LLC'nin oranıyla; kesin vergi beyanda.
+          </p>
         </div>
       </section>
     </div>

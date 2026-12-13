@@ -145,7 +145,7 @@ def build_summary(conn: Any, today: date, now: datetime) -> dict[str, Any]:
 
 
 def monthly_section(conn: Any, fx: Any, last: date) -> dict[str, Any] | None:
-    """Ay başından (son iş gününe kadar) gelen / giden / kabaca kâr; hesaplanamazsa yazılmaz."""
+    """Ay başından (son iş gününe kadar) net hasılat / FAVÖK / net kâr; hesaplanamazsa yazılmaz."""
     from pusula.finance import monthly
 
     try:
@@ -154,7 +154,7 @@ def monthly_section(conn: Any, fx: Any, last: date) -> dict[str, Any] | None:
         logging.getLogger(__name__).exception("Gelir tablosu hesaplanamadı")
         conn.rollback()
         return None
-    return {"ad": _MONTHS[last.month - 1], "gelir": r["gelir"], "gider": r["gider"], "kar": r["kar"],
+    return {"ad": _MONTHS[last.month - 1], "gelir": r["net_hasilat"], "favok": r["favok"], "kar": r["kar"],
             "hizmet": r["hizmet"]["toplam"], "platform": r["platform"]["toplam"]}
 
 
@@ -238,7 +238,7 @@ def render(s: dict[str, Any]) -> str:
     lines.append("*Uyarılar:* " + ("; ".join(notes) if notes else "yok"))
     if s.get("aylik"):
         m = s["aylik"]
-        lines.append(f"*{m['ad']} kabaca kâr:* {usd(m['kar'])} (gelen {usd(m['gelir'])} · giden {usd(m['gider'])})")
+        lines.append(f"*{m['ad']} net kâr (tahmini):* {usd(m['kar'])} (net hasılat {usd(m['gelir'])} · FAVÖK {usd(m['favok'])})")
     if s.get("kargo"):
         lines.append("*Kargo:* " + "; ".join(kargo_lines(s["kargo"])))
     return "\n".join(lines)

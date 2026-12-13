@@ -437,28 +437,12 @@ def _snapshot_data(conn: Any) -> tuple[list[FinCompany], list[FinSnapshot], list
     return companies, snapshots, lines
 
 
-def _payroll_forecast(conn: Any, scope: list[str], on: date) -> reserve.Payroll:
-    """Personel listesinin bugünkü ve plan yılı işveren maliyeti (kapsamdaki şirketler), plan onayı."""
-    payroll.ensure_schema(conn)
-    compass.ensure_schema(conn)
-    lines = payroll.load_payroll(conn)
-    view = compass.compass_view(
-        lines, compass.load_history(conn), compass.load_plan(conn), load_fx(conn, COMPASS_FX_SINCE), scope, on
-    )
-    return reserve.Payroll(
-        now=Decimal(str(sum(c["cost_usd"] for c in view["companies"]))),
-        planned=Decimal(str(sum(c["cost27_usd"] for c in view["companies"]))),
-        plan_from=date(compass.PLAN_YEAR, 1, 1),
-        approved=compass.load_approval(conn) is not None,
-    )
-
-
 def _fixed_costs(conn: Any, scope: list[str], on: date) -> tuple[reserve.FixedCosts, dict[str, str]]:
     """Fazla nakit için önümüzdeki ayların sabit gideri (personel listesi + biten ay)."""
     start, end = reserve.load_start(on), reserve.window(on)[1]
     # Yalnız sabit gider ve personel kategorileri okunur; cüzdan yüklemeleri gibi binlerce satır gelmesin
     txs = store.load_transactions(conn, start, end, categories=(*reserve.FIXED_CATEGORIES, *reserve.PAYROLL_CATEGORIES))
-    fixed = reserve.forward_costs(txs, load_fx(conn, start), scope, on, _payroll_forecast(conn, scope, on))
+    fixed = reserve.forward_costs(txs, load_fx(conn, start), scope, on, reserve.payroll_forecast(conn, scope, on))
     names = {c.id: c.name for c in store.load_categories(conn)}
     return fixed, {**names, reserve.PAYROLL_KEY: "Personel (maaş, yüklenici, ortak, yan hak)"}
 
@@ -896,10 +880,6 @@ def payroll_screen(company: str = views.ALL) -> Any:
     )
 
 
-# Prim geçmişinin başı: TL tutarlar o ayın kuruyla çevrilir
-COMPASS_FX_SINCE = date(2025, 6, 1)
-
-
 @router.get("/compass")
 def compass_screen(company: str = views.ALL) -> Any:
     with connect() as conn:
@@ -910,7 +890,7 @@ def compass_screen(company: str = views.ALL) -> Any:
         history = compass.load_history(conn)
         plan = compass.load_plan(conn)
         approval = compass.load_approval(conn)
-        fx = load_fx(conn, COMPASS_FX_SINCE)
+        fx = load_fx(conn, compass.FX_SINCE)
         kpis = kpi.kpi_view(conn, lines, history, _now().date())
     view = compass.compass_view(lines, history, plan, fx, _scope(company, companies), _now().date())
     return jsonable_encoder(
@@ -1303,7 +1283,7 @@ def finance_share_card(body: FinanceShareBody) -> dict[str, Any]:
 
 @router.get("/monthly")
 def monthly_result(month: str | None = None) -> Any:
-    """Gelir tablosu: o ay gelir (hizmet satışı, platform, diğer), gider (işletme giderleri), kabaca kâr."""
+    """Gelir tablosu: net hasılat, faaliyet giderleri (tahakkuk), FAVÖK, amortisman, vergi, net kâr."""
     from pusula.finance import monthly
 
     today = _now().date()

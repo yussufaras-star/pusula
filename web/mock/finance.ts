@@ -433,8 +433,14 @@ export function mockFinance(method: string, url: string): unknown {
       hizmet: { satirlar: [{ ad: "Rexven-Premium", adet: 12, tl: 1_200_000, usd: 28_000 }, { ad: "Rexven-Plus", adet: 20, tl: 400_000, usd: 9_300 }], yurtdisi: 2_000, iade: 0, toplam: 39_300, tr_tahsilat: 0 },
       platform: { urun: 11_000, magaza: 3_000, kargo: 1_500, toplam: 15_500, kargo_gelir: 6_000, kargo_maliyet: 4_500, kargo_tahmin: 0, dokum_son: null, taranan: TODAY },
       affiliate: 1_250, diger_gelir: 0, gelir: 54_800,
-      giderler: [{ ad: "Maaşlar", usd: 21_000 }, { ad: "Yazılım", usd: 3_200 }], kategorisiz: [], gider: 24_200,
-      kar: 30_600, ortak: 10_000, kar_sonrasi: 20_600, kur_eksik: [],
+      indirimler: [{ ad: "Satış iadeleri", usd: 300 }, { ad: "KDV (devlete aktarılan)", usd: 1_500 }], net_hasilat: 53_000,
+      gruplar: [
+        { ad: "Personel", usd: 21_000, satirlar: [{ ad: "Maaş + SGK + Vergi", id: "maas", usd: 12_000, tahmini: 0 }, { ad: "Bu ayın birikmiş personel gideri", id: null, usd: 9_000, tahmini: devam ? 9_000 : 0 }] },
+        { ad: "Yazılım", usd: 3_200, satirlar: [{ ad: "Yazılım / Abonelik", id: "yazilim", usd: 3_200, tahmini: 0 }] },
+      ],
+      faaliyet_gider: 24_200, tahakkuk: devam ? 9_000 : 0, favok: 28_800, amortisman: 100, faaliyet_kari: 28_700, finansman: 50,
+      vergi_oncesi: 28_650, vergi_orani: 0.21, vergi_yapisi: "C-Corp", vergi: 6_016.5, odenen_vergi: 0,
+      kategorisiz: [], gider: 32_166.5, kar: 22_633.5, kur_eksik: [],
     };
   }
   if (path === "/api/finance/overview") {
