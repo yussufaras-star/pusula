@@ -9,15 +9,15 @@ Gelirler
   tahmin edilir.
 - Diğer gelir: bankadaki proje / diğer giriş.
 
-Hasılattan düşenler: satış iadeleri ve devlete aktarılan KDV → net hasılat.
+Hasılattan düşenler: satış iadeleri ve devlete aktarılan KDV (KDV1, KDV2) → net hasılat.
 
 Faaliyet giderleri (tahakkuk): kapanan ayda bankadan çıkan işletme giderleri (maaş ayın sonunda
 ödendiği için ödeme ile hak ediş aynı ay). Süren ayda sabit giderler geçen günlerin payıyla en az
 beklenen tutar kadar yazılır: personel listesinin işveren maliyeti ve biten ayın düzenli ödemeleri
 (Fazla nakit kartıyla aynı hesap). Üretici, tedarikçi ve kargo ödemeleri platform marjının içinde,
 cüzdan yüklemeleri gelir değil; aktarımlar hariç. Personel avansı alacaktır, gider sayılmaz.
-Maaş stopajı personel gideridir; ödenen kurumlar / geçici vergi gider değil, aşağıdaki tahmini
-vergiye dahildir.
+Net maaş, SGK ve stopaj personel gideridir; ödenen kurumlar / geçici vergi gider değil,
+aşağıdaki tahmini vergiye dahildir.
 
 FAVÖK − amortisman (demirbaş alımları 3 yıla yayılır) = faaliyet kârı; − finansman (banka
 komisyonu) = vergi öncesi kâr; − tahmini gelir vergisi (LLC'nin vergi yapısının etkin oranı)
@@ -26,7 +26,6 @@ komisyonu) = vergi öncesi kâr; − tahmini gelir vergisi (LLC'nin vergi yapıs
 
 from __future__ import annotations
 
-import re
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
@@ -63,15 +62,12 @@ KARGO_RATIO_DAYS = 30
 OWN_NAME = "rexven"
 UNCATEGORIZED = "Kategorisiz (sınıflandırılmalı)"
 REFUNDS = "Satış iadeleri"
-VAT = "KDV (devlete aktarılan)"
-# 'vergi' kategorisi açıklamaya göre ayrılır
-TAX_PAYROLL = "_vergi_personel"
-TAX_OTHER = "_vergi_diger"
-TAX_NAMES = {TAX_PAYROLL: "Maaş stopajı", TAX_OTHER: "Diğer vergi ve harçlar"}
+# Devlete aktarılan KDV hasılattan düşer; kurumlar / geçici vergi tahmini vergide
+VAT_CATEGORIES = frozenset({"kdv1", "kdv2"})
 PERSONNEL = "Personel"
 # Faaliyet giderleri grupları (sırasıyla); listede olmayan kategori Genel yönetim'e girer
 EXPENSE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    (PERSONNEL, ("maas", "ortak", "yuklenici", "personel_yan", TAX_PAYROLL)),
+    (PERSONNEL, ("maas", "sgk", "stopaj", "ortak", "yuklenici", "personel_yan")),
     ("Ofis ve işletme", ("kira", "ofis_fatura", "telekom", "mutfak", "depo", "arac")),
     ("Yazılım", ("yazilim",)),
     ("Pazarlama", ("reklam",)),
@@ -82,8 +78,6 @@ GENERAL = "Genel yönetim"
 ASSET = "demirbas"
 DEPRECIATION_MONTHS = 36
 FINANCE = frozenset({"banka"})
-_INCOME_TAX = re.compile(r"KUR\.?\s*GE[CÇ]|KURUMLAR|GE[CÇ][Iİ]C[Iİ] VERG|\bIRS\b|EFTPS|USATAXPYMT|K[OÖ]RPERSCHAFT", re.I)
-_PAYROLL_TAX = re.compile(r"STOPAJ|MUHTASAR|SGK|LOHNSTEUER", re.I)
 
 
 def month_bounds(month: date, today: date) -> tuple[date, date, bool]:
@@ -234,14 +228,10 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
             loose[who[:50] or "?"] += v
         elif kinds.get(t.category_id) == "in":
             deductions[REFUNDS] += v
+        elif t.category_id in VAT_CATEGORIES:
+            deductions[names.get(t.category_id, t.category_id)] += v
         elif t.category_id == tax.TAX_CATEGORY:
-            kind = tax_kind(t.description, t.counterparty)
-            if kind == "kdv":
-                deductions[VAT] += v
-            elif kind == "gelir":
-                paid_tax += v
-            else:
-                paid[TAX_PAYROLL if kind == "personel" else TAX_OTHER] += v
+            paid_tax += v
         elif t.category_id != ASSET:
             paid[t.category_id] += v
 
@@ -312,18 +302,6 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
     }
 
 
-def tax_kind(description: str | None, counterparty: str | None) -> str:
-    """'vergi' kategorisindeki ödeme: kdv | gelir (kurumlar / geçici / ABD) | personel (stopaj) | diger."""
-    text = f"{description or ''} {counterparty or ''}"
-    if "KDV" in text.upper() or "UMSATZSTEUER" in text.upper():
-        return "kdv"
-    if _INCOME_TAX.search(text):
-        return "gelir"
-    if _PAYROLL_TAX.search(text):
-        return "personel"
-    return "diger"
-
-
 def expense_groups(paid: dict[str, Decimal], accrual: dict[str, Decimal], names: dict[str, str]) -> list[dict[str, Any]]:
     """Faaliyet giderleri gruplar hâlinde (amortisman ve finansman hariç). Personelin tahakkuku
     grubun ayrı satırı, diğer kategorilerinki kendi satırında ('tahmini' payı)."""
@@ -336,9 +314,9 @@ def expense_groups(paid: dict[str, Decimal], accrual: dict[str, Decimal], names:
             v, est = paid.get(k, ZERO), accrual.get(k, ZERO)
             if v or est:
                 rows.append({
-                    "ad": TAX_NAMES.get(k) or (UNCATEGORIZED if k == UNCATEGORIZED else names.get(k, k)),
-                    # Akış sekmesinde süzülecek kategori (vergi parçaları süzgeçsiz)
-                    "id": "_none" if k == UNCATEGORIZED else (None if k in TAX_NAMES else k),
+                    "ad": UNCATEGORIZED if k == UNCATEGORIZED else names.get(k, k),
+                    # Akış sekmesinde süzülecek kategori
+                    "id": "_none" if k == UNCATEGORIZED else k,
                     "usd": v + est,
                     "tahmini": est,
                 })

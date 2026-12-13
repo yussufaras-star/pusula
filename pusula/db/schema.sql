@@ -1272,3 +1272,61 @@ WHERE company_id = 'tr' AND amount < 0 AND category_id IS NULL AND user_edited_a
 INSERT INTO fin_categories (id, name, kind, sort) VALUES
     ('depo', 'Depolama / Ara depo hizmeti', 'out', 11)
 ON CONFLICT (id) DO NOTHING;
+
+-- Vergiler ve maaş ayrı kategoriler (2026-12-13, kullanıcı kararı): her ödeme kendi
+-- kategorisinde. Net maaş çalışana; SGK / sosyal sigorta (TR SGK, DE Krankenkasse,
+-- Rentenversicherung); stopaj (TR G.STOPAJ, DE Lohnsteuer); KDV1 (aylık KDV, DE USt);
+-- KDV2 (tevkifat); kurumlar / geçici vergi (TR, ABD IRS, DE KöSt); kalan vergi ve harçlar
+-- (damga, Kfz-Steuer, franchise tax) 'vergi'de. GmbH'nin Finanzamt ödemesi Lohnsteuer ile
+-- üç aylık KöSt'ü tek havalede öder: Lohnsteuer ağır bastığı için stopaj.
+INSERT INTO fin_categories (id, name, kind, sort) VALUES
+    ('sgk', 'SGK / Sosyal sigorta primi', 'out', 12),
+    ('stopaj', 'Stopaj (maaş gelir vergisi)', 'out', 12),
+    ('kdv1', 'KDV1 (aylık KDV)', 'out', 13),
+    ('kdv2', 'KDV2 (tevkifat)', 'out', 13),
+    ('kurumlar', 'Kurumlar / geçici vergi', 'out', 13)
+ON CONFLICT (id) DO NOTHING;
+UPDATE fin_categories SET name = 'Net maaş' WHERE id = 'maas';
+UPDATE fin_categories SET name = 'Diğer vergi ve harçlar' WHERE id = 'vergi';
+
+UPDATE fin_category_rules SET category_id = 'kurumlar'
+WHERE category_id = 'vergi' AND pattern IN ('internal revenue service', 'irs usataxpymt');
+UPDATE fin_category_rules SET category_id = 'sgk'
+WHERE category_id = 'maas' AND pattern IN ('sgk', 'sgk borc odemesi', 'dak-gesundheit');
+
+INSERT INTO fin_category_rules (direction, match_type, pattern, category_id, source)
+SELECT 'out', 'contains', v.pattern, v.category_id, 'system'
+FROM (VALUES
+    ('kdv gercek', 'kdv1'), ('ums.st', 'kdv1'), ('umsatzsteuer', 'kdv1'),
+    ('kdv tevkifat', 'kdv2'),
+    ('g.stopaj', 'stopaj'), ('lohnst', 'stopaj'),
+    ('kur.gec', 'kurumlar'), ('kurumlar v', 'kurumlar'), ('paid to irs', 'kurumlar'),
+    ('korperschaftsteuer', 'kurumlar'),
+    ('sgk islem ucreti', 'banka'),
+    ('krankenkasse', 'sgk'), ('salus bkk', 'sgk'), ('dak-gesundheit', 'sgk'),
+    ('knappschaft', 'sgk'), ('rentenversicherung', 'sgk'),
+    ('kfz-steuer', 'vergi')
+) AS v(pattern, category_id)
+ON CONFLICT DO NOTHING;
+
+-- Geçmiş hareketler: vergi / maaş kategorisindekiler ve kategorisiz kalanlar ayrılır
+WITH t AS (
+    SELECT id, category_id, user_edited_at, counterparty_company_id,
+           description || ' ' || coalesce(counterparty, '') AS x
+    FROM fin_transactions WHERE amount < 0
+), m AS (
+    SELECT id, CASE
+        WHEN x ~* 'kdv tevk' THEN 'kdv2'
+        WHEN x ~* 'kdv ger|ums\.st|umsatzsteuer' THEN 'kdv1'
+        WHEN x ~* 'g\.stopaj|lohnst' THEN 'stopaj'
+        WHEN x ~* 'kur\.ge|kurumlar v|internal revenue service|irs usataxpymt|paid to irs|rperschaftsteuer' THEN 'kurumlar'
+        WHEN x ~* 'sgk \S*lem' THEN 'banka'
+        WHEN x ~* 'sgk bor|sicil no|dak-gesundheit|salus bkk|knappschaft|rentenversicherung|krankenkasse' THEN 'sgk'
+        WHEN x ~* 'kfz-steuer' THEN 'vergi'
+    END AS cat
+    FROM t
+    WHERE counterparty_company_id IS NULL
+      AND (category_id IN ('vergi', 'maas') OR (category_id IS NULL AND user_edited_at IS NULL))
+)
+UPDATE fin_transactions f SET category_id = m.cat
+FROM m WHERE f.id = m.id AND m.cat IS NOT NULL AND f.category_id IS DISTINCT FROM m.cat;

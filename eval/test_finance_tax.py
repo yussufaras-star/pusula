@@ -163,8 +163,8 @@ def test_wallets_on_takes_latest_entry_per_wallet() -> None:
 
 
 def test_prior_year_tax_is_a_liability_until_paid() -> None:
-    rows = [tx(1, "-19550", category_id="vergi", day=date(2026, 8, 28)),
-            tx(2, "-500", category_id="vergi", day=date(2025, 4, 1))]
+    rows = [tx(1, "-19550", category_id="kurumlar", day=date(2026, 8, 28)),
+            tx(2, "-500", category_id="kurumlar", day=date(2025, 4, 1))]
     assert tax.prior_tax_unpaid(rows, "llc", FX, date(2025, 12, 31)) == D("19550")
     assert tax.prior_tax_unpaid(rows, "llc", FX, date(2026, 8, 27)) == D("19550")
     assert tax.prior_tax_unpaid(rows, "llc", FX, date(2026, 8, 28)) == 0
@@ -175,7 +175,7 @@ def test_year_start_from_accounts_minus_prior_tax_and_wallets() -> None:
     rows = [
         tx(1, "50", account_id=2, day=date(2026, 1, 2)),
         tx(2, "650000", account_id=2, category_id="cuzdan", day=date(2026, 5, 1)),
-        tx(3, "-19550", account_id=2, category_id="vergi", day=date(2026, 8, 28)),
+        tx(3, "-19550", account_id=2, category_id="kurumlar", day=date(2026, 8, 28)),
         tx(4, "-10000", account_id=3, day=date(2026, 9, 1)),
     ]
     wallets = [wallet("seller", "Toplam", "30000", as_of=date(2026, 1, 1)), wallet("seller", "Toplam", "400000")]
@@ -200,7 +200,7 @@ def test_year_start_manual_wins_and_missing_history_gives_none() -> None:
 
 def test_net_assets_on_past_day() -> None:
     accounts = [account(2, "Mercury", "1000")]
-    rows = [tx(1, "400", account_id=2, day=date(2026, 6, 1)), tx(2, "-100", account_id=2, category_id="vergi", day=date(2026, 8, 28))]
+    rows = [tx(1, "400", account_id=2, day=date(2026, 6, 1)), tx(2, "-100", account_id=2, category_id="kurumlar", day=date(2026, 8, 28))]
     wallets = [wallet("seller", "Toplam", "50", as_of=date(2026, 5, 1)), wallet("seller", "Toplam", "70", as_of=date(2026, 9, 1))]
     past = tax.net_assets("llc", accounts, wallets, FX, txs=rows, day=date(2026, 5, 31))
     assert (past.cash_usd, past.seller_usd, past.prior_tax_usd, past.net) == (D("700"), D("50"), D("100"), D("550"))

@@ -116,7 +116,7 @@ LONG_RECEIVABLE = "Uzun vadeli alacaklar"
 LONG_PAYABLE = "Uzun vadeli ticari borçlar"
 # Vadesi bu kadar günden uzak kalem uzun vadelidir (bilanço tarihinden 1 yıl).
 LONG_TERM_DAYS = 365
-TAX_CATEGORIES = frozenset({"vergi", "maas"})
+TAX_CATEGORIES = frozenset({"vergi", "kdv1", "kdv2", "kurumlar", "stopaj", "sgk", "maas"})
 ADVANCES_RECEIVED = "Alınan avanslar"
 ADVANCES_GIVEN = "Verilen avanslar ve peşin giderler"
 OTHER_RECEIVABLE = "Diğer alacaklar"

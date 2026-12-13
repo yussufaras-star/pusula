@@ -147,7 +147,8 @@ CONTRACTOR_CATEGORY = "yuklenici"
 CENT = Decimal("0.01")
 
 
-TAX_CATEGORY = "vergi"
+# Gelir / kurumlar vergisi ödemeleri (ABD IRS, TR kurumlar ve geçici, DE KöSt)
+TAX_CATEGORY = "kurumlar"
 # Yıl başı bakiyesi hareketlerden çıkarılır; şirketin kayıtları yılın ilk
 # haftasından sonra başlıyorsa geçmiş eksiktir, otomatik değer verilmez.
 HISTORY_GRACE_DAYS = 7
@@ -204,7 +205,7 @@ def prior_tax_unpaid(txs: Iterable[FinTransaction], company_id: str, fx: FxTable
     """'day' sonunda ödenmemiş geçen yıl vergisi (USD).
 
     'day'den sonra, aynı takvim yılı içinde ('day' 31 Aralık ise gelecek yıl)
-    IRS'e yapılan ödemeler: yıl içindeki tüm 'vergi' çıkışları geçen yılın
+    IRS'e yapılan ödemeler: yıl içindeki tüm 'kurumlar' çıkışları geçen yılın
     vergisi sayılır.
     """
     year = day.year + 1 if (day.month, day.day) == (12, 31) else day.year

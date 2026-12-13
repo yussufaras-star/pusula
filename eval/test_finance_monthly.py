@@ -33,7 +33,7 @@ def test_monthly_card_renders_rows_and_title() -> None:
         "platform": {"urun": 1000, "magaza": -50, "kargo": 200, "toplam": 1150, "kargo_gelir": 900, "kargo_maliyet": 700,
                      "kargo_tahmin": 100, "dokum_son": date(2026, 12, 2), "taranan": None},
         "affiliate": 300, "diger_gelir": 0, "gelir": 3950,
-        "indirimler": [{"ad": "KDV (devlete aktarılan)", "usd": 950}], "net_hasilat": 3000,
+        "indirimler": [{"ad": "KDV1 (aylık KDV)", "usd": 950}], "net_hasilat": 3000,
         "gruplar": [{"ad": "Personel", "usd": 1200, "satirlar": [{"ad": "Maaş", "id": "maas", "usd": 1200, "tahmini": 400}]}],
         "faaliyet_gider": 1200, "tahakkuk": 400, "favok": 1800, "amortisman": 0, "faaliyet_kari": 1800, "finansman": 0,
         "vergi_oncesi": 1800, "vergi_orani": 0.21, "vergi_yapisi": "C-Corp", "vergi": 378, "odenen_vergi": 0,
@@ -45,13 +45,12 @@ def test_monthly_card_renders_rows_and_title() -> None:
     assert "FAVÖK" in html and "Net kâr (tahmini)" in html and "%60" in html and "%47" in html
 
 
-def test_tax_payments_split_by_kind() -> None:
-    k = monthly.tax_kind
-    assert k("0015/KDV GERÇEK Tahsilatı Dönem :10/2026", None) == "kdv"
-    assert k("4017/KDV TEVKİFAT Tahsilatı", None) == "kdv"
-    assert k("0033/KUR.GEÇ.V Tahsilatı Dönem :07/2026/09/2026", None) == "gelir"
-    assert k("0003/G.STOPAJ Tahsilatı Dönem :10/2026", None) == "personel"
-    assert k(None, "LOK Baden-Wuerttemberg") == "diger"
+def test_tax_categories_placed() -> None:
+    from pusula.finance import tax
+
+    # KDV hasılattan, kurumlar tahmini vergide, SGK ve stopaj personelde
+    assert monthly.VAT_CATEGORIES == {"kdv1", "kdv2"} and tax.TAX_CATEGORY == "kurumlar"
+    assert {"maas", "sgk", "stopaj"} <= set(monthly.PERSONNEL_KEYS)
 
 
 def test_expense_groups_accrual_rows() -> None:
