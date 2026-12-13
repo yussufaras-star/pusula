@@ -454,6 +454,9 @@
 
 /* Gelir tablosu: gelirler ve giderler yan yana, dar ekranda alt alta */
 .fin-purpose { margin: 0 0 12px; }
+/* Gelir tablosu: kârın basamakları tam genişlikte değil, okunur uzunlukta */
+.fin-ladder { max-width: 640px; }
+.fin-note { margin: 10px 0 0; font-size: 12.5px; }
 .fin-split {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));

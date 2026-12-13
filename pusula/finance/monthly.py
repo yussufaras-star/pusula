@@ -1,4 +1,4 @@
-"""Gelir tablosu (Genel'deki kart): o ay gelir, gider ve kabaca kâr (konsolide, dolar).
+"""Gelir tablosu (Genel'deki kart): net hasılattan net kâra basamak basamak (konsolide, dolar).
 
 Gelirler
 - Hizmet satış gelirleri: CRM'de kazanılan satışlar (Premium, Plus, Re-Co, Kamp, danışmanlık),
@@ -9,14 +9,24 @@ Gelirler
   tahmin edilir.
 - Diğer gelir: bankadaki proje / diğer giriş.
 
-Giderler: bankadan çıkan işletme giderleri. Üretici, tedarikçi ve kargo ödemeleri platform marjının
-içinde olduğu için, satıcı cüzdan yüklemeleri de gelir olmadığı için sayılmaz; şirket içi ve
-şirketler arası aktarımlar hariç. Personel avansı (çalışana verilen borç) alacaktır, gider sayılmaz.
-Ortak ödemesi kârdan sonra ayrıca gösterilir.
+Hasılattan düşenler: satış iadeleri ve devlete aktarılan KDV → net hasılat.
+
+Faaliyet giderleri (tahakkuk): kapanan ayda bankadan çıkan işletme giderleri (maaş ayın sonunda
+ödendiği için ödeme ile hak ediş aynı ay). Süren ayda sabit giderler geçen günlerin payıyla en az
+beklenen tutar kadar yazılır: personel listesinin işveren maliyeti ve biten ayın düzenli ödemeleri
+(Fazla nakit kartıyla aynı hesap). Üretici, tedarikçi ve kargo ödemeleri platform marjının içinde,
+cüzdan yüklemeleri gelir değil; aktarımlar hariç. Personel avansı alacaktır, gider sayılmaz.
+Maaş stopajı personel gideridir; ödenen kurumlar / geçici vergi gider değil, aşağıdaki tahmini
+vergiye dahildir.
+
+FAVÖK − amortisman (demirbaş alımları 3 yıla yayılır) = faaliyet kârı; − finansman (banka
+komisyonu) = vergi öncesi kâr; − tahmini gelir vergisi (LLC'nin vergi yapısının etkin oranı)
+= net kâr.
 """
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
@@ -24,8 +34,9 @@ from typing import Any
 
 import psycopg
 
-from pusula.finance import analytics, platforms, store
-from pusula.finance.fx import FxTable
+from pusula.finance import analytics, platforms, reserve, store, tax
+from pusula.finance.fx import FxTable, load_fx
+from pusula.finance.payroll import month_days
 
 ZERO = Decimal("0")
 # Platform marjının içinde ya da gelir sayılmayan banka kalemleri; personel avansı alacaktır (196)
@@ -52,6 +63,27 @@ KARGO_RATIO_DAYS = 30
 OWN_NAME = "rexven"
 UNCATEGORIZED = "Kategorisiz (sınıflandırılmalı)"
 REFUNDS = "Satış iadeleri"
+VAT = "KDV (devlete aktarılan)"
+# 'vergi' kategorisi açıklamaya göre ayrılır
+TAX_PAYROLL = "_vergi_personel"
+TAX_OTHER = "_vergi_diger"
+TAX_NAMES = {TAX_PAYROLL: "Maaş stopajı", TAX_OTHER: "Diğer vergi ve harçlar"}
+PERSONNEL = "Personel"
+# Faaliyet giderleri grupları (sırasıyla); listede olmayan kategori Genel yönetim'e girer
+EXPENSE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (PERSONNEL, ("maas", "ortak", "yuklenici", "personel_yan", TAX_PAYROLL)),
+    ("Ofis ve işletme", ("kira", "ofis_fatura", "telekom", "mutfak", "depo", "arac")),
+    ("Yazılım", ("yazilim",)),
+    ("Pazarlama", ("reklam",)),
+)
+PERSONNEL_KEYS = EXPENSE_GROUPS[0][1]
+GENERAL = "Genel yönetim"
+# Demirbaş gider değil, duran varlık: bu kadar aya eşit yayılır (amortisman)
+ASSET = "demirbas"
+DEPRECIATION_MONTHS = 36
+FINANCE = frozenset({"banka"})
+_INCOME_TAX = re.compile(r"KUR\.?\s*GE[CÇ]|KURUMLAR|GE[CÇ][Iİ]C[Iİ] VERG|\bIRS\b|EFTPS|USATAXPYMT|K[OÖ]RPERSCHAFT", re.I)
+_PAYROLL_TAX = re.compile(r"STOPAJ|MUHTASAR|SGK|LOHNSTEUER", re.I)
 
 
 def month_bounds(month: date, today: date) -> tuple[date, date, bool]:
@@ -181,10 +213,10 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
     own_store -= store_kargo
     kargo = u["kargo_gelir"] - cost - tahmin
 
-    # --- giderler ---
-    expenses: dict[str, Decimal] = defaultdict(Decimal)
-    # satır → Akış sekmesinde süzülecek kategori (iadeler birden çok kategoriden, süzgeçsiz)
-    expense_ids: dict[str, str | None] = {UNCATEGORIZED: "_none", REFUNDS: None}
+    # --- giderler (kategori anahtarıyla) ---
+    paid: dict[str, Decimal] = defaultdict(Decimal)
+    deductions: dict[str, Decimal] = defaultdict(Decimal)
+    paid_tax = ZERO  # ödenen gelir / kurumlar vergisi: tahmini vergide
     loose: dict[str, Decimal] = defaultdict(Decimal)
     for t in live:
         if t.amount >= 0 or t.category_id in NOT_EXPENSE or t.category_id == SERVICE_REFUND:
@@ -198,19 +230,45 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
         v = -_usd(fx, t.amount, t.currency, t.booked_at)
         if t.category_id is None:
             # İhtiyatlı: gider sayılır, kartta ayrıca listelenir (sınıflandırılınca yerine geçer)
-            expenses[UNCATEGORIZED] += v
+            paid[UNCATEGORIZED] += v
             loose[who[:50] or "?"] += v
         elif kinds.get(t.category_id) == "in":
-            expenses[REFUNDS] += v
-        else:
-            expenses[names.get(t.category_id, t.category_id)] += v
-            expense_ids[names.get(t.category_id, t.category_id)] = t.category_id
+            deductions[REFUNDS] += v
+        elif t.category_id == tax.TAX_CATEGORY:
+            kind = tax_kind(t.description, t.counterparty)
+            if kind == "kdv":
+                deductions[VAT] += v
+            elif kind == "gelir":
+                paid_tax += v
+            else:
+                paid[TAX_PAYROLL if kind == "personel" else TAX_OTHER] += v
+        elif t.category_id != ASSET:
+            paid[t.category_id] += v
+
+    # Süren ay: sabit giderler geçen günlerin payıyla en az beklenen kadar (tahakkuk)
+    accrual: dict[str, Decimal] = {}
+    if ongoing:
+        share = Decimal(b.day) / Decimal(month_days(b))
+        for key, monthly in expected_costs(conn, a).items():
+            have = sum((paid[c] for c in PERSONNEL_KEYS), ZERO) if key == PERSONNEL else paid[key]
+            if monthly * share > have:
+                accrual[key] = monthly * share - have
+    groups = expense_groups(paid, accrual, names)
+    opex = sum((g["usd"] for g in groups), ZERO)
 
     service_total = sum((r["usd"] for r in services), ZERO) + abroad - service_refund
     platform_total = product + own_store + kargo
     income = service_total + platform_total + affiliate + other_income
-    expense = sum(expenses.values(), ZERO)
-    profit = income - expense
+    net_revenue = income - sum(deductions.values(), ZERO)
+    ebitda = net_revenue - opex
+    depreciation = depreciation_for(conn, a, b)
+    operating = ebitda - depreciation
+    finance_cost = sum((paid[c] for c in FINANCE), ZERO)
+    pretax = operating - finance_cost
+    settings = store.load_tax_settings(conn, "llc")
+    rate = tax_rate(settings, pretax * 12)
+    income_tax = max(pretax, ZERO) * rate
+    profit = pretax - income_tax
 
     def q(v: Decimal) -> float:
         return float(round(v, 2))
@@ -229,12 +287,99 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
         "affiliate": q(affiliate),
         "diger_gelir": q(other_income),
         "gelir": q(income),
-        "giderler": sorted(({"ad": k, "id": expense_ids.get(k), "usd": q(v)} for k, v in expenses.items() if v), key=lambda r: -r["usd"]),
-        "gider": q(expense),
+        "indirimler": [{"ad": k, "usd": q(v)} for k, v in deductions.items() if v],
+        "net_hasilat": q(net_revenue),
+        "gruplar": [
+            {"ad": g["ad"], "usd": q(g["usd"]), "satirlar": [{**r, "usd": q(r["usd"]), "tahmini": q(r["tahmini"])} for r in g["satirlar"]]}
+            for g in groups
+        ],
+        "faaliyet_gider": q(opex),
+        "tahakkuk": q(sum(accrual.values(), ZERO)),
+        "favok": q(ebitda),
+        "amortisman": q(depreciation),
+        "faaliyet_kari": q(operating),
+        "finansman": q(finance_cost),
+        "vergi_oncesi": q(pretax),
+        "vergi_orani": float(round(rate, 4)),
+        "vergi_yapisi": tax.STRUCTURE_LABEL[settings.structure],
+        "vergi": q(income_tax),
+        "odenen_vergi": q(paid_tax),
+        # gelirden net kâra kadar düşülen her şey (gelir − gider = kâr)
+        "gider": q(income - profit),
         "kategorisiz": [{"ad": k, "usd": q(v)} for k, v in sorted(loose.items(), key=lambda kv: -kv[1])[:6]],
         "kar": q(profit),
         "kur_eksik": sorted(fx.missing),
     }
+
+
+def tax_kind(description: str | None, counterparty: str | None) -> str:
+    """'vergi' kategorisindeki ödeme: kdv | gelir (kurumlar / geçici / ABD) | personel (stopaj) | diger."""
+    text = f"{description or ''} {counterparty or ''}"
+    if "KDV" in text.upper() or "UMSATZSTEUER" in text.upper():
+        return "kdv"
+    if _INCOME_TAX.search(text):
+        return "gelir"
+    if _PAYROLL_TAX.search(text):
+        return "personel"
+    return "diger"
+
+
+def expense_groups(paid: dict[str, Decimal], accrual: dict[str, Decimal], names: dict[str, str]) -> list[dict[str, Any]]:
+    """Faaliyet giderleri gruplar hâlinde (amortisman ve finansman hariç). Personelin tahakkuku
+    grubun ayrı satırı, diğer kategorilerinki kendi satırında ('tahmini' payı)."""
+    grouped = {k for _, keys in EXPENSE_GROUPS for k in keys} | FINANCE | {ASSET}
+    rest = tuple(sorted(k for k in {*paid, *accrual} if k not in grouped and k != PERSONNEL))
+    out = []
+    for name, keys in (*EXPENSE_GROUPS, (GENERAL, rest)):
+        rows = []
+        for k in keys:
+            v, est = paid.get(k, ZERO), accrual.get(k, ZERO)
+            if v or est:
+                rows.append({
+                    "ad": TAX_NAMES.get(k) or (UNCATEGORIZED if k == UNCATEGORIZED else names.get(k, k)),
+                    # Akış sekmesinde süzülecek kategori (vergi parçaları süzgeçsiz)
+                    "id": "_none" if k == UNCATEGORIZED else (None if k in TAX_NAMES else k),
+                    "usd": v + est,
+                    "tahmini": est,
+                })
+        if name == PERSONNEL and accrual.get(PERSONNEL):
+            est = accrual[PERSONNEL]
+            rows.append({"ad": "Bu ayın birikmiş personel gideri", "id": None, "usd": est, "tahmini": est})
+        rows.sort(key=lambda r: -r["usd"])
+        total = sum((r["usd"] for r in rows), ZERO)
+        if total:
+            out.append({"ad": name, "usd": total, "satirlar": rows})
+    return out
+
+
+def expected_costs(conn: psycopg.Connection, first: date) -> dict[str, Decimal]:
+    """Ayın beklenen aylık sabit gideri (USD): personel listesi + biten ayın düzenli ödemeleri."""
+    scope = [c.id for c in store.load_companies(conn)]
+    start = reserve.load_start(first)
+    txs = store.load_transactions(conn, start, reserve.window(first)[1], categories=reserve.FIXED_CATEGORIES)
+    out = {cat: v for cat, v, _ in reserve.other_costs(txs, load_fx(conn, start), scope, first)}
+    out[PERSONNEL] = reserve.payroll_forecast(conn, scope, first).now
+    return out
+
+
+def depreciation_for(conn: psycopg.Connection, a: date, b: date) -> Decimal:
+    """Ayın amortismanı: son DEPRECIATION_MONTHS ayda alınan demirbaşların aylık payı (süren ayda gün payıyla)."""
+    start = a
+    for _ in range(DEPRECIATION_MONTHS - 1):
+        start = (start - timedelta(days=1)).replace(day=1)
+    txs = [t for t in store.load_transactions(conn, start, b, categories=(ASSET,)) if t.amount < 0]
+    if not txs:
+        return ZERO
+    fx = load_fx(conn, start)
+    total = -sum((_usd(fx, t.amount, t.currency, t.booked_at) for t in txs), ZERO)
+    return total / DEPRECIATION_MONTHS * Decimal(b.day) / Decimal(month_days(b))
+
+
+def tax_rate(settings: Any, yearly_profit: Decimal) -> Decimal:
+    """LLC'nin vergi yapısının yıllık kâra etkin oranı (aylık kâr × 12); kâr yoksa 0."""
+    if yearly_profit <= 0:
+        return ZERO
+    return tax.structure_tax(yearly_profit, settings, settings.fdii_share or ZERO) / yearly_profit
 
 
 def months_list(today: date, n: int = 12) -> list[str]:

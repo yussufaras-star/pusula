@@ -27,6 +27,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from typing import Any
 
 from pusula.db.models import FinTransaction
 from pusula.finance.fx import FxTable
@@ -212,6 +213,25 @@ def other_costs(
         if cat in RECURRING_ONLY:
             rows[i] = (cat, v, "yalnız düzenli ödenenler")
     return rows
+
+
+def payroll_forecast(conn: Any, scope: Sequence[str], on: date) -> Payroll:
+    """Personel listesinin bugünkü ve plan yılı işveren maliyeti (kapsamdaki şirketler), plan onayı."""
+    from pusula.finance import compass, payroll
+    from pusula.finance.fx import load_fx
+
+    payroll.ensure_schema(conn)
+    compass.ensure_schema(conn)
+    lines = payroll.load_payroll(conn)
+    view = compass.compass_view(
+        lines, compass.load_history(conn), compass.load_plan(conn), load_fx(conn, compass.FX_SINCE), list(scope), on
+    )
+    return Payroll(
+        now=Decimal(str(sum(c["cost_usd"] for c in view["companies"]))),
+        planned=Decimal(str(sum(c["cost27_usd"] for c in view["companies"]))),
+        plan_from=date(compass.PLAN_YEAR, 1, 1),
+        approved=compass.load_approval(conn) is not None,
+    )
 
 
 def payroll_bank(txs: Iterable[FinTransaction], fx: FxTable, scope: Sequence[str], on: date) -> Decimal:

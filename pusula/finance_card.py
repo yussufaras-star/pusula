@@ -57,11 +57,11 @@ def render_html(s: dict[str, Any]) -> str:
     m = s.get("aylik")
     month_html = ""
     if m:
-        month_html = f"""<div class="section"><div class="h">{escape(m["ad"])} · kabaca kâr (ay başından)</div>
+        month_html = f"""<div class="section"><div class="h">{escape(m["ad"])} · gelir tablosu (ay başından)</div>
     <div class="flows">
-      <div class="flow"><div class="v">{usd(m["gelir"])}</div><div class="l">gelen · hizmet {usd(m["hizmet"])} + platform {usd(m["platform"])}</div></div>
-      <div class="flow"><div class="v" style="color:{BAD}">{usd(m["gider"])}</div><div class="l">giden · işletme giderleri</div></div>
-      <div class="flow"><div class="v">{_signed(m["kar"])}</div><div class="l">kabaca kâr</div></div>
+      <div class="flow"><div class="v">{usd(m["gelir"])}</div><div class="l">net hasılat · hizmet {usd(m["hizmet"])} + platform {usd(m["platform"])}</div></div>
+      <div class="flow"><div class="v">{_signed(m["favok"])}</div><div class="l">FAVÖK</div></div>
+      <div class="flow"><div class="v">{_signed(m["kar"])}</div><div class="l">net kâr (tahmini)</div></div>
     </div></div>"""
     k = s.get("kargo")
     kargo_html = ""

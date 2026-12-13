@@ -1042,10 +1042,28 @@ export interface MonthlyResult {
   };
   affiliate: number;
   diger_gelir: number;
+  /** Brüt hasılat */
   gelir: number;
-  giderler: { ad: string; id: string | null; usd: number }[];
+  /** Hasılattan düşenler: satış iadeleri, KDV */
+  indirimler: { ad: string; usd: number }[];
+  net_hasilat: number;
+  /** Faaliyet giderleri: grup → satırlar; tahmini = süren ayın tahakkuk payı */
+  gruplar: { ad: string; usd: number; satirlar: { ad: string; id: string | null; usd: number; tahmini: number }[] }[];
+  faaliyet_gider: number;
+  tahakkuk: number;
+  favok: number;
+  amortisman: number;
+  faaliyet_kari: number;
+  finansman: number;
+  vergi_oncesi: number;
+  vergi_orani: number;
+  vergi_yapisi: string;
+  vergi: number;
+  odenen_vergi: number;
   kategorisiz: { ad: string; usd: number }[];
+  /** Gelirden net kâra düşülen her şey */
   gider: number;
+  /** Net kâr */
   kar: number;
   kur_eksik: string[];
 }

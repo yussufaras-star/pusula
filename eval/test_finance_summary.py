@@ -114,7 +114,7 @@ def test_card_monthly_section() -> None:
         "hareketler": [], "ay": {"ad": "Aralık", "giris": 0.0, "cikis": 0.0, "net": 0.0}, "sirketler": [],
         "projeksiyon": {"en_dusuk_hafta": None, "en_dusuk": None, "acik_hafta": None},
         "uyarilar": {"geciken": 0, "geciken_usd": 0.0, "hata": [], "eski": [], "aksiyon": 0}, "kur_eksik": [],
-        "aylik": {"ad": "Aralık", "gelir": 3000.0, "gider": 1000.0, "kar": 2000.0, "hizmet": 1000.0, "platform": 2000.0},
+        "aylik": {"ad": "Aralık", "gelir": 3000.0, "favok": 2500.0, "kar": 2000.0, "hizmet": 1000.0, "platform": 2000.0},
     }
-    assert "Aralık · kabaca kâr" in finance_card.render_html(s)
-    assert "*Aralık kabaca kâr:* $2,0 bin" in fs.render(s)
+    assert "Aralık · gelir tablosu" in finance_card.render_html(s)
+    assert "*Aralık net kâr (tahmini):* $2,0 bin" in fs.render(s)

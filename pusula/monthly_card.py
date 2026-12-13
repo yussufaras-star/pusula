@@ -1,4 +1,4 @@
-"""Gelir tablosu kartı (Finans > Genel'deki gelir / gider / kabaca kâr) görseli: HTML → PNG.
+"""Gelir tablosu kartı (Finans > Genel'deki net hasılat → FAVÖK → net kâr) görseli: HTML → PNG.
 
 Sabah işi Cliq'e bunu gönderir; paneldeki kartla aynı satırlar, aynı sıra.
 """
@@ -41,7 +41,12 @@ def render_html(r: dict[str, Any]) -> str:
     h, p = r["hizmet"], r["platform"]
     until = _d(r["until"])
     state = f"devam ediyor · {until.day} {_MONTHS[until.month - 1]} itibarıyla" if r["devam"] else "ay kapandı"
-    margin = f"gelirin %{round(r['kar'] / r['gelir'] * 100)}'i" if r["gelir"] else "—"
+    net = r["net_hasilat"]
+
+    def pct(v: float) -> str:
+        return f"%{round(v / net * 100)}" if net else "—"
+
+    est = " (tahmini)" if r["devam"] else ""
     kargo_note = f"{usd(p['kargo_gelir'])} kesilen − {usd(p['kargo_maliyet'])} etiket"
     if p.get("kargo_tahmin") and p.get("dokum_son"):
         d = _d(p["dokum_son"])
@@ -59,7 +64,28 @@ def render_html(r: dict[str, Any]) -> str:
     ]
     if r["diger_gelir"]:
         income.append(_row("Diğer gelir", r["diger_gelir"], "diğer giriş", strong=True))
-    expense = [_row(g["ad"], g["usd"]) for g in r["giderler"]] + [_row("Toplam", r["gider"], strong=True)]
+    income.append(_row("Brüt hasılat", r["gelir"], strong=True))
+    income += [_row(f"− {d['ad']}", -d["usd"]) for d in r["indirimler"]]
+    income.append(_row("Net hasılat", net, strong=True))
+    expense = []
+    for g in r["gruplar"]:
+        expense.append(_row(g["ad"], g["usd"], strong=True))
+        expense += [_row(s["ad"], s["usd"], "tahmini" if s["tahmini"] else "") for s in g["satirlar"]]
+    expense.append(_row("Toplam faaliyet giderleri", r["faaliyet_gider"], strong=True))
+    ladder = [
+        _row("Net hasılat", net, strong=True),
+        _row("− Faaliyet giderleri", -r["faaliyet_gider"]),
+        _row("= FAVÖK", r["favok"], f"marj {pct(r['favok'])}", strong=True, neg=r["favok"] < 0),
+        _row("− Amortisman", -r["amortisman"], "demirbaş 3 yıla yayılır"),
+        _row("= Faaliyet kârı", r["faaliyet_kari"], strong=True, neg=r["faaliyet_kari"] < 0),
+        _row("− Finansman giderleri", -r["finansman"], "banka komisyonu"),
+        _row("= Vergi öncesi kâr", r["vergi_oncesi"], strong=True, neg=r["vergi_oncesi"] < 0),
+        _row("− Tahmini gelir vergisi", -r["vergi"], f"{r['vergi_yapisi']} etkin oranı %{round(r['vergi_orani'] * 100)}"),
+        _row(f"= Net kâr{est}", r["kar"], f"net marj {pct(r['kar'])}", strong=True, neg=r["kar"] < 0),
+    ]
+    accrual = ""
+    if r["devam"] and r.get("tahakkuk"):
+        accrual = f"Ay sürüyor: maaş ve düzenli giderler geçen günlerin payıyla yazıldı ({usd(r['tahakkuk'])} tahmini)."
     loose = ""
     if r["kategorisiz"]:
         loose = "Kategorisiz en büyükler: " + ", ".join(f"{escape(k['ad'])} ({usd(k['usd'])})" for k in r["kategorisiz"]) + ". İhtiyatlı olarak gider sayılır."
@@ -92,13 +118,14 @@ tr.sub-row td {{ padding-top: 10px; }}
     <div class="d">{escape(month_name(r))}</div>
     <div class="s">{escape(state)}</div>
     <div class="kpis">
-      <div class="kpi"><div class="v">{usd(r["gelir"])}</div><div class="l">gelir</div></div>
-      <div class="kpi"><div class="v">{usd(r["gider"])}</div><div class="l">gider</div></div>
-      <div class="kpi"><div class="v">{usd(r["kar"], sign=True)}</div><div class="l">kabaca kâr · {escape(margin)}</div></div>
+      <div class="kpi"><div class="v">{usd(net)}</div><div class="l">net hasılat</div></div>
+      <div class="kpi"><div class="v">{usd(r["favok"], sign=True)}</div><div class="l">FAVÖK · marj {pct(r["favok"])}</div></div>
+      <div class="kpi"><div class="v">{usd(r["kar"], sign=True)}</div><div class="l">net kâr{est} · marj {pct(r["kar"])}</div></div>
     </div>
   </div>
   <div class="note" style="padding:12px 28px 0;margin:0">Hız göstergesi: bu ay işimiz kâr etti mi? Satıcı cüzdan parası gelir sayılmaz, platformdan yalnız bize kalan marj.</div>
   <div class="section"><div class="h">Gelirler</div><table>{"".join(income)}</table></div>
-  <div class="section"><div class="h">Giderler</div><table>{"".join(expense)}</table>{f'<div class="note">{loose}</div>' if loose else ""}</div>
-  <div class="foot" style="border-top:3px solid {kar_color}">Tutarlar USD, işlem gününün kuruyla. Üretici, tedarikçi ve kargo ödemeleri platform marjının içinde; aktarımlar hariç · Pusula</div>
+  <div class="section"><div class="h">Faaliyet giderleri</div><table>{"".join(expense)}</table>{f'<div class="note">{loose}</div>' if loose else ""}</div>
+  <div class="section"><div class="h">Kârın basamakları</div><table>{"".join(ladder)}</table>{f'<div class="note">{accrual}</div>' if accrual else ""}</div>
+  <div class="foot" style="border-top:3px solid {kar_color}">Tutarlar USD, işlem gününün kuruyla. Üretici, tedarikçi ve kargo ödemeleri platform marjının içinde; aktarımlar hariç. Vergi tahmini tüm şirketlere LLC oranıyla · Pusula</div>
 </div></body></html>"""
