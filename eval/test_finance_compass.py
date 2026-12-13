@@ -172,6 +172,21 @@ def test_severance_now() -> None:
     assert _person(_view([_line()]))["severance"] is None
 
 
+def test_advice_fold_and_llc() -> None:
+    # Pusula önerisi: prim katılınca artış maaş + prime göre; LLC tasarrufu kıdemi kısa sürede çıkarıyorsa önerilir
+    prim = [{"month": date(2026, 1, 1), "person": "A", "kind": "havuz_prim", "currency": "USD", "amount": 200.0}]
+    line = _line(unit="Yazılım", company_id="tr", kind="bordro", amount=Decimal("133000"), meal=Decimal("7000"), start_date=date(2025, 6, 1))
+    a = _person(_view([line], CompPlan(params=TL), prim))["advice"]
+    assert a["headline"].startswith("Öneri: primi maaşa kat, LLC'ye geçir")
+    assert "maaş + prime göre %30" in a["headline"]
+    tones = [x["tone"] for x in a["items"]]
+    assert tones[:3] == ["info", "good", "warn"]
+    assert "kendini öder" in a["items"][1]["text"] and "Bağ-Kur" in a["items"][2]["text"]
+    # KPI birimi: prim ayrı; LLC'li TL sözleşmesi: LLC önerisi yok
+    k = _person(_view([_line(unit="Mentor")], CompPlan(params=TL), [{**prim[0]}]))["advice"]
+    assert k["items"][0]["text"].startswith("Prim 2027'de KPI'ya bağlı") and "LLC" not in k["headline"]
+
+
 def test_gross_amount_decision() -> None:
     # Ayarla'da brüt tutar: TR bordroda yüzde brüt hedefe göre bulunur, net de ona göre yazılır
     line = _line(company_id="tr", kind="bordro", amount=Decimal("60000"))

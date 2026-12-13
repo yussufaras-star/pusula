@@ -652,6 +652,8 @@ export interface CompassPerson {
   /** LLC'ye geçiş seçilebilir mi; öbür seçeneğin 2027 maaşı ve maliyeti */
   llc_can: boolean;
   llc_alt: { pay27: { currency: string; amount: number } | null; pay27_tl: number | null; cost27_usd: number } | null;
+  /** Pusula önerisi: tek cümlelik karar ve rakamlı gerekçe */
+  advice: { headline: string; items: { tone: "good" | "warn" | "info"; text: string }[] } | null;
   /** şu an ayrılsa yaklaşık kıdem tazminatı (AŞ bordrosu) */
   severance: { years: number; gross: number; capped: number; cap: number; amount: number; net: number } | null;
   germany: boolean;
