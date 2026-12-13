@@ -92,6 +92,9 @@ class PlanParams(BaseModel):
     # Piyasanın belirgin üstündekiler kuralın bir kısmını alır (piyasa da TÜFE kadar artar, yine üstte kalırlar)
     high_ratio: Annotated[float, Field(ge=1, le=3)] = 1.3  # piyasa ortalamasının bu katı ve üstü
     high_share: Annotated[float, Field(ge=0, le=1)] = 1.0  # kuralın ne kadarı (1 = tamamı)
+    # Prim 2027'de maaşa katılınca zammın parçası sayılır: hedef maaşa TÜFE, prim bunu karşılıyorsa ek zam yok
+    # (False: prim önce maaşa eklenir, TÜFE onun da üstüne)
+    prim_in_raise: bool = True
 
 
 class PersonPlan(BaseModel):
@@ -513,11 +516,16 @@ def advice(row: dict[str, Any], p: PlanParams, fx: FxTable, try_usd_27: float) -
     if t["prim"] and after_cur == cur_now:
         income = now + t["prim"]
         if t["folded"]:
-            goal = f"2027'de {paid} (maaş + prime göre {_pct(after / income - 1)})"
-            items.append({"tone": "info", "text": (
-                f"Bugün eline geçen maaş {_cur(now, cur_now)} + ortalama prim {_cur(t['prim'], cur_now)} = {_cur(income, cur_now)}. "
-                f"Prim maaşa katılınca 2027'de {paid} sabit alır: maaş + prime göre {_pct(after / income - 1)}, "
-                f"yalnız maaşa göre {_pct(t['total'])} artış.")})
+            goal = f"2027'de {paid} (maaşa göre {_pct(t['total'])}, maaş + prime göre {_pct(after / income - 1)})"
+            if p.prim_in_raise:
+                items.append({"tone": "info", "text": (
+                    f"Bugün eline geçen maaş {_cur(now, cur_now)} + ortalama prim {_cur(t['prim'], cur_now)} = {_cur(income, cur_now)}. "
+                    f"Prim 2027'de maaşa katılır ve zammın parçası sayılır; ayrıca prim ödenmez.")})
+            else:
+                items.append({"tone": "info", "text": (
+                    f"Bugün eline geçen maaş {_cur(now, cur_now)} + ortalama prim {_cur(t['prim'], cur_now)} = {_cur(income, cur_now)}. "
+                    f"Prim maaşa katılınca 2027'de {paid} sabit alır: maaş + prime göre {_pct(after / income - 1)}, "
+                    f"yalnız maaşa göre {_pct(t['total'])} artış.")})
             acts.append("primi maaşa kat")
         elif row["prim_policy"] == "kpi":
             items.append({"tone": "info", "text": f"Prim 2027'de KPI'ya bağlı, maaştan ayrı ödenir (2026 ortalaması {_cur(t['prim'], cur_now)} / ay)."})
@@ -525,6 +533,21 @@ def advice(row: dict[str, Any], p: PlanParams, fx: FxTable, try_usd_27: float) -
             items.append({"tone": "info", "text": (
                 f"Prim ({_cur(t['prim'], cur_now)} / ay) ayrı kalır; maaş 2027'de {paid} ({_pct(t['total'])}). "
                 f"Maaşa katılırsa ayda +{_cur(row['fold_delta'], t['currency'])} daha olur ve prim garantiye döner.")})
+
+    # Zammın parçaları (TL'de yaşayan): primden, kurdan (dolara bağlanınca), bizim zammımız
+    if not t["decision"] and t["base_currency"] == cur_now and now:
+        prim_part = t["base"] / now - 1 if t["folded"] else 0.0
+        try_usd_now = _usd(fx, "TRY")
+        kur_part = t["net_tl"] * try_usd_now / t["net"] - 1 if t["net_tl"] is not None and t["net"] and try_usd_now else 0.0
+        ours = (after / t["base"]) / (1 + kur_part) - 1 if t["base"] else 0.0
+        if prim_part or kur_part:
+            bits = []
+            if prim_part:
+                bits.append(f"prim maaşa katılır +{_pct(prim_part)}")
+            if kur_part:
+                bits.append(f"dolara bağlanınca kur +{_pct(kur_part)} (2027 ortası)")
+            bits.append(f"bizim zammımız +{_pct(ours)}" if ours > 0.0005 else "bizim zammımız gerekmez")
+            items.append({"tone": "info", "text": f"Zammın parçaları (toplam {_pct(t['total'])}): " + " · ".join(bits) + "."})
 
     # 2. LLC'ye geçiş: şirket tasarrufu, kıdem tazminatı, geri dönüş süresi
     alt, sev = row.get("llc_alt"), row.get("severance")
@@ -564,7 +587,7 @@ def advice(row: dict[str, Any], p: PlanParams, fx: FxTable, try_usd_27: float) -
                 f"{where}: kuralın {_pct(row['high_share'])}'i uygulandı; 2027'de piyasanın ~{_pct(r27 - 1)} üstünde kalır "
                 "(piyasa da TÜFE kadar artarsa).")})
             acts.append(f"piyasa üstü, kuralın {_pct(row['high_share'])}'i")
-        elif r >= p.high_ratio and not t["decision"] and t["rule"] > 0:
+        elif r >= p.high_ratio and not t["decision"] and t["rule"] > 0.05:  # zammın çoğu primden geliyorsa yarılamak anlamsız
             half = t["rule"] / 2
             half_net = t["base"] * (1 + half) * (1 + t["adj"])
             calc = t["net_tl"] if t["net_tl"] is not None else t["net"]
@@ -674,8 +697,12 @@ def _plan_person(
         rule = (1 + rates[i]) * step - 1  # ödeme para biriminde (USD'ye bağlananda USD)
         prim_local = prim_usd / try_usd_now if moves(line) and try_usd_now else _prim_local(line, prim_usd, fx)
         share = prim_local / amount if amount else 0.0
-        final = (1 + share) * (1 + rule) - 1
-        rates[i] = (1 + final) / step - 1
+        if p.prim_in_raise:
+            # Prim zammın parçası: hedef maaşa kural zammı; prim onu aşıyorsa maaş + prim korunur (kesinti yok)
+            rates[i] = max(rates[i], share)
+        else:
+            final = (1 + share) * (1 + rule) - 1
+            rates[i] = (1 + final) / step - 1
         fold = {"prim_usd": round(prim_usd, 2), "share": round(share, 4), "rule": round(rule, 4)}
 
     for idx, line in enumerate(lines):
@@ -835,7 +862,9 @@ def _plan_person(
             reasons.append(f"Piyasanın {_pct(market['ratio'] - 1)} üstünde: kuralın {_pct(high_k)}'i uygulanır")
         if usd_floor:
             reasons.append("Dolar maaşı bugünkü dolar karşılığının altına inmez (Ocak'ta TL'de kayıp olmasın)")
-        if fold:
+        if fold and p.prim_in_raise:
+            reasons.append(f"2026 ortalama primi 2027'de maaşa katılır (+{_pct(fold['share'])}); zammın parçası sayılır")
+        elif fold:
             reasons.append(f"2026 ortalama primi maaşa eklendi (+{_pct(fold['share'])}); zam bunun üstüne")
         elif fold_can and fold_default and own.fold is False:
             reasons.append("Prim maaşa eklenmedi (kişiye özel karar)")
