@@ -452,26 +452,39 @@
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
 }
 
-/* Gelir tablosu: gelirler ve giderler yan yana, dar ekranda alt alta */
+/* Gelir tablosu: tek sütunda yukarıdan aşağı akar; şirket sütunları ve konsolide yan yana */
 .fin-purpose { margin: 0 0 12px; }
-/* Gelir tablosu: kârın basamakları tam genişlikte değil, okunur uzunlukta */
-.fin-ladder { max-width: 640px; }
 .fin-note { margin: 10px 0 0; font-size: 12.5px; }
-.fin-split {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 24px;
-  align-items: start;
-}
-.fin-split > div {
-  min-width: 0;
-}
-/* Uzun açıklamalar sarar, tutar sütunu tek satırda kalır: tablo yan sütuna taşmaz. */
-.fin-split .board td:not(.num) {
+.fin-statement td:first-child {
   white-space: normal;
+  min-width: 240px;
 }
-.share-big .fin-split {
-  grid-template-columns: 1fr;
+.fin-statement td.num,
+.fin-statement th.num {
+  min-width: 96px;
+}
+.fin-statement .fin-st-cons {
+  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+}
+.fin-statement tr.fin-st-head td {
+  padding-top: 18px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: none;
+}
+.fin-statement tr.fin-st-sub td:first-child {
+  padding-left: 28px;
+  font-size: 13px;
+}
+.fin-statement tr.fin-st-total td {
+  border-top: 2px solid var(--ink);
+}
+.fin-statement tr.fin-st-memo td {
+  color: var(--muted);
+  font-style: italic;
 }
 
 /* --- genel bakış (premium düzen): büyük nakit + yan kart, aylık KPI şeridi ------------------- */
