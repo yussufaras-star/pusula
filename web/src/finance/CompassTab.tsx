@@ -1498,7 +1498,8 @@ function PersonPlanForm({
   const pay = person.pay27;
   const gross = person.gross27;
   const p0 = person.plan;
-  const b0: Basis = p0.basis ?? "net";
+  // Almanya'da tutar brüt konuşulur
+  const b0: Basis = p0.basis ?? (person.germany ? "brut" : "net");
   const current = (b: Basis) => (b === "brut" ? gross : pay);
   const initial = (b: Basis) => {
     const c = current(b);

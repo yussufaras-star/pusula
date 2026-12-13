@@ -227,6 +227,20 @@ def test_usd_peg_parts_show_fx() -> None:
     assert "dolara bağlanınca kur +" in parts and "bizim zammımız +" in parts
 
 
+def test_germany_raise_on_gross_even_if_net_entered() -> None:
+    # Almanya: net girilmiş satırda da zam brüte uygulanır; net formülden, artan oranlı vergi yüzünden daha az artar
+    net_line = _line(company_id="gmbh", kind="bordro", currency="EUR", amount=Decimal("3000"), basis="net", start_date=date(2023, 1, 1))
+    gross_line = _line(person="B", company_id="gmbh", kind="bordro", currency="EUR", amount=Decimal("4100"), basis="brut", start_date=date(2023, 1, 1))
+    view = _view([net_line, gross_line])
+    a, b = _person(view), _person(view, "B")
+    for x in (a, b):
+        ln = x["lines"][0]
+        assert ln["new_gross"] == pytest.approx(ln["gross"] * 1.04, rel=1e-3)
+        assert ln["new_net"] / ln["net"] - 1 < 0.04
+        assert x["rate"] == pytest.approx(0.04, abs=1e-3)
+        assert any(i["text"].startswith("Zam brüte uygulanır") for i in x["advice"]["items"])
+
+
 def test_gross_amount_decision() -> None:
     # Ayarla'da brüt tutar: TR bordroda yüzde brüt hedefe göre bulunur, net de ona göre yazılır
     line = _line(company_id="tr", kind="bordro", amount=Decimal("60000"))
