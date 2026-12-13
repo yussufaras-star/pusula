@@ -41,7 +41,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from pusula.finance.fx import FxTable
-from pusula.finance.payroll import TR, FinPayroll, _net_to_brut, de_brut_to_net, line_cost, tr_brut_to_net
+from pusula.finance.payroll import TR, FinPayroll, _net_to_brut, de_brut_to_net, de_net_to_brut, line_cost, tr_brut_to_net
 
 PLAN_YEAR = 2027
 # Prim geçmişinin başı: TL tutarlar o ayın kuruyla çevrilir
@@ -231,6 +231,10 @@ def _main_index(lines: list[FinPayroll], fx: FxTable) -> int:
     """Primin katılacağı satır: asgari olmayan, USD karşılığı en büyük ödeme."""
     idx = [i for i, x in enumerate(lines) if not _is_asgari(x)] or list(range(len(lines)))
     return max(idx, key=lambda i: float(lines[i].amount) * _usd(fx, lines[i].currency))
+
+
+def _de_bordro(line: FinPayroll) -> bool:
+    return line.company_id == "gmbh" and line.kind == "bordro"
 
 
 def _movable(line: FinPayroll) -> bool:
@@ -534,6 +538,18 @@ def advice(row: dict[str, Any], p: PlanParams, fx: FxTable, try_usd_27: float) -
                 f"Prim ({_cur(t['prim'], cur_now)} / ay) ayrı kalır; maaş 2027'de {paid} ({_pct(t['total'])}). "
                 f"Maaşa katılırsa ayda +{_cur(row['fold_delta'], t['currency'])} daha olur ve prim garantiye döner.")})
 
+    # Almanya: zam brüte, net formülden
+    de = [x for x in row["lines"] if x["company_id"] == "gmbh" and x["kind"] == "bordro" and x["gross"]]
+    if row["germany"] and de:
+        g0, g1 = sum(x["gross"] for x in de), sum(x["new_gross"] for x in de)
+        n0 = sum(x["net"] for x in de)
+        n1 = sum(x["new_net"] if x["new_net"] is not None else x["new_amount"] for x in de)
+        c = de[0]["currency"]
+        items.append({"tone": "info", "text": (
+            f"Zam brüte uygulanır: brüt {_cur(g0, c)} → {_cur(g1, c)} ({_pct(g1 / g0 - 1)}); "
+            f"net {_cur(n0, c)} → {_cur(n1, c)} ({_pct(n1 / n0 - 1)}). Net, Alman gelir vergisi ve sosyal sigorta formülüyle "
+            "(vergi sınıfı I, çocuksuz, kilise vergisi yok); gerçek bordroda biraz farklı olabilir.")})
+
     # Zammın parçaları (TL'de yaşayan): primden, kurdan (dolara bağlanınca), bizim zammımız
     ours = t["rule"]  # bizim zammımız (prim ve kur dışı); parçalar hesaplanamazsa kural
     if not t["decision"] and t["base_currency"] == cur_now and now:
@@ -698,6 +714,11 @@ def _plan_person(
         step = usd_step if conv else 1.0
         rule = (1 + rates[i]) * step - 1  # ödeme para biriminde (USD'ye bağlananda USD)
         prim_local = prim_usd / try_usd_now if moves(line) and try_usd_now else _prim_local(line, prim_usd, fx)
+        if _de_bordro(line):
+            # Almanya: zam brüte uygulanır; prim de brüt karşılığıyla
+            c0 = line_cost(line)
+            local = prim_usd / _usd(fx, line.currency) if _usd(fx, line.currency) else 0.0
+            amount, prim_local = c0.brut, de_net_to_brut(c0.net + local) - c0.brut
         share = prim_local / amount if amount else 0.0
         if p.prim_in_raise:
             # Prim zammın parçası: hedef maaşa kural zammı; prim onu aşıyorsa maaş + prim korunur (kesinti yok)
@@ -757,6 +778,12 @@ def _plan_person(
         cur_usd = _usd(fx, line.currency)
         new_amount = amount * (1 + r)
         new_cost = line_cost(line.model_copy(update={"amount": new_amount})) if line.company_id == "gmbh" else None
+        # Almanya bordrosu: zam brüte uygulanır, net vergi / sosyal sigorta formülünden (net girilmiş satırda da)
+        v_now, v_27 = amount, new_amount
+        if _de_bordro(line) and line.basis == "net" and r > -1:
+            new_cost = line_cost(line.model_copy(update={"amount": cost.brut * (1 + r), "basis": "brut"}))
+            new_amount = new_cost.net
+            v_now, v_27 = cost.brut, new_cost.brut
         if r <= -1:
             new_total = 0.0  # kapanan satır (Bağ-Kur, LLC'ye taşınan AŞ bordrosu)
         elif moved:
@@ -780,8 +807,8 @@ def _plan_person(
             new_gross, new_net = _tr_gross_27(new_amount, asgari), None
         cost_now += line_now
         cost_27 += line_27
-        value_now += amount * cur_usd
-        value_27 += new_amount * (try_usd_27 if conv else cur_usd)
+        value_now += v_now * cur_usd
+        value_27 += v_27 * (try_usd_27 if conv else cur_usd)
         out_lines.append(
             {
                 "id": line.id,
