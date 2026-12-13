@@ -476,7 +476,7 @@ function payText(l: CompassPerson["lines"][number], amount: number, currency = l
 
 const MARKET_TONE: Record<CompassMarket["label"], string> = { düşük: "warning", denk: "neutral", yüksek: "good", "çok yüksek": "critical" };
 
-function primText(p: CompassPerson): { main: string; sub?: string; short: string } {
+function primText(p: CompassPerson, inRaise: boolean): { main: string; sub?: string; short: string } {
   if (p.prim_policy === "kpi") return { main: "KPI primi", sub: "maaştan ayrı", short: "KPI, ayrı" };
   if (p.prim_policy === "yil_sonu") return { main: "Yıl sonu primi", sub: "aylık prim yok", short: "yıl sonu" };
   const f = p.prim_fold;
@@ -484,7 +484,7 @@ function primText(p: CompassPerson): { main: string; sub?: string; short: string
   if (f && p.prim_policy !== "maas") return { main: `prim maaşa eklendi (+${pct(f.share)})`, sub: "kişiye özel karar", short: "maaşa eklendi" };
   const decided = p.plan.pct !== null || p.plan.amount != null;
   if (!f) return { main: decided ? "katılmadı" : "—", sub: decided ? "kişiye özel karar" : undefined, short: p.germany ? "eklenmez" : decided && p.prim_2026_usd ? "karar" : "" };
-  return { main: `prim maaşa eklendi (+${pct(f.share)})`, sub: "zam bunun üstüne", short: "maaşa eklendi" };
+  return { main: `prim maaşa eklendi (+${pct(f.share)})`, sub: inRaise ? "zammın parçası" : "zam bunun üstüne", short: "maaşa eklendi" };
 }
 
 function severanceText(s: NonNullable<CompassPerson["severance"]>): string {
@@ -687,7 +687,7 @@ function PlanList({
               {rows.map((p) => {
                 const m = p.market;
                 const isOpen = open === p.person;
-                const pr = primText(p);
+                const pr = primText(p, data.params.prim_in_raise);
                 const t = p.table;
                 const total = t?.total ?? p.rate_tl ?? p.rate;
                 // Dövizle alan (dolara bağlanmayan): toplam zam TL karşılığıyla ölçülür
@@ -734,6 +734,7 @@ function PlanList({
                         ) : (
                           pct(Math.abs(t.rule) < 0.0005 ? 0 : t.rule)
                         )}
+                        {t && t.folded && !t.decision && data.params.prim_in_raise ? <div className="sub">maaş + prime göre</div> : null}
                       </td>
                       <td className="num">{t ? <AdjInput key={t.adj} value={t.adj} disabled={t.decision || !!p.open} onSave={(v) => onPatch(p, { adj: v })} /> : "—"}</td>
                       <td className="num">

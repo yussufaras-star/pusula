@@ -196,7 +196,7 @@ def test_high_earner_rule_and_advice() -> None:
     line = _line(unit="Yazılım", company_id="tr", kind="bordro", amount=Decimal("150000"), start_date=date(2023, 1, 1))
     full = _person(_view([line], CompPlan(params=TL)))
     assert full["rate"] == pytest.approx(0.30) and full["high_share"] == 1.0
-    text = next(i["text"] for i in full["advice"]["items"] if "yarısı" in i["text"])
+    text = next(i["text"] for i in full["advice"]["items"] if "zammımız yarı" in i["text"])
     assert "ek zam −%11,5" in text and "TÜFE'den az zam" in full["advice"]["headline"]
     half = _person(_view([line], CompPlan(params=TL.model_copy(update={"high_share": 0.5}))))
     assert half["rate"] == pytest.approx(0.15) and any("kuralın %50'i" in r for r in half["reasons"])

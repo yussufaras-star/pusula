@@ -535,6 +535,7 @@ def advice(row: dict[str, Any], p: PlanParams, fx: FxTable, try_usd_27: float) -
                 f"Maaşa katılırsa ayda +{_cur(row['fold_delta'], t['currency'])} daha olur ve prim garantiye döner.")})
 
     # Zammın parçaları (TL'de yaşayan): primden, kurdan (dolara bağlanınca), bizim zammımız
+    ours = t["rule"]  # bizim zammımız (prim ve kur dışı); parçalar hesaplanamazsa kural
     if not t["decision"] and t["base_currency"] == cur_now and now:
         prim_part = t["base"] / now - 1 if t["folded"] else 0.0
         try_usd_now = _usd(fx, "TRY")
@@ -587,15 +588,16 @@ def advice(row: dict[str, Any], p: PlanParams, fx: FxTable, try_usd_27: float) -
                 f"{where}: kuralın {_pct(row['high_share'])}'i uygulandı; 2027'de piyasanın ~{_pct(r27 - 1)} üstünde kalır "
                 "(piyasa da TÜFE kadar artarsa).")})
             acts.append(f"piyasa üstü, kuralın {_pct(row['high_share'])}'i")
-        elif r >= p.high_ratio and not t["decision"] and t["rule"] > 0.05:  # zammın çoğu primden geliyorsa yarılamak anlamsız
-            half = t["rule"] / 2
-            half_net = t["base"] * (1 + half) * (1 + t["adj"])
-            calc = t["net_tl"] if t["net_tl"] is not None else t["net"]
+        elif r >= p.high_ratio and not t["decision"] and ours > 0.05:  # zammın çoğu primden / kurdan geliyorsa yarılamak anlamsız
+            # Yalnız bizim zammımız yarılanır; prim ve kur parçası olduğu gibi kalır
+            half = ours / 2
+            k = (1 + half) / (1 + ours)
+            half_net = after * k
             r27 = r * (half_net / now) / (1 + growth) if now else r
-            save = row["cost27_usd"] * (1 - half_net / calc) * 12 if calc else 0.0
-            adj = (1 + half) / (1 + t["rule"]) - 1
+            save = row["cost27_usd"] * (1 - k) * 12
+            adj = k - 1
             items.append({"tone": "info", "text": (
-                f"{where}. Zam kuralın yarısı ({_pct(half)}) olsa 2027'de {_cur(half_net, t['base_currency'])} alır, "
+                f"{where}. Bizim zammımız yarı ({_pct(half)}) olsa 2027'de {_cur(half_net, after_cur)} alır, "
                 f"piyasanın ~{_pct(r27 - 1)} üstünde kalır (piyasa da TÜFE kadar artarsa); şirkete yılda ≈ {_cur(save, 'USD')} daha az. "
                 f"Yalnız ona: ek zam −{_pct(-adj)}; piyasa üstündekilerin hepsine: Kurallar → Piyasa üstündekilere zam.")})
             acts.append("TÜFE'den az zam düşünülebilir")
