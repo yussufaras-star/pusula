@@ -41,7 +41,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from pusula.finance.fx import FxTable
-from pusula.finance.payroll import FinPayroll, _net_to_brut, de_brut_to_net, line_cost, tr_brut_to_net
+from pusula.finance.payroll import TR, FinPayroll, _net_to_brut, de_brut_to_net, line_cost, tr_brut_to_net
 
 PLAN_YEAR = 2027
 ASGARI_NET_2026 = 28075.50
@@ -97,6 +97,7 @@ class PersonPlan(BaseModel):
     amount: Annotated[float, Field(gt=0)] | None = None
     basis: Literal["net", "brut"] = "net"  # tutar net mi brüt mü (brüt: bordroda vergi öncesi, multinet hariç)
     fold: bool | None = None  # 2026 primi maaşa eklensin mi; None → birim kuralı (KPI birimleri ve C-Level hariç)
+    llc: bool = False  # TL maaşı (AŞ bordrosu / TL sözleşme) 2027'de LLC'den dolarla ödensin
     note: Annotated[str, Field(max_length=300)] = ""
 
 
@@ -222,6 +223,37 @@ def _main_index(lines: list[FinPayroll], fx: FxTable) -> int:
     """Primin katılacağı satır: asgari olmayan, USD karşılığı en büyük ödeme."""
     idx = [i for i, x in enumerate(lines) if not _is_asgari(x)] or list(range(len(lines)))
     return max(idx, key=lambda i: float(lines[i].amount) * _usd(fx, lines[i].currency))
+
+
+def _movable(line: FinPayroll) -> bool:
+    """LLC'ye taşınabilecek TL maaşı: AŞ bordrosu ya da TL sözleşme (asgari ve Bağ-Kur hariç)."""
+    return line.company_id == "tr" and line.currency == "TRY" and not _is_asgari(line) and not _is_bagkur(line)
+
+
+def _take_home(line: FinPayroll) -> float:
+    """Eline geçen (net + multinet): LLC'ye taşınınca dolar sözleşmesinin tabanı."""
+    return line_cost(line).net + float(line.meal)
+
+
+def severance(lines: list[FinPayroll], today: date) -> dict[str, Any] | None:
+    """Şu an ayrılsa yaklaşık kıdem tazminatı: AŞ bordrosu, her tam yıl ve küsuratı için bir giydirilmiş brüt
+    (brüt + multinet), kıdem tavanıyla sınırlı; yalnız damga vergisi kesilir. 1 yılı dolmadıysa hak yok."""
+    pay = [x for x in lines if x.company_id == "tr" and x.kind == "bordro" and not _is_bagkur(x)]
+    start = min((x.start_date for x in pay if x.start_date), default=None)
+    if not pay or start is None:
+        return None
+    years = (today - start).days / 365.25
+    gross = sum(line_cost(x).brut + float(x.meal) for x in pay)
+    capped = min(gross, TR.kidem_tavan)
+    amount = capped * years if years >= 1 else 0.0
+    return {
+        "years": round(years, 2),
+        "gross": round(gross, 2),
+        "capped": round(capped, 2),
+        "cap": TR.kidem_tavan,
+        "amount": round(amount, 2),
+        "net": round(amount * (1 - TR.damga), 2),
+    }
 
 
 def _converts(line: FinPayroll, c_level: bool, p: PlanParams) -> bool:
@@ -381,6 +413,18 @@ def plan_person(
             alt = pay_27(_plan_person(person, lines, flip, *args))
             if alt and alt["currency"] == row["pay27"]["currency"]:
                 row["fold_delta"] = round(abs(row["pay27"]["amount"] - alt["amount"]), 2)
+        row["llc_alt"] = None
+        if row["llc_can"]:
+            # Öbür seçenek: LLC'ye geçerse / AŞ'de kalırsa 2027 maaşı ve şirkete maliyeti
+            flip = plan.model_copy(update={"people": {**plan.people, person: own.model_copy(update={"llc": not own.llc})}})
+            alt_row = _plan_person(person, lines, flip, *args)
+            alt = pay_27(alt_row)
+            to_tl = _usd(fx, alt["currency"]) / try_usd_27 if alt and alt["currency"] != "TRY" and try_usd_27 else 1.0
+            row["llc_alt"] = {
+                "pay27": alt,
+                "pay27_tl": round(alt["amount"] * to_tl, 2) if alt else None,
+                "cost27_usd": alt_row["cost27_usd"],
+            }
         return row
 
     # Tutar kararı: yüzdeyi bul (TR'de net-brüt dilimi, Almanya vergisi doğrusal değil; kiriş yöntemi)
@@ -415,12 +459,12 @@ def plan_person(
     if pct is None:
         row = _plan_person(person, lines, plan, *args)
         row["reasons"].insert(0, "Tutar kararı uygulanamadı: ödeme birden çok para biriminde, yüzde girin")
-        row["pay27"], row["gross27"], row["fold_delta"] = pay_27(row), gross_27(row), None
+        row["pay27"], row["gross27"], row["fold_delta"], row["llc_alt"] = pay_27(row), gross_27(row), None, None
         return row
     fixed = plan.model_copy(update={"people": {**plan.people, person: own.model_copy(update={"pct": pct})}})
     row = _plan_person(person, lines, fixed, *args)
     row["plan"] = own.model_dump()
-    row["pay27"], row["gross27"], row["fold_delta"] = pay_27(row), gross_27(row), None
+    row["pay27"], row["gross27"], row["fold_delta"], row["llc_alt"] = pay_27(row), gross_27(row), None, None
     hit = measure(row)
     got = hit["amount"] if hit else own.amount
     rate = row["rate_tl"] if row["rate_tl"] is not None else row["rate"]
@@ -462,6 +506,18 @@ def _plan_person(
 
     def adjustable(line: FinPayroll) -> bool:
         return not _is_asgari(line) or (solo_asgari and not _is_bagkur(line))
+
+    # Kişiye özel: TL maaşı 2027'de LLC'den dolarla (AŞ bordrosu / TL sözleşme kapanır)
+    llc_can = not germany and not c_level and any(_movable(x) for x in lines)
+
+    def moves(line: FinPayroll) -> bool:
+        return llc_can and own.llc and _movable(line)
+
+    def conv_of(line: FinPayroll) -> bool:
+        return _converts(line, c_level, p) or moves(line)
+
+    def base_of(line: FinPayroll) -> float:
+        return _take_home(line) if moves(line) else float(line.amount)
     # C-Level: kural önerisi yok, zam elle girilir (Ayarla)
     open_ = c_level and own.pct is None
     reasons: list[str] = []
@@ -496,11 +552,12 @@ def _plan_person(
     if fold_can and (own.fold if own.fold is not None else fold_default):
         i = _main_index(lines, fx)
         line = lines[i]
-        amount = float(line.amount)
-        conv = _converts(line, c_level, p)
+        amount = base_of(line)
+        conv = conv_of(line)
         step = usd_step if conv else 1.0
         rule = (1 + rates[i]) * step - 1  # ödeme para biriminde (USD'ye bağlananda USD)
-        share = _prim_local(line, prim_usd, fx) / amount if amount else 0.0
+        prim_local = prim_usd / try_usd_now if moves(line) and try_usd_now else _prim_local(line, prim_usd, fx)
+        share = prim_local / amount if amount else 0.0
         final = (1 + share) * (1 + rule) - 1
         rates[i] = (1 + final) / step - 1
         fold = {"prim_usd": round(prim_usd, 2), "share": round(share, 4), "rule": round(rule, 4)}
@@ -508,10 +565,10 @@ def _plan_person(
     for idx, line in enumerate(lines):
         if own.pct is not None and adjustable(line):
             # Karar ödeme para biriminde: USD'ye bağlanana USD artışı
-            rates[idx] = (1 + own.pct) / (usd_step if _converts(line, c_level, p) else 1.0) - 1
+            rates[idx] = (1 + own.pct) / (usd_step if conv_of(line) else 1.0) - 1
         elif adjustable(line):
             rates[idx] = (1 + rates[idx]) * (1 + own.adj) - 1
-            if _converts(line, c_level, p) and (1 + rates[idx]) * usd_step < 1:
+            if conv_of(line) and (1 + rates[idx]) * usd_step < 1:
                 # Oranlı yeni giriş: dolar maaşı bugünkü dolar karşılığının altına inmez
                 rates[idx] = 1 / usd_step - 1
                 usd_floor = True
@@ -534,7 +591,7 @@ def _plan_person(
     # Türkiye'de yaşayıp dövizle alan: eline geçenin TL karşılığı 2026 ortalamasından 2027
     # ortalamasına TL alanla aynı oranda büyür (döviz satırı bunu tamamlar)
     if fx_lines and not germany and not open_ and own.pct is None and fold is None and try_usd_27:
-        tl_26 = sum(float(x.amount) * _try_avg_2026(fx, x.currency, start, today) for x in lines)
+        tl_26 = sum(base_of(x) * _try_avg_2026(fx, x.currency, start, today) for x in lines)
         goal = tl_26 * (1 + p.tr * prorate) * (1 + own.adj)
         tl_try = sum(float(x.amount) * (1 + rates[i]) for i, x in enumerate(lines) if x not in fx_lines)
         tl_fx = sum(float(x.amount) * _usd(fx, x.currency) / try_usd_27 for x in fx_lines)
@@ -549,13 +606,16 @@ def _plan_person(
     cost_now = cost_27 = value_now = value_27 = 0.0
     for idx, line in enumerate(lines):
         r = rates[idx]
-        amount = float(line.amount)
+        moved = moves(line)
+        amount = base_of(line)
         cost = line_cost(line)
         cur_usd = _usd(fx, line.currency)
         new_amount = amount * (1 + r)
         new_cost = line_cost(line.model_copy(update={"amount": new_amount})) if line.company_id == "gmbh" else None
         if r <= -1:
             new_total = 0.0  # kapanan satır (Bağ-Kur, LLC'ye taşınan AŞ bordrosu)
+        elif moved:
+            new_total = new_amount  # LLC sözleşmesi: işveren yükü yok, multinet tutara katıldı
         elif line.kind == "sozlesme":
             new_total = new_amount + float(line.meal) * (1 + p.tr)
         elif new_cost:
@@ -565,8 +625,8 @@ def _plan_person(
             new_total = (cost.total - float(line.meal)) * (1 + r) + float(line.meal) * (1 + p.tr)
         usd_27 = try_usd_27 if line.currency == "TRY" else cur_usd
         line_now, line_27 = cost.total * cur_usd, new_total * usd_27
-        conv = _converts(line, c_level, p)
-        if line.kind == "sozlesme" or new_cost or new_amount <= 0:
+        conv = conv_of(line)
+        if line.kind == "sozlesme" or moved or new_cost or new_amount <= 0:
             new_gross = new_cost.brut if new_cost else max(new_amount, 0.0)
             new_net = new_cost.net if new_cost else None
         elif line.basis == "brut":
@@ -582,12 +642,13 @@ def _plan_person(
                 "id": line.id,
                 "company_id": line.company_id,
                 "kind": line.kind,
+                "moved": moved,
                 "currency": line.currency,
                 "basis": line.basis,
                 "label": line.label,
-                "amount": round(amount, 2),
+                "amount": round(float(line.amount), 2),
                 "meal": round(float(line.meal), 2),
-                "new_meal": round(float(line.meal) * (1 + p.tr), 2),
+                "new_meal": 0.0 if moved else round(float(line.meal) * (1 + p.tr), 2),
                 "new_currency": "USD" if conv else line.currency,
                 "new_amount": round(new_amount * try_usd_27 if conv else new_amount, 2),
                 "rate": round((1 + r) * usd_step - 1 if conv else r, 4),
@@ -611,7 +672,7 @@ def _plan_person(
     # Dövizle alanla TL alanı aynı ölçüyle karşılaştırır (doların 2026'daki yükselişi dahil).
     rate_tl = None
     if not all(x.company_id == "gmbh" for x in lines) and try_usd_27:
-        tl_26 = sum(float(x.amount) * _try_avg_2026(fx, x.currency, start, today) for x in lines)
+        tl_26 = sum(base_of(x) * _try_avg_2026(fx, x.currency, start, today) for x in lines)
         tl_27 = 0.0
         for x, o in zip(lines, out_lines):
             per = 1.0 if o["new_currency"] == "TRY" else _usd(fx, o["new_currency"]) / try_usd_27
@@ -637,6 +698,8 @@ def _plan_person(
             reasons.append(f"Almanya tabanı {_pct(p.de)}" + (" (2026 primi maaşa katılmaz)" if germany and prim_usd and policy == "maas" else ""))
         if any(x.company_id != "gmbh" and x.currency == "TRY" and not _is_asgari(x) for x in lines):
             reasons.append(f"Türkiye tabanı {_pct(p.tr)} (TÜFE)")
+        if any(o["moved"] for o in out_lines):
+            reasons.append("2027'de LLC'ye geçer: AŞ bordrosu kapanır, eline geçen (net + multinet) dolar sözleşmesi olur")
         if converted:
             kur = f"{1 / try_usd_27:.1f}".replace(".", ",") if try_usd_27 else "?"
             reasons.append(f"2027'de maaş dolarla ödenir; TL karşılığı 2027 ortası beklenen kurla (USD/TRY {kur})")
@@ -695,6 +758,8 @@ def _plan_person(
         "prim_fold": fold,
         "fold_can": fold_can,
         "fold_default": fold_default,
+        "llc_can": llc_can,
+        "severance": severance(lines, today),
         "converted": converted,
         "market": market,
         "package": {"usd_now": round(total0, 2), "usd_27": round(target, 2)} if package else None,
