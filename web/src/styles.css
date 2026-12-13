@@ -6165,6 +6165,19 @@ details.cp-details[open] > summary h2::before {
   transform: translateX(-100%);
 }
 
+/* Kategori kırılımı grafik kartı boyunda kalır, fazlası kendi içinde kayar; yoksa yan kart boşlukla uzar. */
+.fin-cat-scroll {
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.fin-cat-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+
 /* Dar sütundaki kategori kırılımı: uzun kategori adı satır kaydırır, tablo kartı taşırmaz. */
 .fin-cat-table td:first-child {
   white-space: normal;

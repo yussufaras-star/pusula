@@ -81,7 +81,7 @@ export function FlowsTab({ scope, start, end, meta, tick }: TabProps) {
           </div>
           <div className="card-body">
             {data.categories.length ? (
-              <div className="table-wrap">
+              <div className="table-wrap fin-cat-scroll">
               <table className="board fin-table fin-cat-table">
                 <thead>
                   <tr>
