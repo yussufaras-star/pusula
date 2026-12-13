@@ -5291,6 +5291,14 @@ tr.muted td {
   min-width: 160px;
 }
 
+.cp-fold {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
 .cp-list .badge {
   margin-left: 6px;
 }

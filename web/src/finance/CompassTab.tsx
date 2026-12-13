@@ -13,6 +13,9 @@ const pct = (v: number | null | undefined, d = 1) => (v === null || v === undefi
 const change = (a: number, b: number) => (a ? b / a - 1 : 0);
 
 type View = "list" | "summary" | "prim" | "rules";
+
+/** Kişiye özel karar yoksa plan satırı tutulmaz. */
+const emptyPlan = (x: CompassPersonPlan) => x.pct === null && x.amount == null && !x.adj && !x.note && x.fold == null;
 const VIEWS: { key: View; label: string }[] = [
   { key: "list", label: "Maaşlar" },
   { key: "summary", label: "Zam özeti" },
@@ -100,10 +103,10 @@ export function CompassTab(props: TabProps) {
         <PlanList
           data={data}
           onEdit={(p) => setEditing(p.person)}
-          onAdj={async (p, adj) => {
+          onPatch={async (p, patch) => {
             const people = { ...data.plan_people };
-            const next = { ...(people[p.person] ?? { pct: null, amount: null, adj: 0, note: "" }), adj };
-            if (next.pct === null && next.amount == null && !next.adj && !next.note) delete people[p.person];
+            const next = { ...(people[p.person] ?? { pct: null, amount: null, adj: 0, note: "" }), ...patch };
+            if (emptyPlan(next)) delete people[p.person];
             else people[p.person] = next;
             await savePlan(data.params, people);
           }}
@@ -164,7 +167,7 @@ export function CompassTab(props: TabProps) {
           onClose={() => setEditing(null)}
           onSave={async (plan) => {
             const people = { ...data.plan_people };
-            if (plan.pct === null && plan.amount == null && !plan.adj && !plan.note) delete people[editP.person];
+            if (emptyPlan(plan)) delete people[editP.person];
             else people[editP.person] = plan;
             await savePlan(data.params, people);
             setEditing(null);
@@ -455,17 +458,45 @@ function primText(p: CompassPerson): { main: string; sub?: string; short: string
   if (p.prim_policy === "kpi") return { main: "KPI primi", sub: "maaştan ayrı", short: "KPI, ayrı" };
   if (p.prim_policy === "yil_sonu") return { main: "Yıl sonu primi", sub: "aylık prim yok", short: "yıl sonu" };
   const f = p.prim_fold;
+  if (!f && p.fold_can && p.fold_default && p.plan.fold === false) return { main: "maaşa eklenmedi", sub: "kişiye özel karar", short: "eklenmedi" };
+  if (f && p.prim_policy !== "maas") return { main: `prim maaşa eklendi (+${pct(f.share)})`, sub: "kişiye özel karar", short: "maaşa eklendi" };
   const decided = p.plan.pct !== null || p.plan.amount != null;
   if (!f) return { main: decided ? "katılmadı" : "—", sub: decided ? "kişiye özel karar" : undefined, short: p.germany ? "eklenmez" : decided && p.prim_2026_usd ? "karar" : "" };
-  return { main: `prim maaşa eklendi (+${pct(f.share)})`, sub: `kural ${pct(f.rule)} üstüne`, short: "maaşa eklenir" };
+  return { main: `prim maaşa eklendi (+${pct(f.share)})`, sub: "zam bunun üstüne", short: "maaşa eklendi" };
+}
+
+/** Tabloda prim kutusu: işaretlenince 2026 ortalama primi maaşa eklenir; 2027 maaşına etkisi yanında yazar. */
+function FoldToggle({ p, currency, onSave }: { p: CompassPerson; currency: string; onSave: (on: boolean) => Promise<void> }) {
+  const on = p.prim_fold !== null;
+  const [busy, setBusy] = useState(false);
+  const delta = p.fold_delta ? money(p.fold_delta, currency) : null;
+  return (
+    <label className="sub cp-fold" onClick={(e) => e.stopPropagation()}>
+      <input
+        type="checkbox"
+        checked={on}
+        disabled={busy}
+        onChange={async (e) => {
+          setBusy(true);
+          try {
+            await onSave(e.target.checked);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />{" "}
+      {on ? `maaşa eklendi${delta ? `: 2027 +${delta}` : ""}` : `maaşa ekle${delta ? ` (2027 +${delta})` : ""}`}
+    </label>
+  );
 }
 
 /** Tabloda ek zam: yazılıp Enter / odaktan çıkınca kaydedilir. */
 function AdjInput({ value, disabled, onSave }: { value: number; disabled: boolean; onSave: (v: number) => Promise<void> }) {
-  const [v, setV] = useState(value ? String(Math.round(value * 1000) / 10) : "");
+  const [v, setV] = useState(value ? `${value > 0 ? "+" : ""}${Math.round(value * 1000) / 10}` : "");
   const [busy, setBusy] = useState(false);
   async function commit() {
-    const n = v.trim() === "" ? 0 : Number(v.replace(",", ".")) / 100;
+    // + ya da − (eksi işareti dahil) ile yazılabilir: +5 zam, −5 indirim
+    const n = v.trim() === "" ? 0 : Number(v.replace(",", ".").replace("−", "-").replace("%", "").trim()) / 100;
     if (Number.isNaN(n) || n < -0.5 || n > 1 || Math.abs(n - value) < 1e-6) return;
     setBusy(true);
     try {
@@ -477,8 +508,7 @@ function AdjInput({ value, disabled, onSave }: { value: number; disabled: boolea
   return (
     <input
       className="f-input num cp-adj"
-      inputMode="decimal"
-      placeholder={disabled ? "—" : "0"}
+      placeholder={disabled ? "—" : "±0"}
       value={disabled ? "" : v}
       disabled={disabled || busy}
       aria-label="Ek zam (%)"
@@ -495,11 +525,11 @@ function AdjInput({ value, disabled, onSave }: { value: number; disabled: boolea
 function PlanList({
   data,
   onEdit,
-  onAdj,
+  onPatch,
 }: {
   data: CompassPayload;
   onEdit: (p: CompassPerson) => void;
-  onAdj: (p: CompassPerson, adj: number) => Promise<void>;
+  onPatch: (p: CompassPerson, patch: Partial<CompassPersonPlan>) => Promise<void>;
 }) {
   const [co, setCo] = useState<"" | CompanyId>("");
   const [unit, setUnit] = useState("");
@@ -526,10 +556,9 @@ function PlanList({
       </div>
       <div className="card-body">
         <p className="muted cp-lead">
-          Dolara bağlananlarda iki yüzde var: <b>Kural</b> dolar tutarının artışı, <b>Toplam zam</b> eline geçenin TL karşılığı. Bu değer koruması:{" "}
-          {data.year}'de dolar TL karşısında ~{pct(data.derived.kur_artis, 0)} değerleneceği için dolarda {pct(data.derived.fx_rule)} artış TL'de TÜFE (
-          {pct(data.params.tr, 0)}) eder. 2026'da girenler TÜFE'nin çalıştıkları ay kadarını alır (Temmuz girişli {pct(data.params.tr / 2, 0)}), dolar artışları
-          bu yüzden daha küçük görünür.
+          Hesap soldan sağa: bugünkü maaş (+ istersen 2026 ortalama primi) = taban → kural zammı → ek zam (+ ya da −) = {data.year} maaşı. Toplam zam bugünkü
+          maaşa göre artış. {data.year}'de dolarla ödenecek TL maaşlılarda hesap TL'de yürür; dolar tutarı {data.year} ortası beklenen kurla (USD/TRY{" "}
+          {nf(1).format(data.derived.usdtry_27 ?? 0)}) bulunur.
         </p>
         <div className="cp-filters">
           <select className="f-input" value={co} onChange={(e) => setCo(e.target.value as "" | CompanyId)}>
@@ -558,26 +587,26 @@ function PlanList({
                 <th className="num" title="Eline geçen: Türkiye net (multinet dahil), Almanya net, sözleşmelide ödenen">
                   Bugün net
                 </th>
-                <th className="num" title="2026'da ödenen primin aylık ortalaması, bugünkü maaşın para biriminde">
+                <th className="num" title="2026'da ödenen primin aylık ortalaması; kutuyu işaretleyince maaşa eklenir ve 2027 maaşı o kadar artar">
                   Ort. prim
                 </th>
                 <th className="num" title="Brüt + SGK / sosyal sigorta + multinet; sözleşmelide (LLC contractor) ödenen tutar. USD, bugünkü kurla.">
                   Bugün maliyet
                 </th>
-                <th className="num" title={`${data.year} zammının uygulandığı taban: primi maaşa eklenenlerde maaş + ortalama prim. USD'ye bağlananlarda bugünkü kurla dolar.`}>
+                <th className="num" title={`${data.year} zammının uygulandığı taban: maaş, prim eklendiyse maaş + ortalama prim.`}>
                   {data.year} taban
                 </th>
-                <th className="num" title="Kural zammı (Türkiye TÜFE, Almanya %4, dövizle alanda TL karşılığını koruyan oran) ya da kişiye özel karar">
+                <th className="num" title="Kural zammı (Türkiye TÜFE, 2026 girişlide çalışılan aya oranlı; Almanya %4) ya da kişiye özel karar">
                   Kural
                 </th>
-                <th className="num" title="Kuralın üstüne kişiye özel ek zam; yazıp Enter'a basın, boş = 0">
+                <th className="num" title="Kuralın üstüne kişiye özel ek zam ya da indirim: 5 ya da −5 yazıp Enter'a basın, boş = 0">
                   Ek zam
                 </th>
                 <th className="num">{data.year} net</th>
                 <th className="num" title={`İşveren maliyeti, USD, ${data.year} ortası beklenen kurla`}>
                   {data.year} maliyet
                 </th>
-                <th className="num" title="Bugünkü nete göre toplam artış. Türkiye'de yaşayanda eline geçenin TL karşılığı (2026 ort. → 2027 ort.); dolara bağlananda dolar tutarının artışı altında.">
+                <th className="num" title="Bugünkü maaşa göre toplam artış (prim eklendiyse o da dahil). Türkiye'de yaşayanda eline geçenin TL karşılığı.">
                   Toplam zam
                 </th>
                 <th />
@@ -589,9 +618,9 @@ function PlanList({
                 const isOpen = open === p.person;
                 const pr = primText(p);
                 const t = p.table;
-                const total = p.rate_tl ?? p.rate;
-                // Dolara bağlanan / dövizle alan: kural dolar tutarına uygulanır, TL karşılığı daha çok artar (değer koruması)
-                const peg = !p.open && p.rate_tl != null && Math.abs(p.rate_tl - p.rate) > 0.0005;
+                const total = t?.total ?? p.rate_tl ?? p.rate;
+                // Dövizle alan (dolara bağlanmayan): toplam zam TL karşılığıyla ölçülür
+                const fxPaid = !p.open && t?.net_tl == null && p.rate_tl != null && Math.abs(p.rate_tl - total) > 0.0005 && t?.now_currency !== "TRY";
                 return (
                   <Fragment key={p.person}>
                     <tr className="cp-row" onClick={() => setOpen(isOpen ? null : p.person)} aria-expanded={isOpen}>
@@ -613,12 +642,16 @@ function PlanList({
                       </td>
                       <td className="num">
                         {t && t.prim ? money(t.prim, t.now_currency) : "—"}
-                        {pr.short ? <div className="sub">{pr.short}</div> : null}
+                        {p.fold_can && t ? (
+                          <FoldToggle p={p} currency={t.currency} onSave={(on) => onPatch(p, { fold: on === p.fold_default ? null : on })} />
+                        ) : pr.short ? (
+                          <div className="sub">{pr.short}</div>
+                        ) : null}
                       </td>
                       <td className="num">{usd(p.cost_usd)}</td>
                       <td className="num">
-                        {t ? money(t.base, t.currency) : "—"}
-                        {t ? <div className="sub">{t.folded ? "maaş + prim" : t.currency !== t.now_currency ? "USD'ye bağlandı" : "maaş"}</div> : null}
+                        {t ? money(t.base, t.base_currency) : "—"}
+                        {t ? <div className="sub">{t.folded ? "maaş + prim" : "maaş"}</div> : null}
                       </td>
                       <td className="num">
                         {p.open ? (
@@ -630,14 +663,16 @@ function PlanList({
                         ) : (
                           pct(Math.abs(t.rule) < 0.0005 ? 0 : t.rule)
                         )}
-                        {t && peg && !t.decision ? <div className="sub">dolar tutarına</div> : null}
                       </td>
-                      <td className="num">{t ? <AdjInput key={t.adj} value={t.adj} disabled={t.decision || !!p.open} onSave={(v) => onAdj(p, v)} /> : "—"}</td>
+                      <td className="num">{t ? <AdjInput key={t.adj} value={t.adj} disabled={t.decision || !!p.open} onSave={(v) => onPatch(p, { adj: v })} /> : "—"}</td>
                       <td className="num">
                         {p.open ? (
                           <span className="muted">elle girilir</span>
                         ) : t ? (
-                          <b>{money(t.net, t.currency)}</b>
+                          <>
+                            <b>{money(t.net, t.currency)}</b>
+                            {t.net_tl != null ? <div className="sub">≈ {money(t.net_tl, "TRY")}</div> : null}
+                          </>
                         ) : (
                           p.lines
                             .filter((l) => l.new_amount)
@@ -653,7 +688,7 @@ function PlanList({
                       </td>
                       <td className="num">
                         {p.open ? "—" : <b>{pct(total)}</b>}
-                        {peg ? <div className="sub">TL karşılığı · {t?.currency ?? "döviz"} tutarı {pct(p.rate)}</div> : null}
+                        {fxPaid ? <div className="sub">TL karşılığı {pct(p.rate_tl)}</div> : null}
                       </td>
                       <td>
                         <button
@@ -686,10 +721,10 @@ function PlanList({
                                   {l.meal ? ` · multinet ${money(l.meal, "TRY")} → ${money(l.new_meal, "TRY")}` : ""}
                                 </div>
                               ))}
-                              {peg ? (
+                              {t && t.net_tl != null ? (
                                 <div>
-                                  Değer koruması: {t?.currency ?? "döviz"} tutarı {pct(p.rate)} artar; {data.year}'de dolar TL karşısında ~{pct(data.derived.kur_artis, 0)}{" "}
-                                  değerleneceği için eline geçenin TL karşılığı {pct(p.rate_tl)} artar.
+                                  {data.year}: {money(t.net, t.currency)} × {nf(1).format(data.derived.usdtry_27 ?? 0)} ≈ {money(t.net_tl, "TRY")}; bugünkü{" "}
+                                  {money(t.now_net, t.now_currency)} maaşın {pct(total)} fazlası.
                                 </div>
                               ) : null}
                             </div>
@@ -1411,7 +1446,7 @@ function PersonPlanForm({
   }
 
   async function save() {
-    const plan: CompassPersonPlan = { pct: null, adj: 0, amount: null, note: note.trim() };
+    const plan: CompassPersonPlan = { pct: null, adj: 0, amount: null, note: note.trim(), fold: p0.fold ?? null };
     if (mode === "kural") plan.adj = adj.trim() === "" ? 0 : Number(adj.replace(",", ".")) / 100;
     if (mode === "yuzde") {
       if (pctIn.trim() === "") return setErr("Yüzde girin");
@@ -1445,7 +1480,7 @@ function PersonPlanForm({
       <h3 className="cp-sub">{year} kararı</h3>
       <p className="muted">
         Şu an: {pay ? `${money(pay.amount, pay.currency)} net` : "birden çok para birimi"}
-        {gross ? ` · ${money(gross.amount, gross.currency)} brüt` : ""} / ay · {pct(person.rate_tl ?? person.rate)} zam
+        {gross ? ` · ${money(gross.amount, gross.currency)} brüt` : ""} / ay · {pct(person.table?.total ?? person.rate_tl ?? person.rate)} zam
       </p>
       <div className="seg" role="tablist" aria-label="Karar türü">
         {MODES.map((m) => (

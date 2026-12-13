@@ -121,15 +121,29 @@ def test_amount_decision_sets_2027_pay() -> None:
     assert _person(_view([_line()], CompPlan(params=TL)))["pay27"]["amount"] == pytest.approx(130000)
 
 
-def test_usd_peg_reason_uses_own_rate() -> None:
-    # Değer koruması gerekçesi kişinin kendi dolar artışını yazar (Temmuz girişlide küçük)
+def test_usd_peg_table_in_tl() -> None:
+    # Dolara bağlanan: listede kural TL'de (%30, Temmuz girişli %15); 2027 TL karşılığı bugünkü maaş × kural
     view = _view([_line(person="Tam", start_date=date(2024, 1, 1)), _line(person="Yeni", start_date=date(2026, 7, 1))])
-    for name in ("Tam", "Yeni"):
-        p = _person(view, name)
-        usd_rate = p["lines"][0]["rate"]
-        why = next(r for r in p["reasons"] if r.startswith("Değer koruması"))
-        assert compass._pct(usd_rate) in why
-    assert _person(view, "Yeni")["lines"][0]["rate"] < _person(view, "Tam")["lines"][0]["rate"]
+    tam, yeni = _person(view, "Tam")["table"], _person(view, "Yeni")["table"]
+    assert tam["rule"] == pytest.approx(0.30, abs=1e-3) and tam["net_tl"] == pytest.approx(130000, abs=5)
+    assert yeni["rule"] == pytest.approx(0.15, abs=1e-3)
+    assert any(r.startswith("2027'de maaş dolarla ödenir") for r in _person(view, "Tam")["reasons"])
+
+
+def test_fold_toggle_by_person() -> None:
+    # Prim kararı kişiye özel: KPI birimine de eklenir, varsayılan birimden çıkarılır; fark 2027'ye yazılır
+    prim = [{"month": date(2026, 1, 1), "person": n, "kind": "havuz_prim", "currency": "USD", "amount": 200.0} for n in ("M", "S")]
+    lines = [_line(person="M", unit="Mentor", company_id="tr", kind="bordro"), _line(person="S", unit="Support", company_id="tr", kind="bordro")]
+    base = _view(lines, CompPlan(params=TL), prim)
+    m0, s0 = _person(base, "M"), _person(base, "S")
+    assert m0["prim_fold"] is None and m0["fold_can"] and not m0["fold_default"]
+    assert s0["prim_fold"] is not None and s0["fold_default"]
+    # 10.000 TL prim × 1,30 = 13.000 TL fark
+    assert m0["fold_delta"] == pytest.approx(13000, abs=1) and s0["fold_delta"] == pytest.approx(13000, abs=1)
+    flipped = _view(lines, CompPlan(params=TL, people={"M": PersonPlan(fold=True), "S": PersonPlan(fold=False)}), prim)
+    m1, s1 = _person(flipped, "M"), _person(flipped, "S")
+    assert m1["prim_fold"] is not None and m1["pay27"]["amount"] == pytest.approx(m0["pay27"]["amount"] + 13000, abs=1)
+    assert s1["prim_fold"] is None and s1["pay27"]["amount"] == pytest.approx(s0["pay27"]["amount"] - 13000, abs=1)
 
 
 def test_gross_amount_decision() -> None:
@@ -239,7 +253,10 @@ def test_prim_policy_fold_usd_and_market() -> None:
     assert d["prim_fold"]["rule"] == pytest.approx(1.30 * step - 1, abs=1e-4)
     assert d["prim_fold"]["share"] == pytest.approx(0.20)
     assert d["lines"][0]["new_amount"] == pytest.approx(1200 * 1.30 * step, abs=0.05)
-    assert d["table"]["base"] == pytest.approx(1200, abs=0.01) and d["table"]["folded"]
+    # Liste TL'de yürür: taban 50.000 + 10.000 prim, kural %30, 2027 TL karşılığı = taban × 1,30
+    t = d["table"]
+    assert t["base_currency"] == "TRY" and t["base"] == pytest.approx(60000, abs=0.5) and t["folded"]
+    assert t["rule"] == pytest.approx(0.30, abs=1e-3) and t["net_tl"] == pytest.approx(78000, abs=5)
     # AŞ bordrosu: 100.000 + %10 prim = 110.000 taban, üstüne %30
     assert y["prim_fold"]["share"] == pytest.approx(0.10) and y["rate"] == pytest.approx(1.10 * 1.30 - 1)
     assert y["lines"][0]["new_currency"] == "TRY" and y["table"]["rule"] == pytest.approx(0.30, abs=1e-4)
