@@ -31,7 +31,8 @@ def _statement() -> tuple[dict, list]:
 
     p: dict = defaultdict(lambda: defaultdict(D))
     p["hizmet"]["tr"] = D("2500")
-    p["urun_marji"]["llc"] = D("1000")
+    p["urun_satis"]["llc"] = D("1500")
+    p["uretici_maliyet"]["llc"] = D("500")
     p["kargo_gelir"]["llc"] = D("900")
     p["kargo_maliyet"]["llc"] = D("700")
     p["indirim"]["tr"] = D("950")
@@ -49,10 +50,11 @@ def test_statement_multi_step_by_company() -> None:
     p, lines = _statement()
     by = {line["ad"]: line for line in lines}
     # hasılat → net hasılat → brüt kâr → faaliyet kârı → net kâr; konsolide = şirketlerin toplamı
-    assert by["Brüt hasılat"]["sirket"] == {"llc": 1900.0, "tr": 2500.0} and by["Brüt hasılat"]["toplam"] == 4400.0
-    assert by["Net hasılat"]["toplam"] == 3450.0
-    assert by["Kargo etiket maliyeti"]["sirket"]["llc"] == -700.0
-    assert by["Brüt kâr"]["toplam"] == 2750.0 and by["Brüt kâr"]["not"] == "marj %79,7"
+    # ürün de kargo gibi brüt: satıcıdan alınan hasılatta, üretici cüzdanına yazılan satışların maliyetinde
+    assert by["Brüt hasılat"]["sirket"] == {"llc": 2400.0, "tr": 2500.0} and by["Brüt hasılat"]["toplam"] == 4900.0
+    assert by["Net hasılat"]["toplam"] == 3950.0
+    assert by["Kargo etiket maliyeti"]["sirket"]["llc"] == -700.0 and by["Üretici maliyeti"]["sirket"]["llc"] == -500.0
+    assert by["Brüt kâr"]["toplam"] == 2750.0 and by["Brüt kâr"]["not"] == "marj %69,6"
     assert by["Faaliyet kârı"]["sirket"] == {"llc": 0.0, "tr": 1550.0}
     assert by["Net kâr"]["tur"] == "son" and by["Net kâr"]["toplam"] == 1550.0
     assert by["Premium"]["seviye"] == 1 and by["Premium"]["sirket"] == {"llc": 0.0, "tr": 2500.0}

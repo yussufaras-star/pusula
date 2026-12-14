@@ -7,8 +7,9 @@ FAVÖK bilgi satırıdır (faaliyet kârı + amortisman).
 Hasılat
 - Hizmet satışları: CRM'de kazanılan satışlar (Premium, Plus, Re-Co, Kamp, danışmanlık) TR'nin,
   satış gününe göre, TL → USD o günün kuruyla. Yurt dışı hizmet satışı bankadaki "Satış" girişinden, girişin şirketinde.
-- Platform ürün marjı (aracı, net): Rexven cüzdanlarından satıcıdan alınan − üreticiye yazılan;
-  Trendyol (TL cüzdanlar) TR'nin, kalanı LLC'nin.
+- Platform ürün satışları (brüt, kargo gibi): Rexven cüzdanlarından satıcıdan alınan ürün, tasarım ve hediye
+  paketi bedeli; üretici cüzdanına yazılan (üreticiye borcumuz) satışların maliyetinde. Trendyol (TL cüzdanlar)
+  TR'nin, kalanı LLC'nin.
 - Rexven mağazaları satışları (brüt): Trendyol hakedişi TR'nin, Amazon hakedişi GmbH'nin; mağaza üretim
   ve kargo maliyeti satışların maliyetinde.
 - Kargo hizmet geliri (brüt): satıcıdan kesilen kargo; etiket maliyeti satışların maliyetinde. Etiketi
@@ -93,8 +94,8 @@ CARRIER_COMPANY = {"dhl": "gmbh", "shipink": "tr"}
 # Gelir vergisi: LLC kendi vergi yapısından; TR kurumlar %25; GmbH kurumlar + dayanışma + ticaret ≈ %30
 INCOME_TAX_RATE = {"tr": Decimal("0.25"), "gmbh": Decimal("0.30")}
 # Hasılat ve satışların maliyeti kalemleri (şirket başına tutarlar, maliyetler artı işaretli)
-REVENUE = ("hizmet", "urun_marji", "magaza", "kargo_gelir", "affiliate")
-COST_OF_SALES = ("magaza_maliyet", "magaza_kargo", "kargo_maliyet")
+REVENUE = ("hizmet", "urun_satis", "magaza", "kargo_gelir", "affiliate")
+COST_OF_SALES = ("uretici_maliyet", "magaza_maliyet", "magaza_kargo", "kargo_maliyet")
 
 
 def month_bounds(month: date, today: date) -> tuple[date, date, bool]:
@@ -240,7 +241,7 @@ def statement(
         add(r["ad"], {SERVICE_COMPANY: r["usd"]}, note=f"{r['adet']} satış · {r['tl_txt']}", level=1)
     add("Yurt dışı hizmet satışı (banka)", p["yurtdisi"], level=1, git="akis:satis:in")
     add("Hizmet satış iadesi", p["hizmet_iade"], level=1, git="akis:hizmet_iade:out", sign=-1)
-    add("Platform ürün marjı", p["urun_marji"], note="aracı: satıcıdan alınan − üreticiye yazılan", git="karlilik")
+    add("Platform ürün satışları", p["urun_satis"], note="satıcıdan alınan ürün, tasarım, hediye paketi", git="karlilik")
     add("Rexven mağazaları satışları", p["magaza"], note="Trendyol ve Amazon hakedişi", git="karlilik")
     add("Kargo hizmet geliri", p["kargo_gelir"], note="satıcıdan kesilen kargo", git="karlilik")
     add("Affiliate gelirleri", p["affiliate"], note="Clemta, Mercury referans, Kittl", git="akis:affiliate:in")
@@ -250,6 +251,7 @@ def statement(
     add("Net hasılat", sub["net_hasilat"], tur="ara")
 
     head("Satışların maliyeti")
+    add("Üretici maliyeti", p["uretici_maliyet"], note="üretici cüzdanına yazılan", git="karlilik", sign=-1)
     add("Mağaza ürün maliyeti", p["magaza_maliyet"], note="üretim, tasarım, hediye paketi", git="karlilik", sign=-1)
     add("Mağaza kargo maliyeti", p["magaza_kargo"], git="karlilik", sign=-1)
     add("Kargo etiket maliyeti", p["kargo_maliyet"], note=notes.get("kargo", ""), git="karlilik", sign=-1)
@@ -342,7 +344,7 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
     for c in cos:
         p["hizmet"][c] += p["yurtdisi"][c] - p["hizmet_iade"][c]
 
-    # --- platform (Rexven cüzdanları): ürün marjı net, mağaza ve kargo brüt ---
+    # --- platform (Rexven cüzdanları): ürün, mağaza ve kargo brüt; maliyetleri satışların maliyetinde ---
     scr = platforms.screen(conn, fx, a, b, platforms.PLATFORMS, today, light=True)
     kargo_gelir = ZERO
     store_kargo_base: dict[str, Decimal] = defaultdict(Decimal)
@@ -352,11 +354,12 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
 
         side = PLATFORM_COMPANY.get(r["platform"], MAIN)
         shop = platforms.OWN_STORE_PAYOUTS.get(r["platform"], (MAIN,))[0]
-        # Cüzdan dışı kalemler: kendi mağazanınki mağazaya, girişimci tarafındaki tek seferlikler ürün marjına;
+        # Cüzdan dışı kalemler: kendi mağazanınki mağazaya, girişimci tarafındaki tek seferlikler ürün satışına;
         # aylık olanlar (Trendyol personeli) bankadan maaş olarak zaten giderde, ikinci kez düşülmez
-        p["urun_marji"][side] += sum((g(f"{x}_satis") - g(f"{x}_maliyet") for x in ("urun", "tasarim", "hediye")), ZERO) + (
+        p["urun_satis"][side] += sum((g(f"{x}_satis") for x in ("urun", "tasarim", "hediye")), ZERO) + (
             g("duzeltme") - g("duzeltme_magaza") - g("duzeltme_aylik")
         )
+        p["uretici_maliyet"][side] += sum((g(f"{x}_maliyet") for x in ("urun", "tasarim", "hediye")), ZERO)
         p["magaza"][shop] += g("duzeltme_magaza")
         p["magaza_maliyet"][shop] += sum((g(f"magaza_{x}_maliyet") for x in ("urun", "tasarim", "hediye")), ZERO)
         kargo_gelir += g("kargo_gelir")
@@ -472,7 +475,7 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
 
     pretax, profit = tot("vergi_oncesi"), tot("net_kar")
     service_total = tot("hizmet")
-    platform_total = tot("urun_marji") + tot("magaza") + tot("kargo_gelir")
+    platform_total = tot("urun_satis") + tot("magaza") + tot("kargo_gelir")
     opex = tot("faaliyet")
     return {
         "month": a.isoformat()[:7], "from": a, "until": b, "devam": ongoing,
@@ -483,7 +486,7 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
             "yurtdisi": q(tot("yurtdisi")), "iade": q(tot("hizmet_iade")), "toplam": q(service_total), "tr_tahsilat": q(tr_cash),
         },
         "platform": {
-            "urun": q(tot("urun_marji")), "magaza": q(tot("magaza") - tot("magaza_maliyet") - tot("magaza_kargo")),
+            "urun": q(tot("urun_satis") - tot("uretici_maliyet")), "magaza": q(tot("magaza") - tot("magaza_maliyet") - tot("magaza_kargo")),
             "kargo": q(kargo_gelir - kargo_maliyet), "toplam": q(platform_total),
             "kargo_gelir": q(kargo_gelir), "kargo_maliyet": q(kargo_maliyet), "kargo_tahmin": q(tahmin),
             "dokum_son": dump_end, "taranan": scr.get("scanned_until"),
