@@ -124,7 +124,7 @@ def load_payroll_row(conn: psycopg.Connection, row_id: int) -> dict[str, Any] | 
 @dataclass(frozen=True)
 class TrParams:
     asgari_brut: float = 33030.0
-    sgk_tavan_kat: float = 7.5
+    sgk_tavan_kat: float = 9.0  # 7566 s.K. md.24: 2026’dan itibaren asgari ücretin 9 katı (eskiden 7,5)
     sgk_isci: float = 0.15  # %14 SGK + %1 işsizlik
     # %21,75 (MYÖ %12 + kısa vadeli %2,25 + GSS %7,5) − 2 puan teşvik (imalat dışı, 2026)
     # + %2 işsizlik
