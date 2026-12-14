@@ -7,11 +7,13 @@ kiracılılık bugün kurulmuyor; değerin tek yerden okunması, ileride
 başka satış operasyonlarının aynı kod tabanıyla çalışabilmesi için.
 
 PUSULA_PANEL_URL: Cliq bildirimlerindeki panel bağlantısı. Ana adres
-pusula.rexven.com (8 Aralık); ortamda eski *.vercel.app adresi kalmışsa yok
-sayılır (bazı ağlarda vercel.app engelli, kullanıcı kendi alan adını görsün).
+pusula.rexven.com (8 Aralık). Ortamda eski yansı adresi kalmışsa (*.vercel.app,
+*.netlify.app, github.io kapısı) yok sayılır: yalnız rexven.com alan adı ve yerel
+geliştirme adresi kabul edilir; ekip her bağlantıda kendi alan adını görsün.
 """
 
 import os
+from urllib.parse import urlparse
 
 _DEFAULT_ORG_ID = "rexven"
 DEFAULT_PANEL_URL = "https://pusula.rexven.com"
@@ -25,6 +27,7 @@ def get_org_id() -> str:
 def panel_url() -> str:
     """Panel kök adresi (sonda / yok)."""
     value = os.environ.get("PUSULA_PANEL_URL", "").strip().rstrip("/")
-    if not value or value.endswith(".vercel.app"):
-        return DEFAULT_PANEL_URL
-    return value
+    host = urlparse(value).hostname or ""
+    if host == "rexven.com" or host.endswith(".rexven.com") or host in ("localhost", "127.0.0.1"):
+        return value
+    return DEFAULT_PANEL_URL
