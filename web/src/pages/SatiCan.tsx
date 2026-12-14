@@ -46,7 +46,17 @@ interface SessionDetail extends SessionRow {
   analysis: { ozet?: string; sonar?: SonarRow[] };
 }
 
+interface Live {
+  aktif_satici?: number;
+  adet_12ay?: number;
+  adet_toplam?: number;
+  satici_30g?: number;
+  siparis_30g?: number;
+  tarih?: string;
+}
+
 interface Overview {
+  live: Live;
   sections: Record<string, string>;
   personas: Record<string, Persona>;
   knowledge: Knowledge[];
@@ -130,9 +140,28 @@ function Brain({ data, refresh }: { data: Overview; refresh: () => void }) {
     });
 
   const drafts = data.knowledge.filter((k) => k.status === "taslak");
+  const live = data.live;
+  const n = (v?: number) => (v === undefined ? "—" : v.toLocaleString("tr-TR"));
 
   return (
     <>
+      <section className="card">
+        <div className="card-head">
+          <h2>Pusula'dan canlı rakamlar</h2>
+          <span className="hint">SatıCan'ın talimatına her görüşmede güncel girer · sitedeki rakamlardan önceliklidir</span>
+        </div>
+        <div className="card-body">
+          <table className="board">
+            <tbody>
+              <tr><td>Aktif satıcı (son 12 ayda en az bir satış)</td><td>{n(live.aktif_satici)}</td></tr>
+              <tr><td>Üyelerin son 12 ayda sattığı ürün</td><td>{n(live.adet_12ay)}</td></tr>
+              <tr><td>Üyelerin toplam sattığı ürün</td><td>{n(live.adet_toplam)}</td></tr>
+              <tr><td>Son 30 günde Rexven'den sipariş gönderen üye · sipariş</td><td>{n(live.satici_30g)} · {n(live.siparis_30g)}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       {drafts.length ? (
         <section className="card">
           <div className="card-head">

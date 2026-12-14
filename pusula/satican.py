@@ -10,6 +10,10 @@ alıntılar transkriptten birebir olmalı (conv_agent.quote_errors). Puanı 2 ve
 her davranışın "doğrusu" taslak ders olur (draft_lessons); onaylanan ders beyne girer ve
 sonraki görüşmede SatıCan'ın talimatındadır.
 
+Canlı rakamlar (live_stats) talimata her seferinde Pusula'dan girer: aktif satıcı (son 12 ayda
+mağazasında en az bir satış yapan; reco.py "Satıyor" ile aynı), satılan ürün adedi (Zoho
+"Son 1 Yıllık Satış" / "Total Satış") ve son 30 günde Rexven'den sipariş gönderen üye.
+
 Antrenmanı API anahtarı olmadan Claude Code oturumu yapar (scripts/satican_session.py,
 .claude/skills/satican-antrenman).
 """
@@ -135,10 +139,65 @@ def _check(section: str, status: str) -> None:
         raise ValueError(f"Bilinmeyen durum: {status}")
 
 
+# --- canlı rakamlar ------------------------------------------------------------------------
+
+LIVE_SQL = {
+    "profiles": """SELECT count(*) FILTER (WHERE son1_satis > 0), coalesce(sum(son1_satis), 0),
+                          coalesce(sum(toplam_satis), 0), max(updated_at)
+                   FROM contact_profiles WHERE org_id = %s""",
+    "orders": """SELECT count(DISTINCT seller_id), count(DISTINCT order_id) FROM fin_platform_order_products
+                 WHERE seller_id IS NOT NULL AND day >= current_date - 30""",
+}
+
+
+def live_stats() -> dict[str, Any]:
+    """Pusula'daki güncel rakamlar; tablo yoksa o kısım boş kalır."""
+    out: dict[str, Any] = {}
+    with connect() as conn:
+        try:
+            active, units_12m, units_all, at = conn.execute(LIVE_SQL["profiles"], (get_org_id(),)).fetchone()
+            out |= {"aktif_satici": active, "adet_12ay": int(units_12m), "adet_toplam": int(units_all), "tarih": at}
+        except Exception:  # noqa: BLE001 — tablo yoksa talimat yine kurulur
+            conn.rollback()
+        try:
+            sellers, orders = conn.execute(LIVE_SQL["orders"]).fetchone()
+            out |= {"satici_30g": sellers, "siparis_30g": orders}
+        except Exception:  # noqa: BLE001
+            conn.rollback()
+    return out
+
+
+def spoken(n: int) -> str:
+    """Konuşmada söylenecek yuvarlak alt sınır: 1.042 → '1.000', 717.654 → '710 bin', 1.082.443 → '1 milyon'."""
+    if n >= 1_000_000:
+        return f"{n // 1_000_000} milyon"
+    if n >= 10_000:
+        return f"{n // 10_000 * 10} bin"
+    if n >= 1_000:
+        return f"{n // 1_000 * 1_000:,}".replace(",", ".")
+    return str(n)
+
+
+def live_text(stats: dict[str, Any]) -> list[str]:
+    if not stats:
+        return []
+    lines = ["## Pusula'dan canlı rakamlar (sitedeki rakamlardan önceliklidir)",
+             "Müşteriye yuvarlak hali söyle (\"… üzerinde\"); bunlar Rexven'in geneli, kişiye kazanç garantisi değil."]
+    if "aktif_satici" in stats:
+        lines.append(f"- Aktif satıcı: {spoken(stats['aktif_satici'])} üzerinde (tam {stats['aktif_satici']}; son 12 ayda "
+                     "mağazasında en az bir satış yapan üye).")
+        lines.append(f"- Üyelerin son 12 ayda sattığı ürün: {spoken(stats['adet_12ay'])} adet üzerinde; "
+                     f"toplamda {spoken(stats['adet_toplam'])} adet üzerinde.")
+    if "siparis_30g" in stats:
+        lines.append(f"- Son 30 günde {stats['satici_30g']} üye Rexven üzerinden {spoken(stats['siparis_30g'])} üzerinde sipariş gönderdi.")
+    lines.append("")
+    return lines
+
+
 # --- beyin --------------------------------------------------------------------------------
 
 
-def brain_text(rows: list[dict[str, Any]]) -> str:
+def brain_text(rows: list[dict[str, Any]], stats: dict[str, Any] | None = None) -> str:
     """SatıCan'ın talimatı: kimlik, kurallar, onaylı bilgi bölüm bölüm ve SONAR-41 oyun kitabı."""
     lines = [
         "Sen SatıCan'sın: Rexven'in satış ekibinde çalışan yapay zekâ satış danışmanı.",
@@ -163,6 +222,7 @@ def brain_text(rows: list[dict[str, Any]]) -> str:
             lines.append(f"### {row['title']}")
             lines.append(row["body"].strip())
         lines.append("")
+    lines.extend(live_text(stats or {}))
     lines.append("## SONAR-41 oyun kitabı (görüşmen bu davranışlarla puanlanır)")
     lines.append(sonar41.rubric_text())
     return "\n".join(lines)

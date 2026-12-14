@@ -1,7 +1,7 @@
 """SatıCan antrenmanı: Claude Code oturumunda, API anahtarı olmadan (.claude/skills/satican-antrenman).
 
     python scripts/satican_session.py prepare --persona fiyat_soku --out DIR
-        DIR/satican.md (SatıCan'ın talimatı: onaylı beyin + SONAR-41), DIR/musteri.md (sanal
+        DIR/satican.md (SatıCan'ın talimatı: onaylı beyin + Pusula'dan canlı rakamlar + SONAR-41), DIR/musteri.md (sanal
         müşterinin rolü), DIR/hakem.md (temsilcilerle aynı SONAR-41 analiz talimatı),
         DIR/schema.json (analiz şeması) yazar.
     python scripts/satican_session.py check --persona KEY --transcript DIR/transkript.txt --analysis DIR/analiz.json
@@ -41,7 +41,7 @@ def _prepare(args: argparse.Namespace) -> None:
     persona = satican.PERSONAS[args.persona]
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "satican.md").write_text(satican.brain_text(satican.load_knowledge()), encoding="utf-8")
+    (out / "satican.md").write_text(satican.brain_text(satican.load_knowledge(), satican.live_stats()), encoding="utf-8")
     (out / "musteri.md").write_text(ROLE.format(**persona), encoding="utf-8")
     (out / "hakem.md").write_text(conversations.ANALYSIS_SYSTEM, encoding="utf-8")
     (out / "schema.json").write_text(json.dumps(conversations.ANALYSIS_SCHEMA, ensure_ascii=False, indent=1), encoding="utf-8")
