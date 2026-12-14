@@ -43,7 +43,7 @@ def test_tr_minimum_wage_net_maps_to_gross() -> None:
 
 def test_tr_high_salary_hits_ceilings() -> None:
     cost = line_cost(_line(amount=Decimal("300000"), basis="brut"))
-    assert cost.employer == pytest.approx(33030 * 7.5 * 0.2175, abs=1)  # SGK tavanı
+    assert cost.employer == pytest.approx(33030 * 9 * 0.2175, abs=1)  # SGK tavanı (9 kat)
     assert cost.severance == pytest.approx(73729.87 / 12, abs=1)  # kıdem tavanı
     assert cost.net < 300000 * 0.75
 
