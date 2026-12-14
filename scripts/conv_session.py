@@ -15,7 +15,7 @@ bulut rutini (.claude/skills/gorusme-analizi) analiz eder:
         denetler; hata varsa listeler.
     python scripts/conv_session.py import --dir DIR [--model AD] [--sessiz]
         DIR/out_*.json analizlerini kaydeder. Yalnız hâlâ 'yazildi' olan kayıtlar
-        yazılır; tekrar çalıştırmak güvenli. Son 36 saatteki görüşmenin analizi
+        yazılır; tekrar çalıştırmak güvenli. Son 60 saatteki görüşmenin analizi
         temsilciye Cliq'ten gider (--sessiz göndermez); sonra haftalık sayılar yenilenir
         ve yöneticiye tur özeti gider (--sessiz göndermez).
 

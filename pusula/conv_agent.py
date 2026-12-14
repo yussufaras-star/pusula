@@ -22,8 +22,9 @@ from pusula.panel_data import connect
 logger = logging.getLogger(__name__)
 
 MODEL = "claude-opus-5-5 (Claude Code oturumu)"
-# Bundan eski görüşmenin analizi temsilciye gönderilmez (birikmiş eski kayıtlar).
-FRESH = timedelta(hours=36)
+# Bundan eski görüşmenin analizi temsilciye gönderilmez (birikmiş eski kayıtlar). Cumartesi
+# öğleden sonrası pazartesi 09:00 turunda işlenir.
+FRESH = timedelta(hours=60)
 # CRM notu (B39) görüşmeden sonra yazılır; notlar en son toplandığından bu kadar önce
 # bitmeyen görüşme notu toplanınca (sonraki turda) analiz edilir.
 NOTE_GRACE = timedelta(minutes=45)

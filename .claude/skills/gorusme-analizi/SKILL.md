@@ -7,7 +7,7 @@ description: Yazıya dökülmüş satış görüşmelerini SONAR-41 ile analiz e
 
 Pusula'nın yazıya dökülmüş görüşmelerini (Verimor telefon kayıtları, Zoho Meeting
 toplantıları) SONAR-41 çerçevesiyle sen analiz edersin; API anahtarı yok. Yazıya dökme
-GitHub'da günde üç kez çalışır (12:30, 18:45, gece 01:30); bu rutin 13:30 ve 19:30'da
+GitHub'da günde iki kez çalışır (12:15, gece 01:30); bu rutin 09:00 ve 13:00'te
 analiz eder. Bütün metinler **Türkçe**.
 
 Komutlar. Bulut rutininde `PUSULA_AGENT_TOKEN` tanımlıdır; komutlar Pusula'nın HTTPS
@@ -45,7 +45,7 @@ log dışı bir yere yazma. Kod değiştirme — bu rutin yalnız analiz eder.
 3. Bütün alt ajanlar bitince her `out_NNN.json` için `check`'i kendin de çalıştır. Hatalı
    dosyayı düzelt ya da (düzelemiyorsa) o kayıtları dosyadan çıkar — eksik kalan kayıt
    sonraki turda yeniden gelir.
-4. `import --dir <dizin>`. Bu adım analizleri yazar, son 36 saatteki görüşmelerin
+4. `import --dir <dizin>`. Bu adım analizleri yazar, son 60 saatteki görüşmelerin
    analizini temsilciye Cliq'ten gönderir, haftalık sayıları yeniler ve Yusuf'a tur
    özetini atar. Çıktıdaki `hatali` boş olmalı; değilse nedenini düzelt, yalnız o
    kayıtlarla tekrar `import` et (tekrar güvenli).
