@@ -27,7 +27,7 @@ const ROW_CLASS: Record<StatementLine["tur"], string> = {
 /** Gelir tablosu: çok adımlı (hasılat → brüt kâr → faaliyet kârı → net kâr), şirket sütunları ve konsolide.
  *  Bölümler ve gruplar kapalı açılır, tıklayınca açılır; Cliq'e her zaman kapalı hali gider.
  *  İçinde bulunulan ay "devam ediyor"; önceki aylara ‹ › ile geçilir (Cliq bağlantısı ?ay= ile ayı açar). */
-export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
+export function MonthlyCard({ tick, scope, compact = false }: { tick: number; scope: Scope; compact?: boolean }) {
   const [pick, setPick] = useState<string | null>(() => (/^\d{4}-\d{2}$/.test(linkParams().get("ay") ?? "") ? linkParams().get("ay") : null));
   const [open, setOpen] = useState<Set<number>>(new Set());
   const toggle = (i: number) =>
@@ -38,7 +38,8 @@ export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
       return n;
     });
   const { data, error } = useFin<MonthlyResult>(`/api/finance/monthly${pick ? `?month=${pick}` : ""}`, tick);
-  if (!data) return error ? <div className="banner error">Gelir tablosu alınamadı: {error.message}</div> : null;
+  // compact: Genel'de yalnız üç kutu, tıklanınca Gelir tablosu sekmesi (yetki yoksa hiç görünmez)
+  if (!data) return error && !compact ? <div className="banner error">Gelir tablosu alınamadı: {error.message}</div> : null;
   const h = data.hizmet;
   const p = data.platform;
   const title = `Gelir tablosu · ${month(data.month)}${data.devam ? " (devam ediyor)" : ""}`;
@@ -62,9 +63,10 @@ export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
   const cols = data.sirketler.filter((c) => scope === "all" || c.id === scope);
   const cell = (v: number | undefined) => (v ? money(v) : "—");
 
+  const goFull = compact ? { onClick: () => (window.location.hash = `#/finans/gelir?ay=${data.month}`), title: "Gelir tablosunu aç", role: "link" } : {};
   return (
     <div className="gn-month" data-share>
-      <div className="gn-kpis">
+      <div className={`gn-kpis${compact ? " fin-go" : ""}`} {...goFull}>
         <div className="card gn-kpi">
           <div className="gn-label">Net hasılat · {name}</div>
           <div className="gn-kpi-value">{money(data.net_hasilat)}</div>
@@ -85,6 +87,7 @@ export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
           <div className={`gn-kpi-foot ${data.kar >= 0 ? "accent" : "fin-neg"}`}>net marj {pct(data.kar)} · vergi sonrası</div>
         </div>
       </div>
+      {compact ? null : (
       <section className="card">
         <div className="card-head month-head">
           <h2>Gelir tablosu</h2>
@@ -187,6 +190,7 @@ export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
           </div>
         </div>
       </section>
+      )}
     </div>
   );
 }

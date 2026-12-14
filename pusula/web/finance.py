@@ -1261,7 +1261,7 @@ class FinanceShareBody(BaseModel):
     kart: str = Field(min_length=1, max_length=60)
     baslik: str = Field(min_length=1, max_length=160)
     png: str  # base64
-    # Mesaja eklenecek panel yolu (ör. "#/finans/genel?ay=2026-12"); kartın ayrıntısı panelde açılır
+    # Mesaja eklenecek panel yolu (ör. "#/finans/gelir?ay=2026-12"); kartın ayrıntısı panelde açılır
     link: str | None = Field(default=None, max_length=200, pattern=r"^#/finans/[a-z0-9/?=&_-]*$")
 
 
