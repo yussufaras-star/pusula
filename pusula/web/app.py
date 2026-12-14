@@ -91,6 +91,7 @@ from pusula.web.finance import router as finance_router
 from pusula.web.okr import router as okr_router
 from pusula.web.reports import build_reports, selected_rep
 from pusula.web.seyir import router as seyir_router
+from pusula.web.conv_agent import router as conv_agent_router
 from pusula.web.ticket_agent import router as ticket_agent_router
 from pusula.web.tickets import router as tickets_router
 from pusula.web.time_entries import router as time_entries_router
@@ -115,6 +116,7 @@ app.include_router(conversations_router)
 app.include_router(ceo_router)
 app.include_router(tickets_router)
 app.include_router(ticket_agent_router)
+app.include_router(conv_agent_router)
 app.include_router(time_entries_router)
 app.include_router(mail_router)
 app.include_router(mail_oauth_router)

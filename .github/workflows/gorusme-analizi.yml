@@ -1,6 +1,8 @@
 # Görüşme Analizleri — her gece dünün haftasını işler (01:30 İstanbul = 22:30 UTC).
 # Gecikme sorun değil: yarıda kalan kayıt sonraki gece devam eder. Pazartesi
 # gecesi biten haftanın özeti kesinleşir. Elle: hafta ve adım sınırı verilebilir.
+# Gündüz gun-saati.yml 12:30 ve 18:45'te bugünün haftasıyla tetikler; anahtar
+# yokken analizi Claude bulut rutini 13:30 / 19:30'da yapar (skill gorusme-analizi).
 # Verimor kayıt adresi dakikada 5 istekle sınırlı (~280 çağrı/saat).
 name: gorusme-analizi
 

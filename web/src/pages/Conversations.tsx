@@ -281,7 +281,7 @@ export function ConversationsPage({ me, team = "edinme" }: { me: Me; team?: "edi
       ) : null}
       {weeks.data && !setup?.son_calisma ? (
         <div className="banner">
-          Analiz henüz hiç çalışmadı. Kayıtlar her gece işlenir (telefon: CRM + Verimor, toplantı: Zoho Meeting).
+          Analiz henüz hiç çalışmadı. Kayıtlar günde üç kez yazıya dökülür, 13:30 ve 19:30'da analiz edilir (telefon: CRM + Verimor, toplantı: Zoho Meeting).
           {isAdmin ? " AssemblyAI ve Claude anahtarları GitHub secrets'ta olunca kayıtlar işlenir." : ""}
         </div>
       ) : null}
@@ -1052,7 +1052,7 @@ function SonarGuide({ labels, isAdmin }: { labels: Record<string, string>; isAdm
           <div>
             <h3>Kayıttan puana</h3>
             <p>
-              Telefon kaydı (Verimor) ve toplantı kaydı (Zoho Meeting) her gece yazıya dökülür, temsilci ve müşteri ayrılır. 1
+              Telefon kaydı (Verimor) ve toplantı kaydı (Zoho Meeting) günde üç kez (12:30, 18:45, gece) yazıya dökülür, temsilci ve müşteri ayrılır. 1
               dakikadan kısa çağrılar alınmaz. Yapay zekâ her görüşmeyi 41 davranışın tanımıyla okur.
             </p>
           </div>
@@ -1097,8 +1097,9 @@ function SonarGuide({ labels, isAdmin }: { labels: Record<string, string>; isAdm
           <div>
             <h3>Ritim</h3>
             <p>
-              Analiz her gece güncellenir, hafta pazartesi kesinleşir. Temsilciye ve kanala gönderim otomatik değildir; yönetici
-              butonla gönderir.
+              Analiz günde iki kez (13:30, 19:30) yapılır, hafta pazartesi kesinleşir. 2 dakikadan uzun her görüşmenin analizi
+              temsilciye Cliq'ten gider, yöneticiye dikkat isteyen görüşmelerin özeti gelir. Haftalık özet ve kanala gönderim
+              yöneticinin butonuyladır.
             </p>
           </div>
           <div>
@@ -1180,7 +1181,7 @@ function RequestCard({ onOpen }: { onOpen: (id: number) => void }) {
         </div>
         {msg ? <div className={`banner${msg.ok ? "" : " error"}`}>{msg.text}</div> : null}
         <p className="muted cv-request-note">
-          Kayıtlar gece işinde (01:30) yazıya dökülüp analiz edilir; talep edilenler önce işlenir. Önceden analiz edilmiş
+          Kayıtlar sonraki turda (12:30 / 18:45 / 01:30) yazıya dökülür, 13:30 ya da 19:30'da analiz edilir; talep edilenler önce işlenir. Önceden analiz edilmiş
           görüşmeler hemen görünür.
         </p>
         {data?.requests.length ? (
@@ -1236,9 +1237,9 @@ function EmptyWeek({
 }) {
   const reason =
     week === current
-      ? "Bu haftanın görüşmeleri her gece toplanır, kotaya göre seçilip analiz edilir."
+      ? "Bu haftanın görüşmeleri günde üç kez toplanıp yazıya dökülür, 13:30 ve 19:30'da analiz edilir."
       : waiting
-        ? `Bu haftadan ${waiting} görüşme kotayla seçildi; yapay zekâ analizi bekliyor (ANTHROPIC_API_KEY eklenince gece işlenir).`
+        ? `Bu haftadan ${waiting} görüşme kotayla seçildi; analizi bekliyor (13:30 / 19:30 turlarında işlenir).`
         : "Bu hafta için analiz edilmiş görüşme yok.";
   return (
     <div className="banner">
