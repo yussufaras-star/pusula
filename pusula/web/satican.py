@@ -38,12 +38,13 @@ def overview() -> Any:
         "knowledge": knowledge,
         "sessions": sessions,
         "report": satican.report(sessions, knowledge),
+        "live": satican.live_stats(),
     })
 
 
 @router.get("/brain")
 def brain() -> Any:
-    return {"text": satican.brain_text(satican.load_knowledge())}
+    return {"text": satican.brain_text(satican.load_knowledge(), satican.live_stats())}
 
 
 @router.post("/knowledge")

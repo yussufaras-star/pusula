@@ -49,6 +49,15 @@ def test_brain_only_approved_and_rules():
     assert "B41" in text  # SONAR-41 oyun kitabı
 
 
+def test_live_numbers_in_brain():
+    assert [satican.spoken(n) for n in (1042, 717654, 1082443, 129473, 762)] == ["1.000", "710 bin", "1 milyon", "120 bin", "762"]
+    text = satican.brain_text([], {"aktif_satici": 1042, "adet_12ay": 717654, "adet_toplam": 1082443,
+                                   "satici_30g": 762, "siparis_30g": 129473})
+    assert "Aktif satıcı: 1.000 üzerinde (tam 1042" in text
+    assert "710 bin adet" in text and "762 üye" in text
+    assert "canlı rakamlar" not in satican.brain_text([], {})
+
+
 def test_draft_lessons_from_bugs():
     lessons = satican.draft_lessons({"sonar": [
         {"kod": "B18", "puan": 1, "alinti": "Çok pahalı", "dogrusu": "Neye göre pahalı, sor."},
