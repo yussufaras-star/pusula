@@ -21,11 +21,12 @@ export interface TabDef {
   admin?: boolean;
 }
 
-export type SalesPart = "edinme" | "elde";
+export type SalesPart = "edinme" | "elde" | "satican";
 
 export const PART_LABEL: Record<SalesPart, string> = {
   edinme: "Müşteri edinme",
   elde: "Müşteriyi elde tutma",
+  satican: "Yapay zekâ satışçı",
 };
 
 export const AREA_LABEL: Record<Area, string> = {
@@ -52,6 +53,7 @@ export const TABS: Record<Area, TabDef[]> = {
       part: "elde",
     },
     { key: "satis/elde-mail", route: "elde-mail", label: "Elde tutma toplu mail", nav: "Toplu mail", part: "elde" },
+    { key: "satis/satican", route: "satican", label: "SatıCan", part: "satican" },
   ],
   finans: [
     { key: "finans/genel", route: "finans/genel", label: "Genel" },
