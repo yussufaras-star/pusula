@@ -45,11 +45,11 @@ log dışı bir yere yazma. Kod değiştirme — bu rutin yalnız analiz eder.
 3. Bütün alt ajanlar bitince her `out_NNN.json` için `check`'i kendin de çalıştır. Hatalı
    dosyayı düzelt ya da (düzelemiyorsa) o kayıtları dosyadan çıkar — eksik kalan kayıt
    sonraki turda yeniden gelir.
-4. `import --dir <dizin>`. Bu adım analizleri yazar, son 60 saatteki görüşmelerin
-   analizini temsilciye Cliq'ten gönderir, haftalık sayıları yeniler ve Yusuf'a tur
-   özetini atar. Çıktıdaki `hatali` boş olmalı; değilse nedenini düzelt, yalnız o
+4. `import --dir <dizin>`. Bu adım analizleri yazar, haftalık sayıları yeniler, son 60
+   saatteki görüşmeler için her temsilciye Cliq'ten tek bir davet (ayrıntı panelde)
+   gönderir ve Yusuf'a tur özetini atar. Çıktıdaki `hatali` boş olmalı; değilse nedenini düzelt, yalnız o
    kayıtlarla tekrar `import` et (tekrar güvenli).
-5. Kısa bir sonuç yaz: kaç görüşme analiz edildi, kaçı temsilciye gitti, hata var mı.
+5. Kısa bir sonuç yaz: kaç görüşme analiz edildi, kaçı temsilciye haber verildi, hata var mı.
 
 ## Notlar
 

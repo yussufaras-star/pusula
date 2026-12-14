@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel
 
-from pusula import conversations, panel_perms
+from pusula import conv_agent, conversations, panel_perms
 from pusula.praise import load_praise
 from pusula.scoreboard import PERIODS, load_scoreboard
 from pusula.sonar_validity import load_validity
@@ -181,4 +181,6 @@ def item(item_id: int, user: AuthUser = Depends(sales_user)) -> Any:
     row = conversations.load_item(item_id)
     if row is None or (user.role != "admin" and row.get("rep_id") != user.rep_id):
         raise HTTPException(status_code=404, detail="Görüşme bulunamadı")
+    if user.rep_id and row.get("rep_id") == user.rep_id:
+        conv_agent.mark_seen(item_id, user.rep_id)
     return jsonable_encoder(row)

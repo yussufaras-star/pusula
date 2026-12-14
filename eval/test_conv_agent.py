@@ -46,16 +46,19 @@ def test_schema_errors_reports_missing_and_enum() -> None:
     assert any(e.endswith("/sonar: eksik") for e in errors)
 
 
-def test_score_and_rep_text() -> None:
+def test_score_and_invite_text() -> None:
     assert ca.score(analysis()) == 2.5
-    text = ca.rep_text(item(), "https://pusula.rexven.com")
-    assert text.startswith("🎧 Ayşe Y. ile 11:05 görüşmen (6 dk) analiz edildi")
-    assert "SONAR puanı 2,5 / 5 (hedef 4)" in text
-    assert "✅ Açılışta kendini net tanıttın." in text and "🔧 Demo için gün ve saat al." in text
-    assert "👉 Sonraki adım: Demo daveti gönderilecek." in text
-    assert text.endswith("(https://pusula.rexven.com/#/gorusmeler)")
-    none = ca.rep_text(item(kind="meeting", analysis=analysis(sonraki_adim={"var": False})), "u")
-    assert "toplantın" in none and "net bir sonraki adımla bitmedi" in none
+    low = item(id=5, customer="Mehmet K.", analysis=analysis(sonar=[{"kod": "B01", "puan": 1}]))
+    text = ca.invite_text([item(rep_id="r1"), low], "https://pusula.rexven.com", unseen=3)
+    lines = text.splitlines()
+    assert lines[0] == "🎧 2 yeni görüşme analizin hazır · ortalama 1,8 (hedef 4)"
+    assert lines[1] == "En çok gelişim fırsatı olan: Mehmet K. ile 14.12 11:05 görüşmen (1,0)"
+    assert lines[2] == "[Pusula'da aç](https://pusula.rexven.com/#/gorusmeler?g=5)"
+    assert lines[3] == "Henüz açmadığın 3 analiz daha var."
+    # Ayrıntı (güçlü yan, gelişim maddesi) Cliq'e girmez; panelde.
+    assert "Açılışta" not in text and "Demo" not in text
+    one = ca.invite_text([item(kind="meeting")], "u")
+    assert one.splitlines()[1] == "Ayşe Y. ile 14.12 11:05 toplantın (2,5)"
 
 
 def test_summary_flags_low_scores_and_risks() -> None:
@@ -64,11 +67,13 @@ def test_summary_flags_low_scores_and_risks() -> None:
     fine = item(id=3, rep_name="A", analysis=analysis(sonar=[{"kod": "B01", "puan": 4}]))
     skipped = item(id=4, analysis={"analiz_edilebilir": False})
     text = ca.summary_text([low, risky, fine, skipped], "u", sent=2)
-    assert text.splitlines()[0] == "🎧 Görüşme analizi turu: 3 görüşme analiz edildi, 2 analiz temsilciye gönderildi."
+    assert text.splitlines()[0] == "🎧 Görüşme analizi turu: 3 görüşme analiz edildi, 2 analiz temsilciye haber verildi."
     assert "Ortalama: A 3,2 (2) · B 1,0 (1)" in text
     flagged = [line for line in text.splitlines() if line.startswith("•")]
     assert len(flagged) == 2 and flagged[0].startswith("• B") and "risk: Fiyatta baskı" in flagged[1]
     assert ca.summary_text([skipped], "u", 0) is None
+    seen = ca.summary_text([fine], "u", 1, [("A", 1, 4), ("B", 0, 2)])
+    assert "Panelde açılan (son 7 gün): A 1/4 · B 0/2" in seen
 
 
 class FakeConn:
@@ -83,20 +88,24 @@ class FakeConn:
         pass
 
 
-def test_notify_rep_sends_fresh_once(monkeypatch) -> None:
+def test_notify_reps_one_message_per_rep_for_fresh_items(monkeypatch) -> None:
     from pusula import block_share
 
     sent = []
-    monkeypatch.setattr(block_share, "post_cliq", lambda text, to: sent.append(to) or ["1"])
+    monkeypatch.setattr(block_share, "post_cliq", lambda text, to: sent.append((to, text)) or ["1"])
     monkeypatch.setattr(block_share, "shadow_email", lambda: "")
-    rows = {9: item(rep_email="a@rexven.com"), 10: item(id=10, rep_email="a@rexven.com", meta={"anlik": "x"}),
-            11: item(id=11, rep_email="a@rexven.com", occurred_at=T0 - timedelta(days=3))}
-    monkeypatch.setattr(ca, "_item", lambda conn, i: rows.get(i))
+    monkeypatch.setattr(ca, "_unseen", lambda conn, rep, ids: 0)
+    a = dict(rep_id="r1", rep_email="a@rexven.com")
+    items = [item(id=1, **a), item(id=2, **a), item(id=3, meta={"anlik": "x"}, **a),
+             item(id=4, occurred_at=T0 - timedelta(days=3), **a),
+             item(id=5, rep_id="r2", rep_email="b@rexven.com")]
     conn = FakeConn(None)
-    assert ca.notify_rep(conn, 9, now=T0 + timedelta(hours=2))
-    assert not ca.notify_rep(conn, 10, now=T0 + timedelta(hours=2))  # zaten gönderildi
-    assert not ca.notify_rep(conn, 11, now=T0 + timedelta(hours=2))  # eski görüşme
-    assert sent == ["a@rexven.com"] and conn.updates[-1][1] == 9
+    assert ca.notify_reps(conn, items, now=T0 + timedelta(hours=2)) == 3
+    assert [to for to, _ in sent] == ["a@rexven.com", "b@rexven.com"]
+    assert sent[0][1].startswith("🎧 2 yeni görüşme analizin hazır")
+    assert conn.updates[0][1] == [1, 2] and items[0]["meta"]["anlik"]
+    # İkinci turda aynı kayıtlar yeniden gönderilmez.
+    assert ca.notify_reps(conn, items, now=T0 + timedelta(hours=3)) == 0
 
 
 def test_agent_api_requires_token(monkeypatch) -> None:
