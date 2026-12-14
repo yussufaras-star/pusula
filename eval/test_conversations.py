@@ -239,7 +239,21 @@ def _q(i, rep, day, sec, *, kind="call", status="atlandi", kota="aday", outcome=
             "call_status": "connected", "source_ref": f"s{i}"}
 
 
-def test_plan_quota_paces_long_calls_and_takes_one_short() -> None:
+def test_plan_quota_takes_every_long_call_and_one_short() -> None:
+    rows = [_q(i, "r1", i % 3, 300) for i in range(1, 31)] + [_q(100, "r1", 0, 45), _q(101, "r1", 1, 50, outcome="callback")]
+    plan = cv.plan_quota(rows, elapsed_days=3, closed=False)
+    # Anlık analiz: 2 dk üstü görüşmelerin hepsi + 1 kısa (geri arama önce).
+    assert len(plan["secilen"]) == 31 and 101 in plan["secilen"] and plan["sirada"] == [100]
+    done = [_q(i, "r1", 0, 90, status="analiz_edildi", kota=None) for i in range(1, 14)]
+    done += [_q(i, "r1", 1, 300, status="analiz_edildi", kota=None) for i in (14, 15)]
+    extra = [_q(20, "r1", 2, 300, status="yazildi", kota="secildi"), _q(21, "r1", 2, 300)]
+    # Önceden analiz edilmiş kısalar uzunlara yer kaptırmaz.
+    plan = cv.plan_quota(done + extra, elapsed_days=7, closed=True)
+    assert plan["secilen"] == [21] and plan["disi"] == []
+
+
+def test_plan_quota_paces_long_calls_and_takes_one_short(monkeypatch) -> None:
+    monkeypatch.setattr(cv, "QUOTA_LONG", 14)
     rows = [_q(i, "r1", i % 3, 300) for i in range(1, 31)] + [_q(100, "r1", 0, 45), _q(101, "r1", 1, 50, outcome="callback")]
     plan = cv.plan_quota(rows, elapsed_days=3, closed=False)
     # 3 iş günü geçti: 14 * 3/6 = 7 uzun + 1 kısa (geri arama önce); kalanlar sırada.
@@ -250,7 +264,8 @@ def test_plan_quota_paces_long_calls_and_takes_one_short() -> None:
     assert min(days.values()) >= 2
 
 
-def test_plan_quota_counts_done_items_prioritises_meetings_and_closes_week() -> None:
+def test_plan_quota_counts_done_items_prioritises_meetings_and_closes_week(monkeypatch) -> None:
+    monkeypatch.setattr(cv, "QUOTA_LONG", 14)
     done = [_q(i, "r1", 0, 300, status="analiz_edildi", kota=None) for i in range(1, 13)]
     pool = [_q(20, "r1", 1, 300), _q(21, "r1", 1, 300), _q(22, "r1", 2, 1800, kind="meeting"),
             _q(23, "r1", 2, 300, talep=True)]
@@ -293,7 +308,8 @@ def test_short_unavailable_call_needs_no_crm_note() -> None:
                       {"kind": "call", "duration_sec": 300, "analysis": noted}])
     assert s["crm"]["notlu"] == 1 and s["crm"]["oran"] == 100.0
 
-def test_plan_quota_total_cap_counts_short_analysed_and_drops_extras() -> None:
+def test_plan_quota_total_cap_counts_short_analysed_and_drops_extras(monkeypatch) -> None:
+    monkeypatch.setattr(cv, "QUOTA_LONG", 14)
     # Kotadan önce analiz edilmiş 13 kısa (1-2 dk) + 2 uzun görüşme: toplam 15, yeni seçim yok.
     done = [_q(i, "r1", 0, 90, status="analiz_edildi", kota=None) for i in range(1, 14)]
     done += [_q(i, "r1", 1, 300, status="analiz_edildi", kota=None) for i in (14, 15)]

@@ -45,12 +45,13 @@ logger = logging.getLogger(__name__)
 
 # Bu süreden kısa çağrı analiz edilmez (ulaşılamadı, sesli mesaj, "müsait değilim").
 MIN_CALL_SEC = int(os.environ.get("PUSULA_CONV_MIN_CALL_SEC") or 20)
-# Haftalık kota (temsilci başına): 2 dk ve üstü görüşmelerden 14, 2 dk altından 1
-# ("müsait değilim" anında müşteriyi tutuyor mu). Kota dışı kayıt yazıya dökülmez.
-QUOTA_LONG = 14
+# Haftalık kota (temsilci başına): 2 dk ve üstü görüşmelerin hepsi (yönetici, 14 Aralık 2026:
+# anlık analiz; önceden haftada 14), 2 dk altından 1 ("müsait değilim" anında müşteriyi
+# tutuyor mu). Kota dışı kayıt yazıya dökülmez. QUOTA_LONG sayı olursa eski sınır döner.
+QUOTA_LONG: int | None = None
 QUOTA_SHORT = 1
 LONG_MIN_SEC = 120
-# Kota haftaya yayılır: n. iş gününün sonunda en fazla QUOTA_LONG * n / 6 uzun görüşme.
+# Sayılı kota haftaya yayılır: n. iş gününün sonunda en fazla QUOTA_LONG * n / 6 uzun görüşme.
 WORK_DAYS = 6
 # Kotada önce alınanlar (toplantılar ayrıca öncelikli).
 PRIORITY_OUTCOMES = frozenset({"demo_done", "meeting_booked", "meeting_scheduled"})
@@ -538,7 +539,10 @@ def plan_quota(rows: list[dict[str, Any]], elapsed_days: int, closed: bool) -> d
         if r.get("rep_id") and not r.get("talep"):
             by_rep[str(r["rep_id"])].append(r)
     plan: dict[str, list[int]] = {"secilen": [], "sirada": [], "disi": []}
-    cap_long = QUOTA_LONG if closed else -(-QUOTA_LONG * min(elapsed_days, WORK_DAYS) // WORK_DAYS)
+    paced = (
+        None if QUOTA_LONG is None
+        else QUOTA_LONG if closed else -(-QUOTA_LONG * min(elapsed_days, WORK_DAYS) // WORK_DAYS)
+    )
 
     def short(r: dict[str, Any]) -> bool:
         return r["kind"] == "call" and (r.get("duration_sec") or 0) < LONG_MIN_SEC
@@ -556,10 +560,16 @@ def plan_quota(rows: list[dict[str, Any]], elapsed_days: int, closed: bool) -> d
             r for r in items
             if r.get("kota") == "aday" or (r.get("kota") is None and r["status"] in ("bekliyor", "yazildi"))
         ]
-        # Toplam sınır: temsilci başına haftada 15 (uzun + kısa, analiz edilmiş olanlar dahil).
-        # Analiz edilmemiş fazla seçimler geri alınır; analiz edilmiş olana dokunulmaz.
-        cap_total = cap_long + (QUOTA_SHORT if elapsed_days >= 1 or closed else 0)
         done = [r for r in chosen if r["status"] == "analiz_edildi"]
+        # Toplam sınır: uzun sınırı + kısa kota (analiz edilmiş olanlar dahil). Sınırsız uzunda
+        # önceden analiz edilmiş kısalar uzunlara yer kaptırmaz. Analiz edilmemiş fazla seçimler
+        # geri alınır; analiz edilmiş olana dokunulmaz.
+        if paced is None:
+            cap_long = sum(1 for r in chosen + pool if not short(r))
+            short_cap = max(QUOTA_SHORT, sum(1 for r in done if short(r)))
+        else:
+            cap_long, short_cap = paced, QUOTA_SHORT
+        cap_total = cap_long + (short_cap if elapsed_days >= 1 or closed else 0)
         waiting = sorted((r for r in chosen if r["status"] != "analiz_edildi"), key=lambda r: _stable(r["source_ref"]))
         keep = waiting[: max(cap_total - len(done), 0)]
         dropped = [r for r in waiting if r not in keep]

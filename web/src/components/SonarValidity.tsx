@@ -269,7 +269,7 @@ export function SonarValidity({ isAdmin }: { isAdmin: boolean }) {
         <p className="muted fn-note">
           {scope === "havuz"
             ? "2026 havuzu: satışa dönmüş görüşmelerin hepsi ve satışa dönmemiş görüşmelerden aylara orantılı rastgele örnek; satış oranı örnek ağırlığıyla hesaplanır. Verimor kayıtları ~3 ay sakladığı için havuz Ağustos'tan başlar. "
-            : "Koçluk dönemi: haftalık analiz edilen görüşmeler (temsilci başına haftada ~15, kota seçimi). "}
+            : "Koçluk dönemi: haftalık analiz edilen görüşmeler (14 Aralık 2026'ya kadar temsilci başına haftada ~15, kota seçimi; sonra 2 dk üstü görüşmelerin hepsi). "}
           Görüşmeden sonraki {data.pencere_gun} gün içinde (aynı gün dahil) aynı müşteriye satış kapandıysa görüşme "satışla
           biten" sayılır; müşteri kişi kaydı üzerinden satışa bağlanır. Daha önce satın almış müşterilerin görüşmeleri
           (destek, yenileme) analize girmez. Görüşme puanı beş başlığın ortalamasıdır. Bu analiz ilişkiyi gösterir; örneklem
