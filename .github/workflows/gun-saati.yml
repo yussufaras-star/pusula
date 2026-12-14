@@ -1,8 +1,8 @@
 # Gün saati: GitHub'ın zamanlanmış tetikleri saatlerce gecikiyor (Ekim 2026'da
 # 18:30 kartı 21:51'de gitti). Elle tetiklenen işler ise saniyeler içinde
 # başlıyor. Bu iş sabah bir kez başlar, gün boyu bekler ve card-snapshots'ı
-# 12:30, 15:30, 18:30'da, gorusme-analizi'ni (bugünün görüşmeleri) 12:30 ve
-# 18:45'te (pazar hariç) workflow_dispatch ile tetikler.
+# 12:30, 15:30, 18:30'da, gorusme-analizi'ni (bugünün görüşmeleri) 12:15'te
+# (pazar hariç) workflow_dispatch ile tetikler.
 # Saatlik block-ingest'i harici bir tetikleyici her saat :07'de dispatch
 # ediyor (13 Ekim'den beri); burada tekrarlanmaz.
 #
@@ -94,9 +94,9 @@ jobs:
     timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
-      - run: . scripts/gun_saati.sh && kart "12:30"
+      - run: . scripts/gun_saati.sh && gorusme "12:15"
       - if: ${{ !cancelled() }}
-        run: . scripts/gun_saati.sh && gorusme "12:30"
+        run: . scripts/gun_saati.sh && kart "12:30"
 
   kart-1530:
     needs: kart-1230
@@ -115,5 +115,3 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: . scripts/gun_saati.sh && kart "18:30"
-      - if: ${{ !cancelled() }}
-        run: . scripts/gun_saati.sh && gorusme "18:45"

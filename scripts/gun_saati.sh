@@ -40,7 +40,7 @@ kart() {
 }
 
 # gorusme SS:DD — bugünün görüşmelerini topla ve yazıya dök (analizi bulut rutini
-# 13:30 / 19:30'da yapar); pazar çalışmaz.
+# 09:00 / 13:00'te yapar); pazar çalışmaz.
 gorusme() {
   if [ "$(TZ=Europe/Istanbul date +%u)" = "7" ]; then
     echo "atlandı: $1 görüşme (pazar)"
