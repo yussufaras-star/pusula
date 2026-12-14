@@ -19,7 +19,7 @@ from collections.abc import Iterable
 
 # Satış operasyonu iki kısım: müşteri edinme (satış ekibi) ve müşteriyi elde
 # tutma (satış sonrası: Nihat, Burcu). Anahtarlar ikisinde de "satis/".
-SALES_TABS = ("genel", "canli", "karsilastir", "pano", "raporlar", "gorusmeler", "ceo", "elde-tutma", "elde-gorusmeler", "elde-mail")
+SALES_TABS = ("genel", "canli", "karsilastir", "pano", "raporlar", "gorusmeler", "ceo", "elde-tutma", "elde-gorusmeler", "elde-mail", "satican")
 FINANCE_TABS = ("genel", "seyir", "uyarilar", "akis", "karlilik", "projeksiyon", "bilanco", "vergi", "personel", "hesaplar")
 USERS = "kullanicilar"
 FULL = "*"
@@ -28,10 +28,12 @@ SALES = frozenset(f"satis/{t}" for t in SALES_TABS)
 FINANCE = frozenset(f"finans/{t}" for t in FINANCE_TABS)
 ALL_TABS = SALES | FINANCE
 EVERYTHING = ALL_TABS | {USERS}
-# Temsilci yönetici özetini, satış genel bakışını ve elde tutma sekmelerini (yönetici uçları) görmez.
+# Temsilci yönetici özetini, satış genel bakışını, elde tutma sekmelerini ve SatıCan'ı (yönetici uçları) görmez.
 RETENTION_CALLS = "satis/elde-gorusmeler"
 SALES_OVERVIEW = "satis/genel"
-REP_TABS = SALES - {SALES_OVERVIEW, "satis/ceo", "satis/elde-tutma", RETENTION_CALLS, "satis/elde-mail"}
+# SatıCan (yapay zekâ satışçı): eğitimi yönetici yapar, temsilci görmez.
+SATICAN = "satis/satican"
+REP_TABS = SALES - {SALES_OVERVIEW, "satis/ceo", "satis/elde-tutma", RETENTION_CALLS, "satis/elde-mail", SATICAN}
 
 # /api/finance/<ilk parça> → sekme. Listede olmayan uç (meta, şirketler,
 # senkron, kart paylaşımı) finansta herhangi bir sekmesi olana açıktır.

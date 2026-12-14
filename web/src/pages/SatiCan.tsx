@@ -1,0 +1,364 @@
+import { useState } from "react";
+
+import { api, ApiError, usePolling } from "../api";
+
+// SatıCan: yapay zekâ satışçı. Bilgi (beyin), Antrenman (deneme görüşmeleri), Karne (SONAR-41).
+// Antrenman Claude Code oturumunda yapılır (scripts/satican_session.py); bu sayfa sonucu gösterir.
+
+type View = "bilgi" | "antrenman" | "karne";
+const VIEW_LABEL: Record<View, string> = { bilgi: "Bilgi", antrenman: "Antrenman", karne: "Karne" };
+
+interface Knowledge {
+  id: number;
+  section: string;
+  title: string;
+  body: string;
+  source: string | null;
+  status: "onayli" | "taslak";
+  origin_session: number | null;
+}
+
+interface Persona {
+  ad: string;
+  itiraz: string;
+  durum: string;
+}
+
+interface SessionRow {
+  id: number;
+  persona: string;
+  score: number | null;
+  dims: Record<string, number>;
+  lessons: number;
+  note: string | null;
+  created_at: string;
+}
+
+interface SonarRow {
+  kod: string;
+  puan: number;
+  alinti: string;
+  dogrusu: string;
+}
+
+interface SessionDetail extends SessionRow {
+  transcript: string;
+  analysis: { ozet?: string; sonar?: SonarRow[] };
+}
+
+interface Overview {
+  sections: Record<string, string>;
+  personas: Record<string, Persona>;
+  knowledge: Knowledge[];
+  sessions: SessionRow[];
+  report: {
+    personas: { key: string; ad: string; count: number; last: number | null; avg: number | null }[];
+    sessions: number;
+    avg: number | null;
+    pending_lessons: number;
+    approved: number;
+  };
+}
+
+const EMPTY = { section: "urun", title: "", body: "", source: "" };
+
+function scoreBadge(score: number | null) {
+  if (score === null) return <span className="badge neutral">—</span>;
+  const tone = score >= 4 ? "good" : score >= 3 ? "warning" : "critical";
+  return <span className={`badge ${tone}`}>{score.toFixed(1)}</span>;
+}
+
+export function SatiCanPage() {
+  const [view, setView] = useState<View>("bilgi");
+  const { data, error, refresh } = usePolling<Overview>("/api/satican", 0);
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>SatıCan</h1>
+          <div className="sub">Rexven'in yapay zekâ satışçısı · beyni, antrenmanı ve SONAR-41 karnesi</div>
+        </div>
+        <div className="seg" role="tablist" aria-label="SatıCan">
+          {(Object.keys(VIEW_LABEL) as View[]).map((v) => (
+            <button key={v} role="tab" aria-selected={view === v} className={view === v ? "on" : ""} onClick={() => setView(v)}>
+              {VIEW_LABEL[v]}
+            </button>
+          ))}
+        </div>
+      </div>
+      {error ? <div className="banner">{error.message}</div> : null}
+      {!data ? (
+        <div className="empty">Yükleniyor…</div>
+      ) : view === "bilgi" ? (
+        <Brain data={data} refresh={refresh} />
+      ) : view === "antrenman" ? (
+        <Training data={data} />
+      ) : (
+        <Report data={data} />
+      )}
+    </>
+  );
+}
+
+function Brain({ data, refresh }: { data: Overview; refresh: () => void }) {
+  const [form, setForm] = useState(EMPTY);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await fn();
+      refresh();
+    } catch (err) {
+      setMsg(err instanceof ApiError ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const save = () =>
+    run(async () => {
+      const body = JSON.stringify({ ...form, source: form.source || null, status: "onayli" });
+      if (editing) await api(`/api/satican/knowledge/${editing}`, { method: "PATCH", body });
+      else await api("/api/satican/knowledge", { method: "POST", body });
+      setForm(EMPTY);
+      setEditing(null);
+    });
+
+  const drafts = data.knowledge.filter((k) => k.status === "taslak");
+
+  return (
+    <>
+      {drafts.length ? (
+        <section className="card">
+          <div className="card-head">
+            <h2>Onay bekleyen · {drafts.length}</h2>
+            <span className="hint">antrenman hataları ve içe aktarılan bilgi · onaylanan SatıCan'ın beynine girer</span>
+            <button className="btn sm primary" disabled={busy} onClick={() => run(() => api("/api/satican/knowledge/approve", { method: "POST", body: JSON.stringify({ ids: drafts.map((d) => d.id) }) }))}>
+              Tümünü onayla
+            </button>
+          </div>
+          <div className="card-body">
+            {drafts.map((k) => (
+              <KnowledgeItem key={k.id} k={k} sections={data.sections} busy={busy}
+                onApprove={() => run(() => api("/api/satican/knowledge/approve", { method: "POST", body: JSON.stringify({ ids: [k.id] }) }))}
+                onEdit={() => { setEditing(k.id); setForm({ section: k.section, title: k.title, body: k.body, source: k.source ?? "" }); }}
+                onRemove={() => run(() => api(`/api/satican/knowledge/${k.id}`, { method: "DELETE" }))} />
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      <section className="card">
+        <div className="card-head">
+          <h2>{editing ? "Bilgiyi düzenle" : "SatıCan'a öğret"}</h2>
+          <span className="hint">ürün, fiyat, itiraz cevabı, rakip, güçlü/zayıf yön · kaydedilen bilgi onaylı girer</span>
+        </div>
+        <div className="card-body">
+          <div className="f-grid">
+            <label className="f-field">
+              <span>Bölüm</span>
+              <select className="f-input" value={form.section} onChange={(e) => setForm({ ...form, section: e.target.value })}>
+                {Object.entries(data.sections).map(([k, v]) => (
+                  <option key={k} value={k}>{v}</option>
+                ))}
+              </select>
+            </label>
+            <label className="f-field">
+              <span>Başlık</span>
+              <input className="f-input" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+            </label>
+            <label className="f-field">
+              <span>Kaynak (bağlantı ya da not)</span>
+              <input className="f-input" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} />
+            </label>
+          </div>
+          <label className="f-field">
+            <span>İçerik</span>
+            <textarea className="f-input" rows={5} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} />
+          </label>
+          <div className="f-actions">
+            <button className="btn primary" disabled={busy || form.title.trim().length < 2 || form.body.trim().length < 2} onClick={save}>
+              {editing ? "Kaydet" : "Öğret"}
+            </button>
+            {editing ? <button className="btn" onClick={() => { setEditing(null); setForm(EMPTY); }}>Vazgeç</button> : null}
+            {msg ? <span className="muted">{msg}</span> : null}
+          </div>
+        </div>
+      </section>
+
+      {Object.entries(data.sections).map(([key, label]) => {
+        const items = data.knowledge.filter((k) => k.section === key && k.status === "onayli");
+        return (
+          <section className="card" key={key}>
+            <div className="card-head">
+              <h2>{label}</h2>
+              <span className="hint">{items.length ? `${items.length} bilgi` : "henüz bilgi yok"}</span>
+            </div>
+            {items.length ? (
+              <div className="card-body">
+                {items.map((k) => (
+                  <KnowledgeItem key={k.id} k={k} sections={data.sections} busy={busy}
+                    onEdit={() => { setEditing(k.id); setForm({ section: k.section, title: k.title, body: k.body, source: k.source ?? "" }); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+                    onRemove={() => run(() => api(`/api/satican/knowledge/${k.id}`, { method: "DELETE" }))} />
+                ))}
+              </div>
+            ) : null}
+          </section>
+        );
+      })}
+    </>
+  );
+}
+
+function KnowledgeItem({ k, sections, busy, onApprove, onEdit, onRemove }: {
+  k: Knowledge;
+  sections: Record<string, string>;
+  busy: boolean;
+  onApprove?: () => void;
+  onEdit: () => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div className="cv-detail-row">
+      <div className="cv-detail-head">
+        <strong>{k.title}</strong>
+        {k.status === "taslak" ? <span className="badge neutral">{sections[k.section]}</span> : null}
+        {k.source ? <span className="muted"> · {k.source}</span> : null}
+      </div>
+      <div style={{ whiteSpace: "pre-wrap" }}>{k.body}</div>
+      <div className="card-actions">
+        {onApprove ? <button className="btn sm primary" disabled={busy} onClick={onApprove}>Onayla</button> : null}
+        <button className="btn sm" disabled={busy} onClick={onEdit}>Düzenle</button>
+        <button className="btn sm" disabled={busy} onClick={onRemove}>Sil</button>
+      </div>
+    </div>
+  );
+}
+
+function Training({ data }: { data: Overview }) {
+  const [open, setOpen] = useState<number | null>(null);
+  const detail = usePolling<SessionDetail>(open ? `/api/satican/sessions/${open}` : null, 0);
+
+  return (
+    <>
+      <section className="card">
+        <div className="card-head">
+          <h2>Sanal müşteriler</h2>
+          <span className="hint">satış kayıtlarındaki gerçek kayıp sebeplerinden · her biriyle deneme görüşmesi yapılır</span>
+        </div>
+        <div className="card-body">
+          <table className="board">
+            <tbody>
+              {Object.entries(data.personas).map(([k, p]) => (
+                <tr key={k}>
+                  <td><strong>{p.ad}</strong></td>
+                  <td>{p.durum}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Deneme görüşmeleri</h2>
+          <span className="hint">SONAR-41 ile puanlanır · satıra tıkla: transkript ve hatalar</span>
+        </div>
+        <div className="card-body">
+          {data.sessions.length ? (
+            <table className="board">
+              <thead>
+                <tr><th>#</th><th>Müşteri</th><th>Puan</th><th>Yeni ders</th><th>Tarih</th></tr>
+              </thead>
+              <tbody>
+                {data.sessions.map((s) => (
+                  <tr key={s.id} onClick={() => setOpen(open === s.id ? null : s.id)} style={{ cursor: "pointer" }}>
+                    <td>{s.id}</td>
+                    <td>{data.personas[s.persona]?.ad ?? s.persona}</td>
+                    <td>{scoreBadge(s.score === null ? null : Number(s.score))}</td>
+                    <td>{s.lessons}</td>
+                    <td>{new Date(s.created_at).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" })}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <div className="empty">Henüz deneme görüşmesi yok. Antrenman Claude Code oturumunda başlatılır.</div>
+          )}
+        </div>
+      </section>
+
+      {open && detail.data ? (
+        <section className="card">
+          <div className="card-head">
+            <h2>Görüşme #{detail.data.id}</h2>
+            <span className="hint">{detail.data.analysis.ozet}</span>
+          </div>
+          <div className="card-body">
+            {(detail.data.analysis.sonar ?? []).filter((r) => r.puan <= 2).map((r) => (
+              <div key={r.kod} className="cv-detail-row">
+                <strong>{r.kod}</strong> {scoreBadge(r.puan)}
+                {r.alinti ? <div className="cv-quote">“{r.alinti}”</div> : null}
+                {r.dogrusu ? <div>Doğrusu: {r.dogrusu}</div> : null}
+              </div>
+            ))}
+            <pre className="cv-transcript" style={{ whiteSpace: "pre-wrap" }}>{detail.data.transcript}</pre>
+          </div>
+        </section>
+      ) : null}
+    </>
+  );
+}
+
+function Report({ data }: { data: Overview }) {
+  const r = data.report;
+  return (
+    <>
+      <section className="card">
+        <div className="card-head">
+          <h2>Genel</h2>
+          <span className="hint">telefona çıkma eşiği: ortalama SONAR puanı en iyi temsilcinin seviyesinde</span>
+        </div>
+        <div className="card-body">
+          <table className="board">
+            <tbody>
+              <tr><td>Deneme görüşmesi</td><td>{r.sessions}</td></tr>
+              <tr><td>Ortalama SONAR puanı</td><td>{scoreBadge(r.avg)}</td></tr>
+              <tr><td>Beyindeki onaylı bilgi</td><td>{r.approved}</td></tr>
+              <tr><td>Onay bekleyen ders</td><td>{r.pending_lessons}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section className="card">
+        <div className="card-head">
+          <h2>Müşteri tipine göre</h2>
+          <span className="hint">son görüşme ve ortalama · her müşteri tipinde geçer not 4</span>
+        </div>
+        <div className="card-body">
+          <table className="board">
+            <thead>
+              <tr><th>Müşteri</th><th>Görüşme</th><th>Son</th><th>Ortalama</th></tr>
+            </thead>
+            <tbody>
+              {r.personas.map((p) => (
+                <tr key={p.key}>
+                  <td>{p.ad}</td>
+                  <td>{p.count}</td>
+                  <td>{scoreBadge(p.last)}</td>
+                  <td>{scoreBadge(p.avg)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  );
+}

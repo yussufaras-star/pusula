@@ -15,6 +15,7 @@ import { MailPage } from "./pages/Mail";
 import { ReportsPage } from "./pages/Reports";
 import { RetentionPage } from "./pages/Retention";
 import { SalesOverviewPage } from "./pages/SalesOverview";
+import { SatiCanPage } from "./pages/SatiCan";
 import { TicketsPage } from "./pages/Tickets";
 import { UsersPage } from "./pages/Users";
 import { AREA_LABEL, PART_LABEL, SUPPORT_ROUTE, TABS, USERS_KEY, tabOf, type Area, type SalesPart, type TabDef } from "./perms";
@@ -66,7 +67,7 @@ function readCollapsed(): boolean {
 
 function permsOf(me: Me): Set<string> {
   if (me.perms) return new Set(me.perms);
-  const sales = TABS.satis.filter((t) => me.role === "admin" || (t.key !== "satis/ceo" && t.key !== "satis/genel" && t.part !== "elde")).map((t) => t.key);
+  const sales = TABS.satis.filter((t) => me.role === "admin" || (t.key !== "satis/ceo" && t.key !== "satis/genel" && t.part !== "elde" && t.part !== "satican")).map((t) => t.key);
   const finance = me.finance ? TABS.finans.map((t) => t.key) : [];
   return new Set([...sales, ...finance, ...(me.role === "admin" ? [USERS_KEY] : [])]);
 }
@@ -191,13 +192,13 @@ export function App() {
   const adminTabs = TABS.finans.filter((t) => t.admin && perms.has(t.key));
 
   // Menü: ana başlık bölüm (satış / finans operasyonu); satışın altında önce kısımsız Genel,
-  // sonra iki kısım (müşteri edinme, müşteriyi elde tutma) alt başlıkla durur.
+  // sonra üç kısım (müşteri edinme, müşteriyi elde tutma, yapay zekâ satışçı) alt başlıkla durur.
   const sections: { area: Area; parts: { id: string; title: string | null; tabs: TabDef[] }[] }[] = [
     {
       area: "satis" as Area,
       parts: [
         { id: "satis-genel", title: null, tabs: TABS.satis.filter((t) => !t.part && inMenu(t)) },
-        ...(["edinme", "elde"] as SalesPart[]).map((p) => ({
+        ...(["edinme", "elde", "satican"] as SalesPart[]).map((p) => ({
           id: p,
           title: PART_LABEL[p],
           tabs: TABS.satis.filter((t) => t.part === p && inMenu(t)),
@@ -349,6 +350,8 @@ export function App() {
             <ConversationsPage me={me} team="elde" />
           ) : route === "elde-mail" ? (
             <MailPage />
+          ) : route === "satican" ? (
+            <SatiCanPage />
           ) : route === "elde-tutma" ? (
             <RetentionPage />
           ) : route === "ceo" ? (

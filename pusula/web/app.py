@@ -90,6 +90,7 @@ from pusula.web.mail import router as mail_router
 from pusula.web.finance import router as finance_router
 from pusula.web.okr import router as okr_router
 from pusula.web.reports import build_reports, selected_rep
+from pusula.web.satican import router as satican_router
 from pusula.web.seyir import router as seyir_router
 from pusula.web.conv_agent import router as conv_agent_router
 from pusula.web.ticket_agent import router as ticket_agent_router
@@ -120,6 +121,7 @@ app.include_router(conv_agent_router)
 app.include_router(time_entries_router)
 app.include_router(mail_router)
 app.include_router(mail_oauth_router)
+app.include_router(satican_router)
 
 
 class LoginBody(BaseModel):

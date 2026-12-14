@@ -10,6 +10,7 @@ const PATHS: Record<string, string[]> = {
   "elde-tutma": ["M4 12a8 8 0 0 1 14-5.3", "M20 12a8 8 0 0 1-14 5.3", "M18 3v4h-4", "M6 21v-4h4"],
   "elde-gorusmeler": ["M5 4h3l2 5-2.5 1.5a11 11 0 0 0 6 6L15 14l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z"],
   "elde-mail": ["M3 6h18v12H3z", "m3 7 9 6 9-6"],
+  satican: ["M6 8h12v11H6z", "M12 4v4", "M10 13h.01", "M14 13h.01", "M10 16h4", "M3 12v3", "M21 12v3"],
   "finans/genel": ["M4 4h7v7H4z", "M13 4h7v7h-7z", "M4 13h7v7H4z", "M13 13h7v7h-7z"],
   "finans/seyir": ["M6 3h11a2 2 0 0 1 2 2v16H8a2 2 0 0 1-2-2z", "M6 19a2 2 0 0 1 2-2h11", "m10 8 1.5 1.5L15 6", "M10 13h5"],
   "finans/uyarilar": ["M6 16V11a6 6 0 0 1 12 0v5l2 2H4z", "M10 21h4"],
