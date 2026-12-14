@@ -2,8 +2,8 @@
 
 Analizi Claude yapar — Claude Code oturumunda ya da günde iki kez çalışan bulut rutininde
 (.claude/skills/gorusme-analizi). Yazıya dökülmüş görüşmeler buradan alınır, analizler buraya
-yazılır. Yeni görüşmenin analizi temsilciye Cliq'ten hemen gider (yönetici, 14 Aralık 2026:
-anlık analiz); tur sonunda yöneticiye dikkat isteyen görüşmelerin özeti gider.
+yazılır. Tur sonunda temsilciye Cliq'ten tek bir davet gider — ayrıntı panelde, açılınca
+görüldü sayılır — ve yöneticiye dikkat isteyen görüşmelerin ve açılma oranının özeti gider.
 """
 
 from __future__ import annotations
@@ -153,9 +153,10 @@ def _item(conn: Any, item_id: int) -> dict[str, Any] | None:
     return dict(zip([c.name for c in cur.description], row)) if row else None
 
 
-def save(results: dict[str, Any], model: str = MODEL, *, notify: bool = True) -> dict[str, Any]:
+def save(results: dict[str, Any], model: str = MODEL) -> dict[str, Any]:
     """{id: analiz} kaydeder. Yalnız hâlâ 'yazildi' olan kayıtlar yazılır (tekrar güvenli).
-    Şemaya uymayan analiz yazılmaz, hatası döner. notify: yeni görüşme temsilciye gider."""
+    Şemaya uymayan analiz yazılmaz, hatası döner. Temsilciye haber tur sonunda (finish) gider."""
+    # gonderildi: eski istemciler (çalışmakta olan rutin) bu alanı bekler; artık hep boş.
     report: dict[str, Any] = {"yazildi": [], "atlandi": [], "hatali": {}, "gonderildi": []}
     with connect() as conn:
         for key, analysis in results.items():
@@ -172,12 +173,6 @@ def save(results: dict[str, Any], model: str = MODEL, *, notify: bool = True) ->
                 continue
             cv._save_analysis(conn, item_id, analysis, {"model": model}, None)
             report["yazildi"].append(item_id)
-            if notify:
-                try:
-                    if notify_rep(conn, item_id):
-                        report["gonderildi"].append(item_id)
-                except Exception:  # noqa: BLE001 — bildirim yüzünden kayıt düşmesin
-                    logger.exception("görüşme analizi temsilciye gönderilemedi (#%s)", item_id)
     return report
 
 
@@ -191,57 +186,124 @@ def _num(value: float) -> str:
     return f"{value:.1f}".replace(".", ",")
 
 
-def rep_text(item: dict[str, Any], base: str) -> str:
-    a = item.get("analysis") or {}
-    when = item["occurred_at"].astimezone(TZ)
-    minutes = round((item.get("duration_sec") or 0) / 60)
-    kind = "toplantın" if item.get("kind") == "meeting" else "görüşmen"
-    lines = [f"🎧 {item.get('customer') or 'Müşteri'} ile {when:%H:%M} {kind} ({minutes} dk) analiz edildi"]
-    value = score(a)
-    if value is not None:
-        lines.append(f"SONAR puanı {_num(value)} / 5 (hedef 4)")
-    if a.get("ozet"):
-        lines.append(str(a["ozet"]))
-    for row in (a.get("guclu") or [])[:1]:
-        lines.append(f"✅ {row.get('madde')}")
-    for row in (a.get("gelisim") or [])[:2]:
-        lines.append(f"🔧 {row.get('madde')}")
-    step = a.get("sonraki_adim") or {}
-    if step.get("var") and step.get("aciklama"):
-        lines.append(f"👉 Sonraki adım: {step['aciklama']}")
-    elif not step.get("var"):
-        lines.append("👉 Görüşme net bir sonraki adımla bitmedi.")
-    lines.append(f"[Ayrıntı panelde]({base}{PANEL_PATH})")
+def item_link(base: str, item: dict[str, Any]) -> str:
+    """Görüşmeyi panelde doğrudan açan adres (elde tutma ekibi kendi sekmesinde)."""
+    route = "elde-gorusmeler" if cv.team_of(item.get("rep_id")) == cv.ELDE else "gorusmeler"
+    return f"{base}/#/{route}?g={item['id']}"
+
+
+# --- temsilciye davet --------------------------------------------------------------------
+# Amaç temsilcinin Pusula'yı açması (yönetici, 14 Aralık 2026): Cliq yalnız haber verir —
+# kaç analiz, ortalama, en çok gelişim fırsatı olan görüşme; ne yapacağı panelde.
+
+
+def invite_text(items: list[dict[str, Any]], base: str, unseen: int = 0) -> str:
+    """Temsilcinin bu turdaki analizleri için tek mesaj (items: analiz edilebilir, boş değil)."""
+    scored = [(score(i["analysis"]), i) for i in items]
+    values = [v for v, _ in scored if v is not None]
+    head = f"🎧 {len(items)} yeni görüşme analizin hazır"
+    if values:
+        head += f" · ortalama {_num(sum(values) / len(values))} (hedef 4)"
+    lines = [head]
+    low = min((x for x in scored if x[0] is not None), key=lambda x: x[0], default=None)
+    pick = low[1] if low else items[0]
+    when = pick["occurred_at"].astimezone(TZ)
+    kind = "toplantın" if pick.get("kind") == "meeting" else "görüşmen"
+    label = f"{pick.get('customer') or 'Müşteri'} ile {when:%d.%m %H:%M} {kind}"
+    if low and len(items) > 1:
+        lines.append(f"En çok gelişim fırsatı olan: {label} ({_num(low[0])})")
+    else:
+        lines.append(label + (f" ({_num(low[0])})" if low else ""))
+    lines.append(f"[Pusula'da aç]({item_link(base, pick)})")
+    if unseen:
+        lines.append(f"Henüz açmadığın {unseen} analiz daha var.")
     return "\n".join(lines)
 
 
-def notify_rep(conn: Any, item_id: int, now: datetime | None = None) -> bool:
-    """Taze görüşmenin analizini temsilciye bir kez gönderir (meta.anlik)."""
+def _unseen(conn: Any, rep_id: str, exclude: list[int]) -> int:
+    """Daha önce haber verilmiş, temsilcinin henüz açmadığı analizler (son 7 gün)."""
+    row = conn.execute(
+        """
+        SELECT count(*) FROM conv_items
+        WHERE org_id = %s AND rep_id = %s AND meta ? 'anlik' AND NOT meta ? 'goruldu'
+          AND occurred_at > now() - interval '7 days' AND NOT (id = ANY(%s))
+        """,
+        (get_org_id(), rep_id, exclude),
+    ).fetchone()
+    return int(row[0]) if row else 0
+
+
+def notify_reps(conn: Any, items: list[dict[str, Any]], now: datetime | None = None, *, send: bool = True) -> int:
+    """Taze, haber verilmemiş analizler için temsilci başına tek mesaj; işaretler (meta.anlik).
+    Haber verilen kayıt sayısını döner."""
     from pusula.block_share import apply_shadow, post_cliq
 
     now = now or datetime.now(TZ)
-    item = _item(conn, item_id)
-    if (
-        not item or not item.get("rep_email") or (item.get("meta") or {}).get("anlik")
-        or not (item.get("analysis") or {}).get("analiz_edilebilir")
-        or item["occurred_at"] < now - FRESH
-    ):
-        return False
-    body, shadow, is_shadow = apply_shadow(rep_text(item, panel_url()), item["rep_email"])
-    post_cliq(body, shadow if is_shadow else item["rep_email"])
-    conn.execute(
-        "UPDATE conv_items SET meta = coalesce(meta, '{}'::jsonb) || jsonb_build_object('anlik', %s::text) WHERE id = %s",
-        (now.isoformat(), item_id),
-    )
-    conn.commit()
-    return True
+    by_rep: dict[str, list[dict[str, Any]]] = {}
+    for i in items:
+        if (
+            i.get("rep_id") and i.get("rep_email") and not (i.get("meta") or {}).get("anlik")
+            and (i.get("analysis") or {}).get("analiz_edilebilir") and i["occurred_at"] >= now - FRESH
+        ):
+            by_rep.setdefault(str(i["rep_id"]), []).append(i)
+    sent = 0
+    for rep_id, rows in by_rep.items():
+        ids = [r["id"] for r in rows]
+        if send:
+            try:
+                email = rows[0]["rep_email"]
+                text = invite_text(rows, panel_url(), _unseen(conn, rep_id, ids))
+                body, shadow, is_shadow = apply_shadow(text, email)
+                post_cliq(body, shadow if is_shadow else email)
+            except Exception:  # noqa: BLE001 — bir temsilcinin hatası diğerlerini durdurmasın
+                logger.exception("görüşme analizi daveti gönderilemedi (%s)", rep_id)
+                continue
+        conn.execute(
+            "UPDATE conv_items SET meta = coalesce(meta, '{}'::jsonb) || jsonb_build_object('anlik', %s::text)"
+            " WHERE id = ANY(%s)",
+            (now.isoformat(), ids),
+        )
+        conn.commit()
+        for r in rows:
+            r["meta"] = {**(r.get("meta") or {}), "anlik": now.isoformat()}
+        sent += len(rows)
+    return sent
+
+
+def mark_seen(item_id: int, rep_id: str) -> None:
+    """Temsilci kendi analizini panelde açtı (ilk açılış saklanır)."""
+    with connect() as conn:
+        conn.execute(
+            """
+            UPDATE conv_items SET meta = coalesce(meta, '{}'::jsonb) || jsonb_build_object('goruldu', now()::text)
+            WHERE org_id = %s AND id = %s AND rep_id = %s AND NOT coalesce(meta, '{}'::jsonb) ? 'goruldu'
+            """,
+            (get_org_id(), item_id, rep_id),
+        )
+        conn.commit()
+
+
+def seen_rates(conn: Any) -> list[tuple[str, int, int]]:
+    """Son 7 günde haber verilen analizlerden temsilcinin açtıkları: (ad, açılan, toplam)."""
+    rows = conn.execute(
+        """
+        SELECT coalesce(r.full_name, c.rep_id), count(*) FILTER (WHERE c.meta ? 'goruldu'), count(*)
+        FROM conv_items c LEFT JOIN reps r ON r.org_id = c.org_id AND r.rep_id = c.rep_id
+        WHERE c.org_id = %s AND c.meta ? 'anlik' AND c.occurred_at > now() - interval '7 days'
+        GROUP BY 1 ORDER BY 1
+        """,
+        (get_org_id(),),
+    ).fetchall()
+    return [(str(name), int(seen), int(total)) for name, seen, total in rows]
 
 
 # --- tur sonu ---------------------------------------------------------------------------
 
 
-def summary_text(items: list[dict[str, Any]], base: str, sent: int) -> str | None:
-    """Yöneticiye tur özeti: temsilci ortalamaları ve dikkat isteyen görüşmeler."""
+def summary_text(
+    items: list[dict[str, Any]], base: str, sent: int, seen: list[tuple[str, int, int]] | None = None,
+) -> str | None:
+    """Yöneticiye tur özeti: temsilci ortalamaları, dikkat isteyen görüşmeler, açılma oranı."""
     rows = [i for i in items if (i.get("analysis") or {}).get("analiz_edilebilir")]
     if not rows:
         return None
@@ -261,7 +323,7 @@ def summary_text(items: list[dict[str, Any]], base: str, sent: int) -> str | Non
                 f"• {name} · {i.get('customer') or 'müşteri'} · {i['occurred_at'].astimezone(TZ):%d.%m %H:%M}"
                 f" · {_num(value) if value is not None else '—'} — {why[:160]}",
             ))
-    lines = [f"🎧 Görüşme analizi turu: {len(rows)} görüşme analiz edildi, {sent} analiz temsilciye gönderildi."]
+    lines = [f"🎧 Görüşme analizi turu: {len(rows)} görüşme analiz edildi, {sent} analiz temsilciye haber verildi."]
     lines.append("Ortalama: " + " · ".join(
         f"{name} {_num(sum(v) / len(v))} ({len(v)})" for name, v in sorted(by_rep.items())
     ))
@@ -270,6 +332,8 @@ def summary_text(items: list[dict[str, Any]], base: str, sent: int) -> str | Non
         lines += [text for _, text in sorted(flagged)[:SUMMARY_LIMIT]]
         if len(flagged) > SUMMARY_LIMIT:
             lines.append(f"… ve {len(flagged) - SUMMARY_LIMIT} görüşme daha")
+    if seen:
+        lines.append("Panelde açılan (son 7 gün): " + " · ".join(f"{n} {s}/{t}" for n, s, t in seen))
     lines.append(f"[Görüşme Analizleri]({base}{PANEL_PATH})")
     return "\n".join(lines)
 
@@ -281,8 +345,8 @@ def recipients() -> str:
 
 
 def finish(ids: list[int], *, send: bool = True) -> dict[str, Any]:
-    """Tur sonu: analiz edilen kayıtların haftalık sayılarını yeniler (anlatı yazılmaz) ve
-    yöneticiye özet gönderir. Yalnız koçluk haftaları yenilenir (eski havuz haftaları değil)."""
+    """Tur sonu: analiz edilen kayıtların haftalık sayılarını yeniler (anlatı yazılmaz),
+    temsilcilere tek davet mesajı ve yöneticiye özet gönderir. Yalnız koçluk haftaları yenilenir (eski havuz haftaları değil)."""
     from pusula.block_share import apply_shadow, post_cliq
 
     with connect() as conn:
@@ -293,12 +357,13 @@ def finish(ids: list[int], *, send: bool = True) -> dict[str, Any]:
         }
         for week in sorted(weeks):
             cv.build_weekly(conn, week, narrate=False)
-    sent = sum(1 for i in items if (i.get("meta") or {}).get("anlik"))
-    text = summary_text(items, panel_url(), sent)
+        sent = notify_reps(conn, items, send=send)
+        seen = seen_rates(conn)
+    text = summary_text(items, panel_url(), sent, seen)
     delivered = False
     if send and text:
         to = recipients()
         body, shadow, is_shadow = apply_shadow(text, to)
         post_cliq(body, shadow if is_shadow else to)
         delivered = True
-    return {"analiz": len(items), "hafta": [w.isoformat() for w in sorted(weeks)], "ozet": delivered}
+    return {"analiz": len(items), "haber": sent, "hafta": [w.isoformat() for w in sorted(weeks)], "ozet": delivered}

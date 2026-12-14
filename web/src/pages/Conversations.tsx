@@ -151,6 +151,16 @@ function SpreadScore({ v, spread }: { v: number | null | undefined; spread?: num
 }
 
 /** team: edinme (satış ekibi) ya da elde (müşteriyi elde tutma, SONAR-41'in elde tutma uyarlaması). */
+function linkedItem(): number | null {
+  const id = Number(new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("g"));
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+function clearLinkedItem() {
+  const [path, query] = window.location.hash.split("?");
+  if (query) window.history.replaceState(null, "", path);
+}
+
 export function ConversationsPage({ me, team = "edinme" }: { me: Me; team?: "edinme" | "elde" }) {
   const isAdmin = me.role === "admin";
   const elde = team === "elde";
@@ -160,7 +170,8 @@ export function ConversationsPage({ me, team = "edinme" }: { me: Me; team?: "edi
   const [picked, setPicked] = useState(false);
   const [repFilter, setRepFilter] = useState<string>("");
   const [openRep, setOpenRep] = useState<string | null>(null);
-  const [detailId, setDetailId] = useState<number | null>(null);
+  // Cliq davetindeki bağlantı (#/gorusmeler?g=ID) görüşmeyi doğrudan açar.
+  const [detailId, setDetailId] = useState<number | null>(linkedItem);
   const [guide, setGuide] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   useEffect(() => setListOpen(false), [week]);
@@ -626,7 +637,10 @@ export function ConversationsPage({ me, team = "edinme" }: { me: Me; team?: "edi
           labels={data.score_labels}
           isAdmin={isAdmin}
           isExample={(data.ornek_temsilci ?? []).some((r) => r.ornek?.item_id === detailId)}
-          onClose={() => setDetailId(null)}
+          onClose={() => {
+            setDetailId(null);
+            clearLinkedItem();
+          }}
         />
       ) : null}
     </div>
@@ -1097,8 +1111,9 @@ function SonarGuide({ labels, isAdmin }: { labels: Record<string, string>; isAdm
           <div>
             <h3>Ritim</h3>
             <p>
-              Analiz günde iki kez (09:00 dünün öğleden sonrası, 13:00 o sabah) yapılır, hafta pazartesi kesinleşir. 2 dakikadan uzun her görüşmenin analizi
-              temsilciye Cliq'ten gider, yöneticiye dikkat isteyen görüşmelerin özeti gelir. Haftalık özet ve kanala gönderim
+              Analiz günde iki kez (09:00 dünün öğleden sonrası, 13:00 o sabah) yapılır, hafta pazartesi kesinleşir. Her turda temsilciye Cliq'ten kısa bir haber
+              gider (kaç yeni analiz, ortalama, bağlantı); ayrıntı burada. Yönetici dikkat isteyen görüşmeleri ve
+              temsilcilerin analizlerini açıp açmadığını görür. Haftalık özet ve kanala gönderim
               yöneticinin butonuyladır.
             </p>
           </div>

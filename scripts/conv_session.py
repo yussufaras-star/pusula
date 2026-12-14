@@ -15,9 +15,9 @@ bulut rutini (.claude/skills/gorusme-analizi) analiz eder:
         denetler; hata varsa listeler.
     python scripts/conv_session.py import --dir DIR [--model AD] [--sessiz]
         DIR/out_*.json analizlerini kaydeder. Yalnız hâlâ 'yazildi' olan kayıtlar
-        yazılır; tekrar çalıştırmak güvenli. Son 60 saatteki görüşmenin analizi
-        temsilciye Cliq'ten gider (--sessiz göndermez); sonra haftalık sayılar yenilenir
-        ve yöneticiye tur özeti gider (--sessiz göndermez).
+        yazılır; tekrar çalıştırmak güvenli. Sonra haftalık sayılar yenilenir, son 60
+        saatteki görüşmeler için temsilciye Cliq'ten tek bir davet (ayrıntı panelde) ve
+        yöneticiye tur özeti gider (--sessiz göndermez).
 
 PUSULA_AGENT_TOKEN tanımlıysa veritabanı yerine Pusula'nın HTTPS uçları
 (/api/gorusme-ajani, PUSULA_PANEL_URL) kullanılır; bulut rutini böyle çalışır.
@@ -41,8 +41,8 @@ from dotenv import load_dotenv
 from pusula import conv_agent
 from pusula.config import panel_url
 
-# Bir istekte kaydedilen analiz (Vercel 60 sn; her kayıt Cliq'e de gidebilir).
-SAVE_CHUNK = 6
+# Bir istekte kaydedilen analiz (Vercel 60 sn).
+SAVE_CHUNK = 10
 
 
 class Remote:
@@ -71,12 +71,12 @@ class Remote:
     def pending(self, limit: int | None) -> list[dict[str, Any]]:
         return self._json("GET", f"/bekleyen?limit={limit or 100}")
 
-    def save(self, results: dict[str, Any], model: str, notify: bool) -> dict[str, Any]:
-        if not notify:
-            raise SystemExit("--sessiz yalnız yerelde (bulutta analiz temsilciye gider)")
+    def save(self, results: dict[str, Any], model: str) -> dict[str, Any]:
         return self._json("POST", "/kaydet", {"results": results, "model": model})
 
     def finish(self, ids: list[int], send: bool) -> dict[str, Any]:
+        if not send:
+            raise SystemExit("--sessiz yalnız yerelde (bulutta tur sonu Cliq'e gider)")
         return self._json("POST", "/bitti", {"ids": ids})
 
 
@@ -87,8 +87,8 @@ class Local:
     def pending(self, limit: int | None) -> list[dict[str, Any]]:
         return conv_agent.pending(limit)
 
-    def save(self, results: dict[str, Any], model: str, notify: bool) -> dict[str, Any]:
-        return conv_agent.save(results, model, notify=notify)
+    def save(self, results: dict[str, Any], model: str) -> dict[str, Any]:
+        return conv_agent.save(results, model)
 
     def finish(self, ids: list[int], send: bool) -> dict[str, Any]:
         return conv_agent.finish(ids, send=send)
@@ -132,17 +132,17 @@ def check(file: Path, batch: Path | None = None) -> list[str]:
 
 
 def import_dir(api: Remote | Local, folder: Path, model: str, notify: bool) -> dict[str, Any]:
-    report: dict[str, Any] = {"yazildi": [], "atlandi": [], "hatali": {}, "gonderildi": []}
+    report: dict[str, Any] = {"yazildi": [], "atlandi": [], "hatali": {}}
     for file in sorted(folder.glob("out_*.json")):
         results = json.loads(file.read_text(encoding="utf-8"))
         keys = list(results)
         for start in range(0, len(keys), SAVE_CHUNK):
-            part = api.save({k: results[k] for k in keys[start : start + SAVE_CHUNK]}, model, notify)
-            for key in ("yazildi", "atlandi", "gonderildi"):
+            part = api.save({k: results[k] for k in keys[start : start + SAVE_CHUNK]}, model)
+            for key in ("yazildi", "atlandi"):
                 report[key] += part[key]
             report["hatali"].update(part["hatali"])
     report["tur"] = api.finish(report["yazildi"], notify) if report["yazildi"] else None
-    return {**report, **{k: len(report[k]) for k in ("yazildi", "atlandi", "gonderildi")}}
+    return {**report, **{k: len(report[k]) for k in ("yazildi", "atlandi")}}
 
 
 def main() -> int:
