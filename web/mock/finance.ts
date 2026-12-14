@@ -446,6 +446,20 @@ export function mockFinance(method: string, url: string): unknown {
       faaliyet_gider: 24_200, tahakkuk: devam ? 9_000 : 0, favok: 28_800, amortisman: 100, faaliyet_kari: 28_700, finansman: 50,
       vergi_oncesi: 28_650, vergi_orani: 0.21, vergi_yapisi: "C-Corp", vergi: 6_016.5, odenen_vergi: 0,
       kategorisiz: [], gider: 32_166.5, kar: 22_633.5, kur_eksik: [],
+      sirketler: [{ id: "llc", ad: "LLC", ulke: "US" }, { id: "tr", ad: "TR", ulke: "TR" }], brut_kar: 53_000,
+      tablo: [
+        { ad: "Hasılat", not: "", tur: "baslik", seviye: 0, git: null, sirket: {}, toplam: null, bolum: null, ust: null, alt: false, ozet: null },
+        { ad: "Hizmet satışları", not: "", tur: "satir", seviye: 0, git: null, sirket: { llc: 0, tr: 39300 }, toplam: 39300, bolum: 0, ust: null, alt: false, ozet: null },
+        { ad: "Platform ürün satışları", not: "", tur: "satir", seviye: 0, git: null, sirket: { llc: 15500, tr: 0 }, toplam: 15500, bolum: 0, ust: null, alt: false, ozet: null },
+        { ad: "Brüt hasılat", not: "", tur: "ara", seviye: 0, git: null, sirket: { llc: 15500, tr: 39300 }, toplam: 54800, bolum: null, ust: null, alt: false, ozet: null },
+        { ad: "Net hasılat", not: "", tur: "ara", seviye: 0, git: null, sirket: { llc: 15500, tr: 37500 }, toplam: 53000, bolum: null, ust: null, alt: false, ozet: null },
+        { ad: "Faaliyet giderleri", not: "", tur: "baslik", seviye: 0, git: null, sirket: {}, toplam: null, bolum: null, ust: null, alt: false, ozet: { sirket: { llc: -12000, tr: -12200 }, toplam: -24200 } },
+        { ad: "Personel", not: "", tur: "satir", seviye: 0, git: null, sirket: { llc: -12000, tr: -9000 }, toplam: -21000, bolum: 5, ust: null, alt: true, ozet: null },
+        { ad: "Net maaş", not: "", tur: "satir", seviye: 1, git: null, sirket: { llc: -12000, tr: 0 }, toplam: -12000, bolum: 5, ust: 6, alt: false, ozet: null },
+        { ad: "Yazılım", not: "", tur: "satir", seviye: 0, git: null, sirket: { llc: 0, tr: -3200 }, toplam: -3200, bolum: 5, ust: null, alt: false, ozet: null },
+        { ad: "Faaliyet kârı", not: "", tur: "ara", seviye: 0, git: null, sirket: { llc: 3500, tr: 25300 }, toplam: 28800, bolum: null, ust: null, alt: false, ozet: null },
+        { ad: "Net kâr", not: "", tur: "son", seviye: 0, git: null, sirket: { llc: 2765, tr: 19868 }, toplam: 22633, bolum: null, ust: null, alt: false, ozet: null },
+      ],
     };
   }
   if (path === "/api/finance/overview") {

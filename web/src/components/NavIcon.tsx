@@ -14,6 +14,7 @@ const PATHS: Record<string, string[]> = {
   "finans/genel": ["M4 4h7v7H4z", "M13 4h7v7h-7z", "M4 13h7v7H4z", "M13 13h7v7h-7z"],
   "finans/seyir": ["M6 3h11a2 2 0 0 1 2 2v16H8a2 2 0 0 1-2-2z", "M6 19a2 2 0 0 1 2-2h11", "m10 8 1.5 1.5L15 6", "M10 13h5"],
   "finans/uyarilar": ["M6 16V11a6 6 0 0 1 12 0v5l2 2H4z", "M10 21h4"],
+  "finans/gelir": ["M3 17l6-6 4 4 8-8", "M15 7h6v6"],
   "finans/akis": ["M4 8h14l-3-3", "M20 16H6l3 3"],
   "finans/projeksiyon": ["M4 6h16v14H4z", "M4 10h16", "M9 3v5", "M15 3v5"],
   "finans/karlilik": ["M19 5 5 19", "M7 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z", "M17 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z"],

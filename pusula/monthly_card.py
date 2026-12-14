@@ -33,7 +33,7 @@ def title(r: dict[str, Any]) -> str:
 
 def link(r: dict[str, Any]) -> str:
     """Panelde o ayın gelir tablosu."""
-    return f"{panel_url()}/#/finans/genel?ay={r['month']}"
+    return f"{panel_url()}/#/finans/gelir?ay={r['month']}"
 
 
 def comment(r: dict[str, Any]) -> str:
