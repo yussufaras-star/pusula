@@ -64,6 +64,20 @@ def test_statement_multi_step_by_company() -> None:
     assert names.index("Brüt kâr") < names.index("Personel") < names.index("Faaliyet kârı") < names.index("Net kâr") < names.index("FAVÖK")
 
 
+def test_outline_sections_collapse() -> None:
+    _, lines = _statement()
+    rows = monthly.outline(lines)
+    by = {r["ad"]: r for r in rows}
+    head = {r["ad"]: i for i, r in enumerate(rows) if r["tur"] == "baslik"}
+    # Bölüm ilk ara toplama kadar; sonrası (KDV, vergi) hep görünür
+    assert by["Hizmet satışları"]["bolum"] == head["Hasılat"] and by["KDV1 (aylık KDV)"]["bolum"] is None
+    assert by["Maaş"]["ust"] == rows.index(by["Personel"]) and by["Personel"]["alt"] is True
+    # Hasılat toplamı Brüt hasılatla aynı: başlıkta yazılmaz; giderlerin toplamı yazılır
+    assert rows[head["Hasılat"]]["ozet"] is None
+    assert rows[head["Satışların maliyeti"]]["ozet"]["toplam"] == -1200.0
+    assert rows[head["Faaliyet giderleri"]]["ozet"]["toplam"] == -1200.0
+
+
 def test_split_by_weights_and_merge_groups() -> None:
     from decimal import Decimal as D
 
@@ -88,11 +102,13 @@ def test_monthly_card_renders_rows_and_title() -> None:
         "sirketler": [{"id": "llc", "ad": "LLC", "ulke": "US"}, {"id": "tr", "ad": "TR", "ulke": "TR"}], "tablo": lines,
         "net_hasilat": 3450, "brut_kar": 2750, "favok": 1550, "kar": 1550, "tahakkuk": 400, "kategorisiz": [],
     }
+    r["tablo"] = monthly.outline(r["tablo"])
     html = monthly_card.render_html(r)
     assert monthly_card.title(r) == "Gelir tablosu · Aralık 2026 (devam ediyor)"
-    assert "Konsolide" in html and "Brüt kâr" in html and "Kargo etiket maliyeti" in html and "$2,5 bin" in html
-    # alt kırılımlar yalnız panelde
-    assert "Premium" not in html and "Maaş" not in html
+    assert "Konsolide" in html and "Brüt kâr" in html and "Satışların maliyeti" in html and "$2,5 bin" in html
+    # kapalı özet: bölüm satırları ve alt kırılımlar yalnız panelde, mesajda panel bağlantısı
+    assert "Premium" not in html and "Maaş" not in html and "Kargo etiket maliyeti" not in html
+    assert monthly_card.comment(r).endswith("/#/finans/genel?ay=2026-12")
     assert "%80" in html and "%45" in html and "tahmini" in html
 
 

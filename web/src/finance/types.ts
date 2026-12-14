@@ -1028,6 +1028,12 @@ export interface StatementLine {
   git: string | null;
   sirket: Partial<Record<CompanyId, number>>;
   toplam: number | null;
+  /** Açılır düzen: ait olduğu bölüm başlığının sırası, alt kırılımın ana satırı, alt kırılımı var mı */
+  bolum: number | null;
+  ust: number | null;
+  alt: boolean;
+  /** Bölüm başlığında kapalıyken gösterilen toplam (ara toplamla aynıysa yok) */
+  ozet: { sirket: Partial<Record<CompanyId, number>>; toplam: number } | null;
 }
 
 export interface MonthlyResult {

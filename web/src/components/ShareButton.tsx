@@ -10,19 +10,22 @@ const SKIP = "[data-share-skip], .link-btn, .cm-orphans";
  * [data-share] kartını çeker; panel eylemleri (bağlantı butonları vb.) görselde yer almaz.
  * donem: haftalık kartın haftası; sunucu gönderimi kaydeder (otomatik iş tekrar göndermez).
  * finans: finans paneli kartı; sunucu yalnız #headquarters kanalına gönderir.
- * buyuk: uzun tablolu kart; görsel sabit genişlikte ve büyük yazıyla çekilir (Cliq'te okunur kalsın). */
+ * buyuk: uzun tablolu kart; görsel sabit genişlikte ve büyük yazıyla çekilir (Cliq'te okunur kalsın).
+ * link: finans mesajına eklenecek panel yolu ("#/finans/…"); ayrıntı panelde açılır. */
 export function ShareButton({
   kart,
   baslik,
   donem,
   finans,
   buyuk,
+  link,
 }: {
   kart: string;
   baslik: string;
   donem?: string;
   finans?: boolean;
   buyuk?: boolean;
+  link?: string;
 }) {
   const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
   const [error, setError] = useState("");
@@ -52,7 +55,7 @@ export function ShareButton({
       } finally {
         card.classList.remove("share-big");
       }
-      if (finans) await api("/api/finance/share-card", { method: "POST", body: JSON.stringify({ kart, baslik, png }) });
+      if (finans) await api("/api/finance/share-card", { method: "POST", body: JSON.stringify({ kart, baslik, png, link }) });
       else await api("/api/share-card", { method: "POST", body: JSON.stringify({ kart, baslik, png, donem }) });
       setState("done");
       window.setTimeout(() => setState("idle"), 4000);

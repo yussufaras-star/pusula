@@ -275,6 +275,36 @@ def statement(
     return lines
 
 
+def outline(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Tablonun açılır düzeni (panel ve Cliq görseli aynı kural): her satıra 'bolum' (ait olduğu bölüm
+    başlığının sırası) ve 'ust' (alt kırılımın ana satırı) eklenir. Bölüm, başlıktan ilk ara toplama kadar
+    sürer; sonrasındaki satırlar (KDV, finansman, vergi) her zaman görünür. Başlığa 'ozet' yazılır: bölümün
+    ana satırlarının toplamı, hemen arkasındaki ara toplamla aynıysa (Hasılat → Brüt hasılat) yazılmaz."""
+    out = [dict(line, bolum=None, ust=None, alt=False, ozet=None) for line in lines]
+    sec = parent = None
+    for i, line in enumerate(out):
+        if line["tur"] == "baslik":
+            sec, parent = i, None
+        elif line["tur"] != "satir":
+            sec = parent = None
+        elif line["seviye"]:
+            line["bolum"], line["ust"] = sec, parent
+            if parent is not None:
+                out[parent]["alt"] = True
+        else:
+            line["bolum"], parent = sec, i
+    for i, head in enumerate(out):
+        if head["tur"] != "baslik":
+            continue
+        rows = [line for line in out if line["bolum"] == i and line["ust"] is None]
+        after = next((line for line in out[i + 1:] if line["tur"] != "satir"), None)
+        total = round(sum(line["toplam"] for line in rows), 2)
+        if rows and not (after and after["tur"] == "ara" and abs(after["toplam"] - total) < 1):
+            companies = {c for line in rows for c in line["sirket"]}
+            head["ozet"] = {"sirket": {c: round(sum(line["sirket"].get(c, 0.0) for line in rows), 2) for c in companies}, "toplam": total}
+    return out
+
+
 def _merge_groups(by_company: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
     """Şirket başına gider gruplarını tek listede birleştirir: grup ve satır başına şirket tutarları."""
     order = [name for name, _ in EXPENSE_GROUPS] + [GENERAL]
@@ -480,7 +510,7 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
     return {
         "month": a.isoformat()[:7], "from": a, "until": b, "devam": ongoing,
         "sirketler": [{"id": c.id, "ad": label[c.id], "ulke": c.country} for c in companies],
-        "tablo": lines,
+        "tablo": outline(lines),
         "hizmet": {
             "satirlar": [{"ad": r["ad"], "adet": r["adet"], "tl": q(r["tl"]), "usd": q(r["usd"])} for r in services],
             "yurtdisi": q(tot("yurtdisi")), "iade": q(tot("hizmet_iade")), "toplam": q(service_total), "tr_tahsilat": q(tr_cash),
