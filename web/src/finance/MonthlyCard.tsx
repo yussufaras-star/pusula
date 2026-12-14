@@ -3,7 +3,7 @@ import { useState } from "react";
 import { ShareButton } from "../components/ShareButton";
 import { day, money } from "./format";
 import type { MonthlyResult, Scope, StatementLine } from "./types";
-import { useFin } from "./ui";
+import { linkParams, useFin } from "./ui";
 
 const monthLong = new Intl.DateTimeFormat("tr-TR", {
   month: "long",
@@ -25,9 +25,18 @@ const ROW_CLASS: Record<StatementLine["tur"], string> = {
 };
 
 /** Gelir tablosu: çok adımlı (hasılat → brüt kâr → faaliyet kârı → net kâr), şirket sütunları ve konsolide.
- *  İçinde bulunulan ay "devam ediyor"; önceki aylara ‹ › ile geçilir. */
+ *  Bölümler ve gruplar kapalı açılır, tıklayınca açılır; Cliq'e her zaman kapalı hali gider.
+ *  İçinde bulunulan ay "devam ediyor"; önceki aylara ‹ › ile geçilir (Cliq bağlantısı ?ay= ile ayı açar). */
 export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
-  const [pick, setPick] = useState<string | null>(null);
+  const [pick, setPick] = useState<string | null>(() => (/^\d{4}-\d{2}$/.test(linkParams().get("ay") ?? "") ? linkParams().get("ay") : null));
+  const [open, setOpen] = useState<Set<number>>(new Set());
+  const toggle = (i: number) =>
+    setOpen((s) => {
+      const n = new Set(s);
+      if (n.has(i)) n.delete(i);
+      else n.add(i);
+      return n;
+    });
   const { data, error } = useFin<MonthlyResult>(`/api/finance/monthly${pick ? `?month=${pick}` : ""}`, tick);
   if (!data) return error ? <div className="banner error">Gelir tablosu alınamadı: {error.message}</div> : null;
   const h = data.hizmet;
@@ -97,10 +106,10 @@ export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
           <span className={`badge ${data.devam ? "warning" : "neutral"}`}>{data.devam ? `devam ediyor · ${day(data.until)} itibarıyla` : "ay kapandı"}</span>
           <span className="hint">şirket bazında ve konsolide · USD</span>
           <div className="spacer" />
-          <ShareButton finans buyuk kart="aylik-sonuc" baslik={title} />
+          <ShareButton finans buyuk kart="aylik-sonuc" baslik={title} link={`#/finans/genel?ay=${data.month}`} />
         </div>
         <div className="card-body">
-          <p className="muted fin-purpose">Bu ay işimiz kâr etti mi? Satıcı cüzdan parası gelir sayılmaz; ürünlerde yalnız bize kalan marj, mağaza ve kargoda satışın tamamı gelir, maliyeti satışların maliyetinde.</p>
+          <p className="muted fin-purpose">Bu ay işimiz kâr etti mi? Satıcı cüzdan parası gelir sayılmaz; ürün, mağaza ve kargoda satışın tamamı gelir, maliyeti satışların maliyetinde.</p>
           <div className="table-wrap">
             <table className="board fin-table fin-statement">
               <thead>
@@ -117,18 +126,45 @@ export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
               <tbody>
                 {data.tablo.map((l, i) => {
                   if (l.tur === "baslik") {
+                    // Kapalıyken bölümün toplamı başlıkta; Cliq görselinde (share-big) hep kapalı hali
+                    const o = l.ozet;
                     return (
-                      <tr key={i} className={ROW_CLASS.baslik}>
-                        <td colSpan={cols.length + 2}>{l.ad}</td>
+                      <tr key={i} className={`${ROW_CLASS.baslik} fin-st-toggle ${open.has(i) ? "fin-st-open" : ""}`} onClick={() => toggle(i)} title={open.has(i) ? "Kapat" : "Aç"}>
+                        <td colSpan={o ? 1 : cols.length + 2}>
+                          <span className="fin-st-caret" data-share-skip>
+                            {open.has(i) ? "▾" : "▸"}
+                          </span>
+                          {l.ad}
+                        </td>
+                        {o
+                          ? [...cols.map((c) => o.sirket[c.id]), o.toplam].map((v, k) => (
+                              <td key={k} className={`num fin-st-sum ${k === cols.length ? "fin-st-cons" : ""}`}>
+                                {cell(v)}
+                              </td>
+                            ))
+                          : null}
                       </tr>
                     );
                   }
-                  const to = href(l.git);
+                  // Kapalı bölümün ya da kapalı grubun satırı gizli; Cliq görseline hiç girmez
+                  const hidden = (l.bolum != null && !open.has(l.bolum)) || (l.ust != null && !open.has(l.ust));
+                  const detail = l.bolum != null || l.ust != null;
+                  const to = l.alt ? null : href(l.git);
                   const strong = l.tur === "ara" || l.tur === "son";
-                  const cls = [ROW_CLASS[l.tur], l.seviye ? "fin-st-sub" : "", to ? "fin-go" : ""].filter(Boolean).join(" ");
+                  const cls = [
+                    ROW_CLASS[l.tur],
+                    l.seviye ? "fin-st-sub" : "",
+                    to || l.alt ? "fin-go" : "",
+                    hidden ? "fin-st-hidden" : "",
+                    detail ? "fin-st-detail" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ");
+                  const click = l.alt ? () => toggle(i) : to ? () => (window.location.hash = to) : undefined;
                   return (
-                    <tr key={i} className={cls || undefined} onClick={to ? () => (window.location.hash = to) : undefined} title={to ? "Ayrıntıyı aç" : undefined}>
+                    <tr key={i} className={cls || undefined} onClick={click} title={l.alt ? (open.has(i) ? "Kapat" : "Kırılımı aç") : to ? "Ayrıntıyı aç" : undefined}>
                       <td>
+                        {l.alt ? <span className="fin-st-caret">{open.has(i) ? "▾" : "▸"}</span> : null}
                         {strong ? <strong>{l.ad}</strong> : l.ad}
                         {l.not ? <span className="muted"> · {l.not}</span> : null}
                       </td>
@@ -149,17 +185,6 @@ export function MonthlyCard({ tick, scope }: { tick: number; scope: Scope }) {
               </tbody>
             </table>
           </div>
-          <p className="muted fin-note">
-            {data.devam && data.tahakkuk
-              ? `Ay sürüyor: maaş ve düzenli giderler henüz ödenmemiş olsa da geçen günlerin payıyla, her şirkette ayrı yazıldı (${money(data.tahakkuk)} tahmini). `
-              : ""}
-            {data.odenen_vergi ? `Bu ay ödenen ${money(data.odenen_vergi)} kurumlar / geçici vergi gider sayılmadı, tahmini vergiye dahil. ` : ""}
-            Konsolide, şirketlerin toplamıdır; şirketler arası para hareketi aktarımdır, gelir ya da gider değildir. Şirketler arası hizmet
-            bedeli henüz yazılmıyor: grup için çalışan ekibin maliyeti onu ödeyen şirkette kalır (ör. GmbH'deki destek ekibi), bu yüzden
-            şirket kârları gerçek katkıyı tam yansıtmaz. Kargo geliri etiketi ödeyen şirkete (DHL → GmbH) maliyet payıyla bölünür. Giderler
-            niteliğine göre sınıflanır. Vergi her şirketin kendi kârına kendi oranıyla tahmindir; zarar eden şirket vergi ödemez, kesin
-            vergi beyanda.
-          </p>
         </div>
       </section>
     </div>

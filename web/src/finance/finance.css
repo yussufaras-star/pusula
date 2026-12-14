@@ -486,6 +486,38 @@
   color: var(--muted);
   font-style: italic;
 }
+/* Açılır kapanır: başlık ve gruplar tıklanınca açılır; kapalıyken bölüm toplamı başlıkta */
+.fin-statement tr.fin-st-toggle {
+  cursor: pointer;
+}
+.fin-statement tr.fin-st-toggle:hover td {
+  color: var(--ink);
+}
+.fin-statement tr.fin-st-head td.fin-st-sum {
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-2);
+}
+.fin-statement tr.fin-st-open td.fin-st-sum {
+  visibility: hidden;
+}
+.fin-st-caret {
+  display: inline-block;
+  width: 14px;
+  color: var(--muted);
+}
+.fin-statement tr.fin-st-hidden {
+  display: none;
+}
+/* Cliq görseli her zaman kapalı özet */
+.share-big .fin-statement tr.fin-st-detail {
+  display: none;
+}
+.share-big .fin-statement tr.fin-st-open td.fin-st-sum {
+  visibility: visible;
+}
 
 /* --- genel bakış (premium düzen): büyük nakit + yan kart, aylık KPI şeridi ------------------- */
 

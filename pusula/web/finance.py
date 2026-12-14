@@ -1261,6 +1261,8 @@ class FinanceShareBody(BaseModel):
     kart: str = Field(min_length=1, max_length=60)
     baslik: str = Field(min_length=1, max_length=160)
     png: str  # base64
+    # Mesaja eklenecek panel yolu (ör. "#/finans/genel?ay=2026-12"); kartın ayrıntısı panelde açılır
+    link: str | None = Field(default=None, max_length=200, pattern=r"^#/finans/[a-z0-9/?=&_-]*$")
 
 
 @router.post("/share-card")
@@ -1275,7 +1277,12 @@ def finance_share_card(body: FinanceShareBody) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=f"Görsel geçersiz: {exc}") from exc
     slug = "".join(c for c in body.kart.lower() if c.isalnum() or c == "-")[:40] or "kart"
     try:
-        ids = post_channel_image(data, f"finans-{slug}.png", f"{body.baslik} · {_now():%d.%m %H:%M}", channel=FINANCE_CHANNEL)
+        from pusula.config import panel_url
+
+        text = f"{body.baslik} · {_now():%d.%m %H:%M}"
+        if body.link:
+            text += f"\nAyrıntı: {panel_url()}/{body.link}"
+        ids = post_channel_image(data, f"finans-{slug}.png", text, channel=FINANCE_CHANNEL)
     except Exception as exc:  # noqa: BLE001 — Cliq hatası kullanıcıya dönsün
         raise HTTPException(status_code=502, detail=f"Cliq'e gönderilemedi: {exc}") from exc
     return {"ok": True, "channel": FINANCE_CHANNEL, "message_ids": ids}

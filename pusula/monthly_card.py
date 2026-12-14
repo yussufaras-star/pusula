@@ -1,6 +1,7 @@
 """Gelir tablosu kartı (Finans > Genel'deki net hasılat → FAVÖK → net kâr) görseli: HTML → PNG.
 
-Sabah işi Cliq'e bunu gönderir; paneldeki tablonun ana satırları (alt kırılımlar panelde), aynı sıra.
+Sabah işi Cliq'e bunu gönderir: paneldeki tablonun kapalı hali (bölüm toplamları ve ara toplamlar);
+ayrıntı için mesajda panel bağlantısı var.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from typing import Any
 
 from pusula.ceo_card import BAD, GOOD, INK, MUTED, WIDTH, render_png  # noqa: F401 — render_png dışarı açılır
 from pusula.ceo_summary import _MONTHS
+from pusula.config import panel_url
 from pusula.finance_summary import usd
 
 HEAD = "linear-gradient(120deg, #0d3b36 0%, #12806f 100%)"
@@ -29,6 +31,16 @@ def title(r: dict[str, Any]) -> str:
     return f"Gelir tablosu · {month_name(r)}{' (devam ediyor)' if r['devam'] else ''}"
 
 
+def link(r: dict[str, Any]) -> str:
+    """Panelde o ayın gelir tablosu."""
+    return f"{panel_url()}/#/finans/genel?ay={r['month']}"
+
+
+def comment(r: dict[str, Any]) -> str:
+    """Cliq mesajı: başlık ve ayrıntı bağlantısı (bölümler panelde tıklanınca açılır)."""
+    return f"{title(r)}\nAyrıntı (başlıklara tıklayınca açılır): {link(r)}"
+
+
 def _cell(v: float | None, strong: bool) -> str:
     text = usd(v) if v else "—"
     color = f' style="color:{BAD}"' if strong and v and v < 0 else ""
@@ -36,15 +48,20 @@ def _cell(v: float | None, strong: bool) -> str:
 
 
 def statement_rows(r: dict[str, Any]) -> tuple[list[str], str]:
-    """Tablo satırları (alt kırılımlar hariç: kartta ana kalemler) ve sütun başlıkları; paneldeki sırayla."""
+    """Tablonun kapalı hali ve sütun başlıkları: bölüm başlığı toplamıyla, ara toplamlar ve bölüm dışı satırlar."""
     cos = r["sirketler"]
     head = "<tr class=hd><td></td>" + "".join(f'<td class="num">{escape(c["ad"])}</td>' for c in cos) + '<td class="num">Konsolide</td></tr>'
     rows = []
     for line in r["tablo"]:
-        if line["seviye"]:
+        if line.get("bolum") is not None or line.get("ust") is not None or line["seviye"]:
             continue
         if line["tur"] == "baslik":
-            rows.append(f'<tr class="sec"><td colspan="{len(cos) + 2}">{escape(line["ad"])}</td></tr>')
+            if line.get("ozet"):
+                o = line["ozet"]
+                cells = "".join(_cell(o["sirket"].get(c["id"]), False) for c in cos) + _cell(o["toplam"], False)
+                rows.append(f'<tr class="sec"><td>{escape(line["ad"])}</td>{cells}</tr>')
+            else:
+                rows.append(f'<tr class="sec"><td colspan="{len(cos) + 2}">{escape(line["ad"])}</td></tr>')
             continue
         strong = line["tur"] in ("ara", "son")
         lab = f"<b>{escape(line['ad'])}</b>" if strong else escape(line["ad"])
@@ -65,12 +82,6 @@ def render_html(r: dict[str, Any]) -> str:
 
     est = " (tahmini)" if r["devam"] else ""
     rows, head = statement_rows(r)
-    accrual = ""
-    if r["devam"] and r.get("tahakkuk"):
-        accrual = f"Ay sürüyor: maaş ve düzenli giderler geçen günlerin payıyla, her şirkette ayrı yazıldı ({usd(r['tahakkuk'])} tahmini). "
-    loose = ""
-    if r["kategorisiz"]:
-        loose = "Kategorisiz en büyükler: " + ", ".join(f"{escape(k['ad'])} ({usd(k['usd'])})" for k in r["kategorisiz"]) + ". İhtiyatlı olarak gider sayılır."
     kar_color = GOOD if r["kar"] >= 0 else BAD
     return f"""<!doctype html><html lang="tr"><head><meta charset="utf-8"><style>
 * {{ box-sizing: border-box; }}
@@ -91,6 +102,7 @@ td {{ padding: 5px 0; border-bottom: 1px solid #f0f2f6; vertical-align: top; }}
 tr:last-child td {{ border-bottom: 0; }}
 tr.hd td {{ font-size: 11.5px; font-weight: 700; color: {MUTED}; }}
 tr.sec td {{ padding-top: 14px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: {MUTED}; }}
+tr.sec td.num {{ font-size: 13px; letter-spacing: 0; text-transform: none; color: {INK}; }}
 tr.sub-row td {{ background: #f6f8fb; }}
 tr.total td {{ border-top: 2px solid {INK}; }}
 tr.memo td {{ color: {MUTED}; font-style: italic; }}
@@ -110,7 +122,7 @@ td.num:last-child {{ background: #f1f4f9; padding-right: 6px; }}
       <div class="kpi"><div class="v">{usd(r["kar"], sign=True)}</div><div class="l">net kâr{est} · marj {pct(r["kar"])}</div></div>
     </div>
   </div>
-  <div class="note" style="padding:12px 28px 0;margin:0">Bu ay işimiz kâr etti mi? Satıcı cüzdan parası gelir sayılmaz; ürünlerde yalnız bize kalan marj, mağaza ve kargoda satışın tamamı gelir.</div>
-  <div class="section"><table>{head}{"".join(rows)}</table>{f'<div class="note">{accrual}{loose}</div>' if accrual or loose else ""}</div>
-  <div class="foot" style="border-top:3px solid {kar_color}">Tutarlar USD, işlem gününün kuruyla. Konsolide = şirketlerin toplamı; şirketler arası hizmet bedeli henüz yazılmıyor. Vergi her şirkete kendi oranıyla · Pusula</div>
+  <div class="note" style="padding:12px 28px 0;margin:0">Bu ay işimiz kâr etti mi? Satıcı cüzdan parası gelir sayılmaz; ürün, mağaza ve kargoda satışın tamamı gelir, maliyeti satışların maliyetinde.</div>
+  <div class="section"><table>{head}{"".join(rows)}</table></div>
+  <div class="foot" style="border-top:3px solid {kar_color}">Tutarlar USD · ayrıntı Pusula'da, başlıklara tıklayınca açılır</div>
 </div></body></html>"""

@@ -63,7 +63,7 @@ def main() -> int:
         result = monthly.month_result(conn, load_fx(conn, last.replace(day=1)), last, last)
         png = monthly_card.render_png(monthly_card.render_html(result))
         try:
-            post_channel_image(png, f"aylik-sonuc-{today}.png", monthly_card.title(result), channel=args.channel)
+            post_channel_image(png, f"aylik-sonuc-{today}.png", monthly_card.comment(result), channel=args.channel)
         except Exception as exc:  # noqa: BLE001 — kanal reddederse yöneticiye haber ver
             logging.exception("Kanala gönderilemedi")
             post_cliq(
