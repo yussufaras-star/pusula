@@ -19,7 +19,16 @@ export interface TabDef {
   embed?: boolean;
   // Menüde bölümü yerine Yönetim altında (ayar niteliğinde).
   admin?: boolean;
+  // Finansta menü grubu: üç temel tablo bir arada, diğer araçlar altta.
+  group?: FinanceGroup;
 }
+
+export type FinanceGroup = "tablolar" | "diger";
+
+export const GROUP_LABEL: Record<FinanceGroup, string> = {
+  tablolar: "Temel tablolar",
+  diger: "Diğer",
+};
 
 export type SalesPart = "edinme" | "elde";
 
@@ -57,12 +66,13 @@ export const TABS: Record<Area, TabDef[]> = {
     { key: "finans/genel", route: "finans/genel", label: "Genel" },
     { key: "finans/seyir", route: "finans/seyir", label: "Seyir defteri" },
     { key: "finans/uyarilar", route: "finans/uyarilar", label: "Uyarılar", under: "finans/genel", embed: true },
-    { key: "finans/akis", route: "finans/akis", label: "Nakit akış tablosu", nav: "Nakit", sub: "Nakit akış tablosu" },
-    { key: "finans/karlilik", route: "finans/karlilik", label: "Kârlılık" },
+    { key: "finans/gelir", route: "finans/gelir", label: "Gelir tablosu", group: "tablolar" },
+    { key: "finans/akis", route: "finans/akis", label: "Nakit akış tablosu", sub: "Nakit akış tablosu", group: "tablolar" },
     { key: "finans/projeksiyon", route: "finans/projeksiyon", label: "Ödeme planı", under: "finans/akis", sub: "Ödeme planı" },
-    { key: "finans/bilanco", route: "finans/bilanco", label: "Bilanço" },
-    { key: "finans/vergi", route: "finans/vergi", label: "Vergi" },
-    { key: "finans/personel", route: "finans/personel", label: "Maaş & prim" },
+    { key: "finans/bilanco", route: "finans/bilanco", label: "Bilanço", group: "tablolar" },
+    { key: "finans/karlilik", route: "finans/karlilik", label: "Kârlılık", group: "diger" },
+    { key: "finans/vergi", route: "finans/vergi", label: "Vergi", group: "diger" },
+    { key: "finans/personel", route: "finans/personel", label: "Maaş & prim", group: "diger" },
     { key: "finans/hesaplar", route: "finans/hesaplar", label: "Hesaplar", nav: "Finans hesapları", admin: true },
   ],
 };

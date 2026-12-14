@@ -499,7 +499,7 @@ const ME: Me = {
 
 // Kullanıcılar ve yetkiler: uydurma ekip (gerçek kişi yok).
 const SALES_KEYS = ["satis/genel", "satis/canli", "satis/karsilastir", "satis/pano", "satis/raporlar", "satis/gorusmeler", "satis/ceo"];
-const FIN_KEYS = ["genel", "uyarilar", "akis", "karlilik", "projeksiyon", "bilanco", "vergi", "personel", "hesaplar"].map((t) => `finans/${t}`);
+const FIN_KEYS = ["genel", "seyir", "uyarilar", "gelir", "akis", "karlilik", "projeksiyon", "bilanco", "vergi", "personel", "hesaplar"].map((t) => `finans/${t}`);
 const userRow = (email: string, full_name: string, category: string, role: "rep" | "admin", perms: string[] | null, effective: string[], extra = {}) => ({
   email, rep_id: email, full_name, category, role, perms, effective, active: true, ana: false,
   kaynak: "panel", updated_at: "2026-11-20T09:12:00+03:00", must_change: false, ...extra,

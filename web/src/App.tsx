@@ -17,7 +17,7 @@ import { RetentionPage } from "./pages/Retention";
 import { SalesOverviewPage } from "./pages/SalesOverview";
 import { TicketsPage } from "./pages/Tickets";
 import { UsersPage } from "./pages/Users";
-import { AREA_LABEL, PART_LABEL, SUPPORT_ROUTE, TABS, USERS_KEY, tabOf, type Area, type SalesPart, type TabDef } from "./perms";
+import { AREA_LABEL, GROUP_LABEL, PART_LABEL, SUPPORT_ROUTE, TABS, USERS_KEY, tabOf, type Area, type FinanceGroup, type SalesPart, type TabDef } from "./perms";
 import type { Me } from "./types";
 
 // Pusula iki bölümdür: satış operasyonu ve finans operasyonu. Kişi yalnız
@@ -191,7 +191,8 @@ export function App() {
   const adminTabs = TABS.finans.filter((t) => t.admin && perms.has(t.key));
 
   // Menü: ana başlık bölüm (satış / finans operasyonu); satışın altında önce kısımsız Genel,
-  // sonra iki kısım (müşteri edinme, müşteriyi elde tutma) alt başlıkla durur.
+  // sonra iki kısım (müşteri edinme, müşteriyi elde tutma) alt başlıkla durur. Finansta Genel ve
+  // Seyir defterinden sonra üç temel tablo (gelir, nakit akış, bilanço) bir arada, kalanlar "Diğer".
   const sections: { area: Area; parts: { id: string; title: string | null; tabs: TabDef[] }[] }[] = [
     {
       area: "satis" as Area,
@@ -204,7 +205,17 @@ export function App() {
         })),
       ],
     },
-    { area: "finans" as Area, parts: [{ id: "finans", title: null, tabs: TABS.finans.filter(inMenu) }] },
+    {
+      area: "finans" as Area,
+      parts: [
+        { id: "finans", title: null, tabs: TABS.finans.filter((t) => !t.group && inMenu(t)) },
+        ...(["tablolar", "diger"] as FinanceGroup[]).map((g) => ({
+          id: `finans-${g}`,
+          title: GROUP_LABEL[g],
+          tabs: TABS.finans.filter((t) => t.group === g && inMenu(t)),
+        })),
+      ],
+    },
   ]
     .map((s) => ({ ...s, parts: s.parts.filter((p) => p.tabs.length) }))
     .filter((s) => s.parts.length);

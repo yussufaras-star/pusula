@@ -43,6 +43,9 @@ ALTER TABLE panel_passwords ALTER COLUMN password_hash DROP NOT NULL;
 ALTER TABLE panel_passwords ADD COLUMN IF NOT EXISTS role text NOT NULL DEFAULT 'rep';
 ALTER TABLE panel_passwords ADD COLUMN IF NOT EXISTS active boolean NOT NULL DEFAULT true;
 ALTER TABLE panel_passwords ADD COLUMN IF NOT EXISTS perms text[];
+-- Gelir tablosu Genel'den kendi sekmesine taşındı (14 Ara): Genel'i görenler onu da görür.
+UPDATE panel_passwords SET perms = array_append(perms, 'finans/gelir')
+WHERE 'finans/genel' = ANY(perms) AND NOT 'finans/gelir' = ANY(perms);
 """
 
 

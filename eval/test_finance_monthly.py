@@ -108,7 +108,7 @@ def test_monthly_card_renders_rows_and_title() -> None:
     assert "Konsolide" in html and "Brüt kâr" in html and "Satışların maliyeti" in html and "$2,5 bin" in html
     # kapalı özet: bölüm satırları ve alt kırılımlar yalnız panelde, mesajda panel bağlantısı
     assert "Premium" not in html and "Maaş" not in html and "Kargo etiket maliyeti" not in html
-    assert monthly_card.comment(r).endswith("/#/finans/genel?ay=2026-12")
+    assert monthly_card.comment(r).endswith("https://pusula.rexven.com/#/finans/gelir?ay=2026-12")
     assert "%80" in html and "%45" in html and "tahmini" in html
 
 

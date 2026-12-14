@@ -23,7 +23,7 @@ import { linkParams, Loading, PRESETS, presetRange, remember, store, type Preset
 // Sekmeler finans işinin ritmine göre: her gün Genel ve Uyarılar, her hafta Ödeme planı,
 // her ay Nakit akışı, Kârlılık, Bilanço (ay / çeyrek / yıl sonu; haftalık takip ayrıca) ve Vergi. Kararlar Genel'de, düzenli ödemeler
 // Ödeme planı'nda (projeksiyonun altında). Şirketler arası transferler Nakit akış tablosu'nda kategori süzgeciyle.
-export type FinanceTab = "genel" | "seyir" | "akis" | "karlilik" | "projeksiyon" | "personel" | "bilanco" | "vergi" | "uyarilar" | "hesaplar";
+export type FinanceTab = "genel" | "seyir" | "gelir" | "akis" | "karlilik" | "projeksiyon" | "personel" | "bilanco" | "vergi" | "uyarilar" | "hesaplar";
 
 // Sekmenin ritmi başlığın üstünde: ne sıklıkla bakılır
 const RHYTHM: Record<FinanceTab, string> = {
@@ -31,6 +31,7 @@ const RHYTHM: Record<FinanceTab, string> = {
   seyir: "Günlük",
   uyarilar: "Günlük",
   projeksiyon: "Haftalık",
+  gelir: "Aylık",
   bilanco: "Aylık",
   akis: "Aylık",
   karlilik: "Aylık",
@@ -42,6 +43,7 @@ const RHYTHM: Record<FinanceTab, string> = {
 const TITLES: Record<FinanceTab, [string, string]> = {
   genel: ["Genel bakış", "Konsolide nakit, şirketler, uyarılar ve kararlar"],
   seyir: ["Seyir defteri", "Ayın ve günün finans işleri: vadeler, ödemeler, kontroller. Yaptıkça işaretle."],
+  gelir: ["Gelir tablosu", "Hız göstergesi: bu ay işimiz kâr etti mi? Hasılattan net kâra, şirket bazında ve konsolide."],
   akis: ["Nakit akış tablosu", "Yakıt göstergesi: kasaya ne girdi, ne çıktı? Satıcı cüzdan yüklemeleri dahil; kasadaki artış kâr demek değildir."],
   karlilik: ["Platform kârlılığı", "Etsy, Amazon ve Trendyol: ürün ve kargo marjı, üreticiye göre kırılım"],
   personel: ["Maaş ve prim pusulası", "2027 maaşları, zam özeti, prim ve kurallar"],
@@ -53,7 +55,7 @@ const TITLES: Record<FinanceTab, [string, string]> = {
 };
 
 // Tarih aralığı yalnız geçmiş veriye bakan bölümleri etkiler (Ödeme planı'nda düzenli ödemeler).
-// Genel'de dönem seçimi etkilediği kartların içinde: gelir tablosunda ay, nakit seyrinde aralık.
+// Gelir tablosunda ay kartın içinde seçilir; Genel'de nakit seyrinde aralık.
 const RANGED: FinanceTab[] = ["akis", "karlilik", "projeksiyon", "vergi"];
 
 
@@ -69,6 +71,11 @@ export function FinancePage({ tab, alerts = false }: { tab: FinanceTab; alerts?:
   const meta = usePolling<Meta>("/api/finance/meta", 0);
   const [title, sub] = TITLES[tab];
   const ranged = RANGED.includes(tab);
+
+  // Eski Cliq bağlantısı (#/finans/genel?ay=…): gelir tablosu artık kendi sekmesinde
+  useEffect(() => {
+    if (tab === "genel" && linkParams().get("ay")) window.location.replace(window.location.hash.replace("#/finans/genel", "#/finans/gelir"));
+  }, [tab]);
 
   // Gelir tablosundaki satırdan gelindiyse o ay ve tüm şirketler (hatırlanan seçimi değiştirmez)
   useEffect(() => {
@@ -148,7 +155,7 @@ export function FinancePage({ tab, alerts = false }: { tab: FinanceTab; alerts?:
       ) : tab === "genel" ? (
         <>
           <OverviewTab {...props} meta={meta.data}>
-            <MonthlyCard tick={props.tick} scope={scope} />
+            <MonthlyCard tick={props.tick} scope={scope} compact />
             <ReserveCard tick={props.tick} scope={scope} />
           </OverviewTab>
           {alerts ? (
@@ -162,6 +169,8 @@ export function FinancePage({ tab, alerts = false }: { tab: FinanceTab; alerts?:
         </>
       ) : tab === "seyir" ? (
         <SeyirTab tick={props.tick} />
+      ) : tab === "gelir" ? (
+        <MonthlyCard tick={props.tick} scope={scope} />
       ) : tab === "akis" ? (
         <FlowsTab {...props} meta={meta.data} />
       ) : tab === "karlilik" ? (
