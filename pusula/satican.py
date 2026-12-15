@@ -12,7 +12,8 @@ sonraki görüşmede SatıCan'ın talimatındadır.
 
 Canlı rakamlar (live_stats) talimata her seferinde Pusula'dan girer: aktif satıcı (son 12 ayda
 mağazasında en az bir satış yapan; reco.py "Satıyor" ile aynı), satılan ürün adedi (Zoho
-"Son 1 Yıllık Satış" / "Total Satış") ve son 30 günde Rexven'den sipariş gönderen üye.
+"Son 1 Yıllık Satış" / "Total Satış") ve son 30 günde Rexven'den sipariş gönderen üye. Bilgi
+metnindeki yer tutucular ({adet_toplam} gibi, LIVE_KEYS) talimata girerken bu rakamlarla dolar.
 
 Gerçek müşteri senaryosu ("gercek:<conv_items.id>"): sanal müşteri, analiz edilmiş gerçek bir
 satış görüşmesindeki müşterinin sözleri ve itirazlarıyla konuşur; SatıCan'ın puanı aynı müşteriyle
@@ -205,6 +206,25 @@ def spoken(n: int) -> str:
     return str(n)
 
 
+# Bilgi metninde kullanılabilen canlı rakamlar; "{anahtar}" talimata girerken yuvarlak haliyle dolar.
+LIVE_KEYS = {
+    "aktif_satici": "aktif satıcı",
+    "adet_12ay": "son 12 ayda satılan ürün",
+    "adet_toplam": "toplam satılan ürün",
+    "satici_30g": "son 30 günde sipariş gönderen üye",
+    "siparis_30g": "son 30 günde sipariş",
+}
+
+
+def fill_live(body: str, stats: dict[str, Any]) -> str:
+    """{adet_toplam} → "1 milyon". Rakam yoksa uydurulmasın diye açıkça yazar."""
+    for key in LIVE_KEYS:
+        if "{" + key + "}" in body:
+            value = stats.get(key)
+            body = body.replace("{" + key + "}", spoken(int(value)) if value is not None else "[güncel rakam alınamadı, söyleme]")
+    return body
+
+
 def live_text(stats: dict[str, Any]) -> list[str]:
     if not stats:
         return []
@@ -247,7 +267,7 @@ def brain_text(rows: list[dict[str, Any]], stats: dict[str, Any] | None = None) 
         lines.append(f"## {label}")
         for row in items:
             lines.append(f"### {row['title']}")
-            lines.append(row["body"].strip())
+            lines.append(fill_live(row["body"].strip(), stats or {}))
         lines.append("")
     lines.extend(live_text(stats or {}))
     lines.append("## SONAR-41 oyun kitabı (görüşmen bu davranışlarla puanlanır)")

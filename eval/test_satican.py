@@ -58,6 +58,14 @@ def test_live_numbers_in_brain():
     assert "canlı rakamlar" not in satican.brain_text([], {})
 
 
+def test_live_placeholders_in_knowledge():
+    rows = [{"section": "urun", "title": "Sosyal kanıt", "status": "onayli",
+             "body": "{adet_toplam}+ ürün satışı, {aktif_satici}+ aktif satıcı"}]
+    text = satican.brain_text(rows, {"aktif_satici": 1042, "adet_12ay": 717654, "adet_toplam": 1082443})
+    assert "1 milyon+ ürün satışı, 1.000+ aktif satıcı" in text
+    assert "alınamadı" in satican.brain_text(rows, {})
+
+
 def test_draft_lessons_from_bugs():
     lessons = satican.draft_lessons({"sonar": [
         {"kod": "B18", "puan": 1, "alinti": "Çok pahalı", "dogrusu": "Neye göre pahalı, sor."},
