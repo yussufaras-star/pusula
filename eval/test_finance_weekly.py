@@ -95,6 +95,7 @@ def test_us_tax_only_on_us_company(monkeypatch) -> None:
     monkeypatch.setattr(weekly, "load_fx", lambda conn, since=None: Fx())
     monkeypatch.setattr(weekly, "intercompany_balances", lambda *a: [])
     monkeypatch.setattr(weekly.loans, "load_entries", lambda conn: [])
+    monkeypatch.setattr(weekly.clemta, "load_book", lambda conn: weekly.clemta.Book())
     monkeypatch.setattr(weekly, "tax_due", lambda *a: [("ABD vergisi", 1)])
     monkeypatch.setattr(weekly, "intercompany_sent", lambda *a: 0)
     monkeypatch.setattr(weekly, "payroll_due", lambda conn, day: {})

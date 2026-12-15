@@ -15,7 +15,9 @@ Hasılat
 - Kargo hizmet geliri (brüt): satıcıdan kesilen kargo; etiket maliyeti satışların maliyetinde. Etiketi
   ödeyen şirkete (DHL → GmbH) maliyet payıyla bölünür. Etiket dökümünün bittiği günden sonrası son
   30 günün oranıyla tahmin edilir.
-- Affiliate gelirleri bankadan, girişin şirketinde. Diğer giriş faaliyet kârından önce "diğer faaliyet geliri".
+- Affiliate gelirleri bankadan, girişin şirketinde; Clemta komisyonu tahakkukla, şirketin açıldığı ayda
+  (clemta.py), Clemta'nın ödemesi gelir değil alacağın tahsilatı. Diğer giriş faaliyet kârından önce
+  "diğer faaliyet geliri".
 
 Hasılattan düşenler: satış iadeleri ve devlete aktarılan KDV (KDV1, KDV2) → net hasılat.
 
@@ -39,7 +41,7 @@ from typing import Any
 
 import psycopg
 
-from pusula.finance import analytics, platforms, reserve, store, tax
+from pusula.finance import analytics, clemta, platforms, reserve, store, tax
 from pusula.finance.fx import FxTable, load_fx
 from pusula.finance.payroll import month_days
 
@@ -244,7 +246,12 @@ def statement(
     add("Platform ürün satışları", p["urun_satis"], note="satıcıdan alınan ürün, tasarım, hediye paketi", git="karlilik")
     add("Rexven mağazaları satışları", p["magaza"], note="Trendyol ve Amazon hakedişi", git="karlilik")
     add("Kargo hizmet geliri", p["kargo_gelir"], note="satıcıdan kesilen kargo", git="karlilik")
-    add("Affiliate gelirleri", p["affiliate"], note="Clemta, Mercury referans, Kittl", git="akis:affiliate:in")
+    if any(p.get("clemta", {}).values()):
+        add("Affiliate gelirleri", p["affiliate"])
+        add("Clemta komisyonu (tahakkuk)", p["clemta"], note=notes.get("clemta", ""), level=1)
+        add("Diğer affiliate", p.get("affiliate_banka", {}), note="Mercury referans, Kittl", level=1, git="akis:affiliate:in")
+    else:
+        add("Affiliate gelirleri", p["affiliate"], note="Clemta, Mercury referans, Kittl", git="akis:affiliate:in")
     add("Brüt hasılat", sub["brut_hasilat"], tur="ara")
     for name, vals in deductions.items():
         add(name, vals, sign=-1)
@@ -353,6 +360,7 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
     kinds = analytics.category_kinds(store.load_categories(conn))
     names = {c.id: c.name for c in store.load_categories(conn)}
     live = [t for t in txs if not analytics.is_transfer(t, kinds)]
+    book = clemta.load_book(conn)
     tr_cash = ZERO
     for t in live:
         if t.amount <= 0 and t.category_id != SERVICE_REFUND:
@@ -369,7 +377,15 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
         elif t.category_id in OTHER_INCOME:
             p["diger_gelir"][t.company_id] += v
         elif t.category_id == AFFILIATE:
-            p["affiliate"][t.company_id] += v
+            # Clemta ödemesi tahakkuk eden alacağın tahsilatı, gelir açılış ayında yazılır
+            if book.active and clemta.is_payout(t.company_id, t.description, t.counterparty):
+                continue
+            p["affiliate_banka"][t.company_id] += v
+    clemta_n, clemta_usd = book.earned(a, b)
+    if clemta_usd:
+        p["clemta"][clemta.COMPANY] += clemta_usd
+    for c in {*p["affiliate_banka"], *p["clemta"]}:
+        p["affiliate"][c] = p["affiliate_banka"][c] + p["clemta"][c]
     p["hizmet"][SERVICE_COMPANY] += sum((r["usd"] for r in services), ZERO)
     for c in cos:
         p["hizmet"][c] += p["yurtdisi"][c] - p["hizmet_iade"][c]
@@ -489,6 +505,7 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
     label = {c.id: c.name.replace("Rexven ", "") for c in companies}
     notes = {
         "kargo": "girişimci siparişlerinin etiketleri" + (f" · {dump_end.day}.{dump_end.month:02d} sonrası tahmin" if tahmin and dump_end else ""),
+        "clemta": clemta.label(book, clemta_n),
         "vergi": " · ".join(
             f"{label[c]} {tax.STRUCTURE_LABEL[settings.structure] + ' ' if c == MAIN else ''}{_rate(rates[c])}"
             for c in cos if rates[c]
@@ -522,6 +539,7 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
             "dokum_son": dump_end, "taranan": scr.get("scanned_until"),
         },
         "affiliate": q(tot("affiliate")),
+        "clemta": {"adet": clemta_n, "usd": q(clemta_usd), "oran": q(book.rate or ZERO)},
         "diger_gelir": q(tot("diger_gelir")),
         "gelir": q(tot("brut_hasilat")),
         "net_hasilat": q(tot("net_hasilat")),

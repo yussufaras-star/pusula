@@ -39,7 +39,7 @@ from pusula.db.models import (
     Money,
     SnapshotSection,
 )
-from pusula.finance import alerts, analytics, compass, drive, kpi, loans, payroll, platforms, reserve, store, tr_bills, views, weekly
+from pusula.finance import alerts, analytics, clemta, compass, drive, kpi, loans, payroll, platforms, reserve, store, tr_bills, views, weekly
 from pusula.finance.fx import load_fx
 from pusula.finance.snapshot import (
     SECTION_BY_KEY,
@@ -599,7 +599,8 @@ def tax_screen(company: str = "llc", start: str | None = None, end: str | None =
         wallets = store.load_wallets(conn)
         settings = store.load_tax_settings(conn, company)
         loan_entries = loans.load_entries(conn)
-    return jsonable_encoder(views.tax_view(bundle, wallets, settings, company, first, last, now, loan_entries))
+        book = clemta.load_book(conn)
+    return jsonable_encoder(views.tax_view(bundle, wallets, settings, company, first, last, now, loan_entries, book))
 
 
 @router.get("/decisions")

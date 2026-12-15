@@ -29,6 +29,8 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from pusula.db.models import FinAccount, FinTaxSettings, FinTransaction, FinWallet
+from pusula.finance.clemta import COMPANY as CLEMTA_COMPANY
+from pusula.finance.clemta import Book
 from pusula.finance.fx import FxTable
 from pusula.finance.loans import LoanEntry, open_usd
 
@@ -161,10 +163,11 @@ class NetAssets:
     producer_usd: Decimal  # üretici bakiyeleri (avans negatif)
     prior_tax_usd: Decimal = ZERO  # geçen yılın henüz ödenmemiş vergisi
     loans_usd: Decimal = ZERO  # girişimci alacakları: para gelmeden cüzdana yüklenen borç
+    affiliate_usd: Decimal = ZERO  # tahakkuk edip henüz ödenmemiş Clemta komisyonu
 
     @property
     def net(self) -> Decimal:
-        return self.cash_usd + self.loans_usd - self.seller_usd - self.producer_usd - self.prior_tax_usd
+        return self.cash_usd + self.loans_usd + self.affiliate_usd - self.seller_usd - self.producer_usd - self.prior_tax_usd
 
 
 def balance_on(account: FinAccount, txs: Iterable[FinTransaction], day: date) -> Decimal:
@@ -231,11 +234,12 @@ def net_assets(
     txs: Sequence[FinTransaction] = (),
     day: date | None = None,
     loans: Iterable[LoanEntry] = (),
+    affiliate: Book | None = None,
 ) -> NetAssets:
     """Net varlık (USD). day None: güncel bakiyeler ve son kur. day verilirse o
     günün sonundaki bakiye (hareketlerden geri hesap), o günün kuru, o güne
     kadar girilmiş cüzdanlar, o gün ödenmemiş geçen yıl vergisi ve o gün açık
-    girişimci alacakları (satıcı cüzdanındaki borç bakiyesini dengeler).
+    girişimci alacakları (satıcı cüzdanındaki borç bakiyesini dengeler) ve tahsil edilmemiş Clemta komisyonu.
     """
     cash = ZERO
     for a in accounts:
@@ -246,7 +250,8 @@ def net_assets(
     seller, producer = _wallet_totals(wallets_on(wallets, company_id, day), fx, day)
     prior = ZERO if day is None else prior_tax_unpaid(txs, company_id, fx, day)
     loan_usd, _ = open_usd(loans, company_id, fx, day)
-    return NetAssets(cash, seller, producer, prior, loan_usd)
+    aff = affiliate.open_on(day) if affiliate is not None and company_id == CLEMTA_COMPANY else ZERO
+    return NetAssets(cash, seller, producer, prior, loan_usd, aff)
 
 
 @dataclass(frozen=True)
@@ -266,6 +271,7 @@ def year_start(
     txs: Sequence[FinTransaction],
     fx: FxTable,
     loans: Iterable[LoanEntry] = (),
+    affiliate: Book | None = None,
 ) -> YearStart | None:
     """1 Ocak net varlığı: elle girilen, yoksa hesaplardan geri hesap.
 
@@ -279,9 +285,9 @@ def year_start(
         return YearStart(settings.year_start_net_assets, "manual", None, history)
     if history is None or (history - first).days > HISTORY_GRACE_DAYS:
         return None
-    base = net_assets(company_id, accounts, (), fx, txs=txs, day=first - timedelta(days=1), loans=loans)
+    base = net_assets(company_id, accounts, (), fx, txs=txs, day=first - timedelta(days=1), loans=loans, affiliate=affiliate)
     seller, producer = _wallet_totals(wallets_on(wallets, company_id, first), fx, first)
-    assets = NetAssets(base.cash_usd, seller, producer, base.prior_tax_usd, base.loans_usd)
+    assets = NetAssets(base.cash_usd, seller, producer, base.prior_tax_usd, base.loans_usd, base.affiliate_usd)
     return YearStart(assets.net, "auto", assets, history)
 
 

@@ -25,7 +25,7 @@ from decimal import Decimal
 import psycopg
 
 from pusula.db.models import FinAccount, FinReceivable, FinSnapshotLine, FinTaxSettings, FinTransaction, FinWallet
-from pusula.finance import loans, payroll, store, tax
+from pusula.finance import clemta, loans, payroll, store, tax
 from pusula.finance.fx import FxTable, load_fx
 from pusula.finance.snapshot import DraftLine, build_week_lines, intercompany_balances, previous_snapshot, section_of, week_end
 
@@ -181,6 +181,7 @@ def create_week(
         wallets += roll_wallets(conn, wallets, fx_table, end)
     receivables = store.load_receivables(conn)
     loan_entries = loans.load_entries(conn)
+    book = clemta.load_book(conn)
     tax_settings = {c: store.load_tax_settings(conn, c) for c in ids}
     # Anlık bilançoda bugün, geçmiş haftada bilanço tarihi
     salaries = payroll_due(conn, as_of or today)
@@ -212,7 +213,7 @@ def create_week(
             tax_due=(
                 tax_due(
                     tax_settings[company_id], accounts_, wallets, own, fx_table, end, as_of, loan_entries,
-                    intercompany_sent(conn, company_id, fx_table, year_first, end),
+                    intercompany_sent(conn, company_id, fx_table, year_first, end), book,
                 )
                 if company_id in us
                 else []
@@ -220,6 +221,7 @@ def create_week(
             balances=balances,
             loans=loans.open_usd(loan_entries, company_id, fx_table, as_of),
             payroll=salaries.get(company_id, []),
+            affiliate=book.open_on(as_of) if company_id == clemta.COMPANY else Decimal("0"),
         )
         if refresh:
             snapshot_id = current[company_id].id
@@ -426,6 +428,7 @@ def tax_due(
     as_of: date | None,
     loan_entries: Sequence[loans.LoanEntry] = (),
     ic_sent: Decimal = Decimal("0"),
+    affiliate: clemta.Book | None = None,
 ) -> list[tuple[str, Decimal]]:
     """Vergi satırları (USD): ödenmemiş geçen yıl vergisi + bugünkü yapıyla
     yıl başından bilanço tarihine kârın tahmini vergisi.
@@ -435,12 +438,12 @@ def tax_due(
     ic_sent: yıl içinde kardeş şirketlere giden net para; şirketin gideri değil, kâra geri eklenir.
     """
     company_id = settings.company_id
-    assets = tax.net_assets(company_id, accounts_, wallets, fx_table, txs=txs, day=as_of, loans=loan_entries)
+    assets = tax.net_assets(company_id, accounts_, wallets, fx_table, txs=txs, day=as_of, loans=loan_entries, affiliate=affiliate)
     out = []
     unpaid = tax.prior_tax_unpaid(txs, company_id, fx_table, end)
     if unpaid > 0:
         out.append((f"{end.year - 1} ABD vergisi (ödenecek)", unpaid))
-    begin = tax.year_start(company_id, end.year, settings, accounts_, wallets, txs, fx_table, loan_entries)
+    begin = tax.year_start(company_id, end.year, settings, accounts_, wallets, txs, fx_table, loan_entries, affiliate)
     prof = tax.profit(assets.net + ic_sent, begin.net if begin else None, settings, end)
     if prof is not None:
         due = tax.structure_tax(prof.ytd, settings, settings.fdii_share or Decimal("0"))

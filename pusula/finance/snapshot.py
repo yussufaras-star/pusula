@@ -104,6 +104,7 @@ SECTION_BY_KEY: dict[str, Section] = {s.key: s for s in SECTIONS}
 
 CASH = "Hazır değerler"
 RECEIVABLE_LABEL = {"iyzico": "iyzico", "lidio": "Lidio"}
+AFFILIATE_LABEL = "Clemta affiliate · tahsilatı bekleyen komisyon"
 INVENTORY = "Stoklar"
 IC_RECEIVABLE = "Şirketler arası alacaklar"
 IC_PAYABLE = "Şirketler arası borçlar"
@@ -213,6 +214,7 @@ def build_week_lines(
     balances: Mapping[int, Decimal] | None = None,
     loans: tuple[Decimal, int] = (Decimal("0"), 0),
     payroll: Sequence[tuple[str, Decimal, str]] = (),
+    affiliate: Decimal = ZERO,
 ) -> list[DraftLine]:
     """Yeni hafta satırları.
 
@@ -226,6 +228,7 @@ def build_week_lines(
     - Cüzdanlar: satıcı cüzdanı → Alınan avanslar; üretici bakiyesi →
       Ticari borçlar (negatifse verilen avans).
     - Ödeme kuruluşunda bekleyen net tahsilat (iyzico, Lidio) → Ticari alacaklar.
+    - Tahakkuk edip Clemta'nın henüz ödemediği affiliate komisyonu (USD) → Ticari alacaklar.
     - Tahmini vergi (USD) → Ödenecek vergi, SGK ve maaş.
     - Birikmiş maaş, prim ve maaş kesintileri (ödenmemiş hak ediş) → Ödenecek vergi, SGK ve maaş.
     - Girişimci alacakları (para gelmeden cüzdana yüklenen borç, USD) → Diğer alacaklar.
@@ -282,6 +285,9 @@ def build_week_lines(
     for r in receivables:
         if r.company_id == company_id and r.amount != 0:
             push("current_assets", TRADE_RECEIVABLE, f"{RECEIVABLE_LABEL[r.source]} · tahsilatı bekleyen", r.amount, r.currency, "receivable")
+
+    if affiliate > 0:
+        push("current_assets", TRADE_RECEIVABLE, AFFILIATE_LABEL, affiliate, "USD", "receivable")
 
     for label, usd in tax_due:
         if usd > 0:
