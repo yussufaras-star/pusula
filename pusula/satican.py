@@ -190,9 +190,17 @@ def live_stats() -> dict[str, Any]:
         try:
             sellers, orders = conn.execute(LIVE_SQL["orders"]).fetchone()
             out |= {"satici_30g": sellers, "siparis_30g": orders}
+            if orders:
+                out |= order_pace(orders)
         except Exception:  # noqa: BLE001
             conn.rollback()
     return out
+
+
+def order_pace(orders_30d: int) -> dict[str, int]:
+    """Son 30 günün sipariş hızı: kaç saniyede bir (yukarı yuvarlanır, abartmasın) ve günlük ortalama."""
+    seconds = 30 * 24 * 3600
+    return {"siparis_saniye": -(-seconds // orders_30d), "siparis_gunluk": orders_30d // 30}
 
 
 def spoken(n: int) -> str:
@@ -213,6 +221,8 @@ LIVE_KEYS = {
     "adet_toplam": "toplam satılan ürün",
     "satici_30g": "son 30 günde sipariş gönderen üye",
     "siparis_30g": "son 30 günde sipariş",
+    "siparis_saniye": "kaç saniyede bir sipariş (son 30 gün)",
+    "siparis_gunluk": "günlük ortalama sipariş (son 30 gün)",
 }
 
 
@@ -237,6 +247,9 @@ def live_text(stats: dict[str, Any]) -> list[str]:
                      f"toplamda {spoken(stats['adet_toplam'])} adet üzerinde.")
     if "siparis_30g" in stats:
         lines.append(f"- Son 30 günde {stats['satici_30g']} üye Rexven üzerinden {spoken(stats['siparis_30g'])} üzerinde sipariş gönderdi.")
+    if "siparis_saniye" in stats:
+        lines.append(f"- Hız: Rexven'den her {stats['siparis_saniye']} saniyede bir sipariş çıkıyor; günde "
+                     f"{spoken(stats['siparis_gunluk'])} üzerinde (son 30 gün ortalaması).")
     lines.append("")
     return lines
 

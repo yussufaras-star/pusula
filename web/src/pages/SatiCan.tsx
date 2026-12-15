@@ -60,6 +60,8 @@ interface Live {
   adet_toplam?: number;
   satici_30g?: number;
   siparis_30g?: number;
+  siparis_saniye?: number;
+  siparis_gunluk?: number;
   tarih?: string;
 }
 
@@ -193,6 +195,7 @@ function Brain({ data, refresh }: { data: Overview; refresh: () => void }) {
               <tr><td>Üyelerin son 12 ayda sattığı ürün</td><td>{n(live.adet_12ay)}</td></tr>
               <tr><td>Üyelerin toplam sattığı ürün</td><td>{n(live.adet_toplam)}</td></tr>
               <tr><td>Son 30 günde Rexven'den sipariş gönderen üye · sipariş</td><td>{n(live.satici_30g)} · {n(live.siparis_30g)}</td></tr>
+              <tr><td>Sipariş hızı (son 30 gün)</td><td>{live.siparis_saniye ? `her ${live.siparis_saniye} saniyede bir · günde ${n(live.siparis_gunluk)}` : "—"}</td></tr>
             </tbody>
           </table>
         </div>
@@ -243,7 +246,7 @@ function Brain({ data, refresh }: { data: Overview; refresh: () => void }) {
             </label>
           </div>
           <label className="f-field">
-            <span>İçerik · canlı rakam için yaz: {"{aktif_satici} {adet_12ay} {adet_toplam} {satici_30g} {siparis_30g}"}</span>
+            <span>İçerik · canlı rakam için yaz: {"{aktif_satici} {adet_12ay} {adet_toplam} {satici_30g} {siparis_30g} {siparis_saniye} {siparis_gunluk}"}</span>
             <textarea className="f-input" rows={5} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} />
           </label>
           <div className="f-actions">
@@ -288,7 +291,7 @@ function spoken(v: number): string {
   return String(v);
 }
 
-const LIVE_KEYS = ["aktif_satici", "adet_12ay", "adet_toplam", "satici_30g", "siparis_30g"] as const;
+const LIVE_KEYS = ["aktif_satici", "adet_12ay", "adet_toplam", "satici_30g", "siparis_30g", "siparis_saniye", "siparis_gunluk"] as const;
 
 // Bilgi metnindeki {adet_toplam} gibi yer tutucular Pusula'daki güncel rakamla gösterilir
 function fillLive(body: string, live: Live): string {
