@@ -412,8 +412,9 @@ def external_id(booked_at: date, amount: Decimal, description: str, occurrence: 
 
 # Kart ekstresinde karta giren satır: borç ödemesi veya iade. "SGK Borç Ödemesi" kartla
 # yapılmış ödemedir (harcama); yalnız kartın kendi borcunun ödemesi eşleşir. Ekran
-# görüntüsü OCR'ı "Kredi Kart: Bore Oderne", "Karti Borg Odeme" okuyabilir (destek #31).
-_CARD_CREDIT = re.compile(r"kart\w*\W+(?:bor\w*\W+)?od\w*me|kredi\s+kart\w*\W+bor|\biade\b")
+# görüntüsü OCR'ı "Kredi Kart: Bore Oderne", "Karti Borg Odeme", "Kredi Karlı Borç Ödeme"
+# okuyabilir (destek #31); "kredi ka… bor…" yeter, SGK ödemesinde "kredi" geçmez.
+_CARD_CREDIT = re.compile(r"kart\w*\W+(?:bor\w*\W+)?od\w*me|kredi\W+ka\w*\W+bor|\biade\b")
 
 
 def card_signs(parsed: Parsed) -> Parsed:

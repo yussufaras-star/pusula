@@ -296,7 +296,10 @@ def test_card_signs_tolerates_ocr_noise() -> None:
         tx("Kredi Kart: Bore Oderne", "500000.00", 2),
         tx("Kredi Karti Borg Odeme", "254139.65", 3),
         tx("YES OTO KIRALAMA", "8640.00", 4),
+        tx("Kredi Karlı Borç Ödeme", "100000.00", 5),
+        tx("SGK Borç Ödemesi,SGK No : 1", "5000.00", 6),
     ], skipped=0)
     assert [t.amount for t in card_signs(parsed).txs] == [
         Decimal("-770.00"), Decimal("-1980.00"), Decimal("500000.00"), Decimal("254139.65"), Decimal("-8640.00"),
+        Decimal("100000.00"), Decimal("-5000.00"),
     ]
