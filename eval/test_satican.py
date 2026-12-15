@@ -78,6 +78,13 @@ def test_draft_lessons_from_bugs():
     assert "Yanlış" in lessons[0]["body"] and "Doğrusu" in lessons[0]["body"]
 
 
+def test_crm_note_not_scored_for_satican():
+    a = analysis(sonar=[{"kod": "B39", "puan": 1, "alinti": "", "dogrusu": "Not: ihtiyaç, engel, adım."}])
+    ready = satican.prepare("fiyat_soku", TRANSCRIPT, a)
+    assert not any(r["kod"] == "B39" for r in ready["analysis"]["sonar"])
+    assert ready["lessons"] == []
+
+
 def test_prepare_scores_and_rejects_invented_quotes():
     ready = satican.prepare("fiyat_soku", TRANSCRIPT, analysis())
     assert ready["score"] == 2.5

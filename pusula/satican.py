@@ -486,6 +486,14 @@ def grading_prompt(persona: str, transcript: str, info: dict[str, Any] | None = 
     ])
 
 
+# SatıCan deneme görüşmesinde CRM notu yazmaz; B39 puanlanmaz, ders çıkmaz.
+NOT_SATICAN = {"B39"}
+
+
+def _without_crm(analysis: dict[str, Any]) -> dict[str, Any]:
+    return {**analysis, "sonar": [r for r in analysis.get("sonar") or [] if r.get("kod") not in NOT_SATICAN]}
+
+
 def draft_lessons(analysis: dict[str, Any]) -> list[dict[str, str]]:
     """Hatalı davranışlardan (puan ≤ 2, 'doğrusu' yazılmış) taslak dersler."""
     out = []
@@ -507,7 +515,7 @@ def prepare(persona: str, transcript: str, analysis: dict[str, Any]) -> dict[str
     errors = conv_agent.schema_errors(analysis) + conv_agent.quote_errors(analysis, grading_prompt(persona, transcript, info))
     if errors:
         raise ValueError("; ".join(errors[:5]))
-    clean = normalize_analysis(analysis)
+    clean = _without_crm(normalize_analysis(analysis))
     return {"analysis": clean, "score": conv_agent.score(clean), "dims": dim_scores(clean), "lessons": draft_lessons(clean),
             "ref_conv": info.get("conv_id"), "benchmark": info.get("temsilci_puan")}
 
