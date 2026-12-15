@@ -411,20 +411,24 @@ def external_id(booked_at: date, amount: Decimal, description: str, occurrence: 
 
 
 # Kart ekstresinde karta giren satır: borç ödemesi veya iade. "SGK Borç Ödemesi" kartla
-# yapılmış ödemedir (harcama); yalnız kartın kendi borcunun ödemesi eşleşir.
-_CARD_CREDIT = re.compile(r"kart\w*\s+(?:borc\s+)?odeme|\biade\b")
+# yapılmış ödemedir (harcama); yalnız kartın kendi borcunun ödemesi eşleşir. Ekran
+# görüntüsü OCR'ı "Kredi Kart: Bore Oderne", "Karti Borg Odeme" okuyabilir (destek #31).
+_CARD_CREDIT = re.compile(r"kart\w*\W+(?:bor\w*\W+)?od\w*me|kredi\s+kart\w*\W+bor|\biade\b")
 
 
 def card_signs(parsed: Parsed) -> Parsed:
     """Kredi kartı ekstresi bütün tutarları pozitif yazıyorsa (KuveytTürk): harcama
     çıkış (eksi), kart borcu ödemesi ve iade giriş (artı). İşaretli ekstreye
-    (Garanti: harcama eksi) dokunulmaz. Kimlik yeni tutarla yeniden türetilir."""
-    if not parsed.txs or any(t.amount < 0 for t in parsed.txs):
+    (Garanti: harcama eksi, satırların en az yarısı) dokunulmaz; OCR'ın tek tük
+    okuduğu eksi işareti ekstreyi işaretli yapmaz (destek #31). Kimlik yeni tutarla
+    yeniden türetilir."""
+    negative = sum(1 for t in parsed.txs if t.amount < 0)
+    if not parsed.txs or negative * 2 >= len(parsed.txs):
         return parsed
     txs: list[ParsedTx] = []
     seen: dict[str, int] = {}
     for t in parsed.txs:
-        amount = t.amount if _CARD_CREDIT.search(_fold(t.description)) else -t.amount
+        amount = abs(t.amount) if _CARD_CREDIT.search(_fold(t.description)) else -abs(t.amount)
         key = f"{t.booked_at}|{amount}|{_fold(t.description)}"
         seen[key] = seen.get(key, 0) + 1
         txs.append(replace(t, amount=amount, external_id=external_id(t.booked_at, amount, t.description, seen[key])))

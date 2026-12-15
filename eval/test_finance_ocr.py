@@ -264,3 +264,39 @@ def test_real_ocr_on_dark_screenshot() -> None:
     } <= got, raw
     assert "APPLE.COM/BILL CORK IRL" in {t.description for t in parsed.txs}, raw
     assert all(t.booked_at.year == 2026 for t in parsed.txs)
+
+
+def test_merge_reads_keeps_rows_with_empty_description() -> None:
+    """Destek #31: açıklaması hiç okunamayan satır birleştirmede KeyError vermez."""
+    day = date(2026, 12, 7)
+    reads = [[[day, "", Decimal("254139.65"), None]], [[day, "", Decimal("254139.65"), None]]]
+    assert ocr.merge_reads(reads) == [[day, "", Decimal("254139.65"), None]]
+
+
+def test_screen_rows_without_description_are_dropped(monkeypatch) -> None:
+    monkeypatch.setattr(ocr, "text_rows", lambda text, bank, screen=False: [
+        [date(2026, 12, 7), "", Decimal("254139.65"), None],
+        [date(2026, 12, 6), "APPLE.COM/BILL", Decimal("869.00"), None],
+    ])
+    assert [r[1] for r in ocr.to_sheet(["x"], bank=False, screen=True).rows] == ["APPLE.COM/BILL"]
+    assert len(ocr.to_sheet(["x"], bank=False).rows) == 2
+
+
+def test_card_signs_tolerates_ocr_noise() -> None:
+    """Tek tük okunan eksi işareti ekstreyi işaretli yapmaz; bozuk okunan borç ödemesi giriş kalır."""
+    from pusula.finance.statement import Parsed, ParsedTx, external_id
+
+    def tx(desc: str, amount: str, row: int) -> ParsedTx:
+        d = date(2026, 12, 11)
+        return ParsedTx(d, Decimal(amount), desc, None, row, external_id(d, Decimal(amount), desc, 1))
+
+    parsed = Parsed(txs=[
+        tx("HALKOD /OBILET ISTANBUL TR", "770.00", 0),
+        tx("TCDD TASIMACILIK A.S ANKARA TR", "-1980.00", 1),
+        tx("Kredi Kart: Bore Oderne", "500000.00", 2),
+        tx("Kredi Karti Borg Odeme", "254139.65", 3),
+        tx("YES OTO KIRALAMA", "8640.00", 4),
+    ], skipped=0)
+    assert [t.amount for t in card_signs(parsed).txs] == [
+        Decimal("-770.00"), Decimal("-1980.00"), Decimal("500000.00"), Decimal("254139.65"), Decimal("-8640.00"),
+    ]
