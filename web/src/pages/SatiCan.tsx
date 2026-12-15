@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { api, ApiError, usePolling } from "../api";
 
@@ -154,6 +154,13 @@ function Brain({ data, refresh }: { data: Overview; refresh: () => void }) {
   const [editing, setEditing] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const formRef = useRef<HTMLElement>(null);
+
+  const edit = (k: Knowledge) => {
+    setEditing(k.id);
+    setForm({ section: k.section, title: k.title, body: k.body, source: k.source ?? "" });
+    formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -183,45 +190,7 @@ function Brain({ data, refresh }: { data: Overview; refresh: () => void }) {
 
   return (
     <>
-      <section className="card">
-        <div className="card-head">
-          <h2>Pusula'dan canlı rakamlar</h2>
-          <span className="hint">SatıCan'ın talimatına her görüşmede güncel girer · sitedeki rakamlardan önceliklidir</span>
-        </div>
-        <div className="card-body">
-          <table className="board">
-            <tbody>
-              <tr><td>Aktif satıcı (son 12 ayda en az bir satış)</td><td>{n(live.aktif_satici)}</td></tr>
-              <tr><td>Üyelerin son 12 ayda sattığı ürün</td><td>{n(live.adet_12ay)}</td></tr>
-              <tr><td>Üyelerin toplam sattığı ürün</td><td>{n(live.adet_toplam)}</td></tr>
-              <tr><td>Son 30 günde Rexven'den sipariş gönderen üye · sipariş</td><td>{n(live.satici_30g)} · {n(live.siparis_30g)}</td></tr>
-              <tr><td>Sipariş hızı (son 30 gün)</td><td>{live.siparis_saniye ? `her ${live.siparis_saniye} saniyede bir · günde ${n(live.siparis_gunluk)}` : "—"}</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {drafts.length ? (
-        <section className="card">
-          <div className="card-head">
-            <h2>Onay bekleyen · {drafts.length}</h2>
-            <span className="hint">antrenman hataları ve içe aktarılan bilgi · onaylanan SatıCan'ın beynine girer</span>
-            <button className="btn sm primary" disabled={busy} onClick={() => run(() => api("/api/satican/knowledge/approve", { method: "POST", body: JSON.stringify({ ids: drafts.map((d) => d.id) }) }))}>
-              Tümünü onayla
-            </button>
-          </div>
-          <div className="card-body">
-            {drafts.map((k) => (
-              <KnowledgeItem key={k.id} k={k} live={data.live} sections={data.sections} busy={busy}
-                onApprove={() => run(() => api("/api/satican/knowledge/approve", { method: "POST", body: JSON.stringify({ ids: [k.id] }) }))}
-                onEdit={() => { setEditing(k.id); setForm({ section: k.section, title: k.title, body: k.body, source: k.source ?? "" }); }}
-                onRemove={() => run(() => api(`/api/satican/knowledge/${k.id}`, { method: "DELETE" }))} />
-            ))}
-          </div>
-        </section>
-      ) : null}
-
-      <section className="card">
+      <section className="card" ref={formRef}>
         <div className="card-head">
           <h2>{editing ? "Bilgiyi düzenle" : "SatıCan'a öğret"}</h2>
           <span className="hint">ürün, fiyat, itiraz cevabı, rakip, güçlü/zayıf yön · kaydedilen bilgi onaylı girer</span>
@@ -259,6 +228,44 @@ function Brain({ data, refresh }: { data: Overview; refresh: () => void }) {
         </div>
       </section>
 
+      <section className="card">
+        <div className="card-head">
+          <h2>Pusula'dan canlı rakamlar</h2>
+          <span className="hint">SatıCan'ın talimatına her görüşmede güncel girer · sitedeki rakamlardan önceliklidir</span>
+        </div>
+        <div className="card-body">
+          <table className="board">
+            <tbody>
+              <tr><td>Aktif satıcı (son 12 ayda en az bir satış)</td><td>{n(live.aktif_satici)}</td></tr>
+              <tr><td>Üyelerin son 12 ayda sattığı ürün</td><td>{n(live.adet_12ay)}</td></tr>
+              <tr><td>Üyelerin toplam sattığı ürün</td><td>{n(live.adet_toplam)}</td></tr>
+              <tr><td>Son 30 günde Rexven'den sipariş gönderen üye · sipariş</td><td>{n(live.satici_30g)} · {n(live.siparis_30g)}</td></tr>
+              <tr><td>Sipariş hızı (son 30 gün)</td><td>{live.siparis_saniye ? `her ${live.siparis_saniye} saniyede bir · günde ${n(live.siparis_gunluk)}` : "—"}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {drafts.length ? (
+        <section className="card">
+          <div className="card-head">
+            <h2>Onay bekleyen · {drafts.length}</h2>
+            <span className="hint">antrenman hataları ve içe aktarılan bilgi · onaylanan SatıCan'ın beynine girer</span>
+            <button className="btn sm primary" disabled={busy} onClick={() => run(() => api("/api/satican/knowledge/approve", { method: "POST", body: JSON.stringify({ ids: drafts.map((d) => d.id) }) }))}>
+              Tümünü onayla
+            </button>
+          </div>
+          <div className="card-body">
+            {drafts.map((k) => (
+              <KnowledgeItem key={k.id} k={k} live={data.live} sections={data.sections} busy={busy}
+                onApprove={() => run(() => api("/api/satican/knowledge/approve", { method: "POST", body: JSON.stringify({ ids: [k.id] }) }))}
+                onEdit={() => edit(k)}
+                onRemove={() => run(() => api(`/api/satican/knowledge/${k.id}`, { method: "DELETE" }))} />
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       {Object.entries(data.sections).map(([key, label]) => {
         const items = data.knowledge.filter((k) => k.section === key && k.status === "onayli");
         return (
@@ -271,7 +278,7 @@ function Brain({ data, refresh }: { data: Overview; refresh: () => void }) {
               <div className="card-body">
                 {items.map((k) => (
                   <KnowledgeItem key={k.id} k={k} live={data.live} sections={data.sections} busy={busy}
-                    onEdit={() => { setEditing(k.id); setForm({ section: k.section, title: k.title, body: k.body, source: k.source ?? "" }); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+                    onEdit={() => edit(k)}
                     onRemove={() => run(() => api(`/api/satican/knowledge/${k.id}`, { method: "DELETE" }))} />
                 ))}
               </div>
