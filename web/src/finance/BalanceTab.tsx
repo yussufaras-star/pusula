@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { StatTile } from "../components/StatTile";
 import { day, istanbulToday, money, monday, short, signed, usd, when } from "./format";
-import type { CompanyId, Meta, SectionKey, Sheet, SheetBrief, SnapshotCard, SnapshotLine, Snapshots } from "./types";
+import type { CompanyId, Meta, MonthlyResult, SectionKey, Sheet, SheetBrief, SnapshotCard, SnapshotLine, Snapshots } from "./types";
 import { LoansCard } from "./LoansCard";
 import { CompanyTag, Field, Loading, Modal, remember, scopeIds, store, useFin, type TabProps } from "./ui";
 
@@ -66,6 +66,9 @@ export function BalanceTab({ scope, meta, tick }: TabProps) {
       ? `/api/finance/snapshots/live?company=${scope}`
       : `/api/finance/snapshots?company=${scope}${week ? `&week=${week}` : ""}`;
   const { data, error } = useFin<Snapshots>(path, tick + local);
+  // Mutabakat: biten ayın gelir tablosundaki net kâr (yetki yoksa istek düşer, satır görünmez)
+  const closedMonth = mode === "ay" && data?.period === "ay" && !data.ongoing && data.end ? data.end.slice(0, 7) : null;
+  const monthly = useFin<MonthlyResult>(closedMonth ? `/api/finance/monthly?month=${closedMonth}` : null, tick);
   useEffect(() => {
     setWeek(null);
     setEnd(null);
@@ -204,6 +207,10 @@ export function BalanceTab({ scope, meta, tick }: TabProps) {
             />
           </div>
 
+          {closedMonth && prev && monthly.data?.month === closedMonth ? (
+            <Reconcile result={monthly.data} scope={scope} equityChange={data.totals.equity_usd - prev.equity_usd} />
+          ) : null}
+
           {data.consolidated ? (
             <section className="card">
               <div className="card-head">
@@ -250,6 +257,28 @@ export function BalanceTab({ scope, meta, tick }: TabProps) {
         />
       ) : null}
     </>
+  );
+}
+
+// Fark bu kadarın altındaysa tutuyor sayılır: 5 bin $ ya da kârın %5'i (hangisi büyükse)
+const RECONCILE_MIN = 5000;
+const RECONCILE_SHARE = 0.05;
+
+/** Gelir tablosundaki net kâr = özkaynak değişimi olmalı; tutmuyorsa eksik ya da yanlış kayıt var. */
+function Reconcile({ result, scope, equityChange }: { result: MonthlyResult; scope: string; equityChange: number }) {
+  const line = result.tablo.find((l) => l.tur === "son");
+  if (!line) return null;
+  const profit = scope === "all" ? (line.toplam ?? 0) : (line.sirket[scope as CompanyId] ?? 0);
+  const gap = equityChange - profit;
+  const ok = Math.abs(gap) <= Math.max(RECONCILE_MIN, Math.abs(profit) * RECONCILE_SHARE);
+  return (
+    <div className={`banner ${ok ? "fin-info" : "error"}`}>
+      Mutabakat: gelir tablosunda net kâr {usd(profit)} · özkaynak değişimi {usd(equityChange)} · fark {signed(gap)}.{" "}
+      {ok
+        ? "Tutuyor."
+        : "Tutmuyor: bir yerde eksik ya da yanlış kayıt var (eşleşmeyen transfer, kategorisi yanlış hareket, cüzdana bankasız giriş)."}
+      {scope === "all" ? null : " Tek şirkette kardeş şirkete yazılan gelir ve gider de fark yaratır."}
+    </div>
   );
 }
 

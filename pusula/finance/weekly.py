@@ -3,7 +3,10 @@
 Otomatik iş (scripts/weekly_balance.py, her sabah gun-saati) biten haftanın
 bilançosunu yoksa açar: hafta pazartesi başlar, bilanço tarihi pazardır.
 Bilanço tarihi geçmişte kaldığı için bakiyeler o pazarın sonuna geri
-hesaplanır, cüzdanlar o güne kadarki son bakiye, kurlar o günün kurudur.
+hesaplanır, kurlar o günün kurudur. Rexven cüzdanı o gün taranmadıysa en
+yakın taramadan aradaki sipariş, üretici ödemesi ve satıcı yüklemesiyle o
+güne taşınır (roll_wallets); yoksa banka o günün, cüzdan borcu eski günün
+olur ve özkaynak gelir tablosundaki kârla tutmaz.
 
 Geç gelen veri (pazartesi sabahı açıldıktan sonra taranan Rexven borcu,
 sonradan yüklenen ekstre) kilitlenmemiş son haftaya her senkronda işlenir:
@@ -33,6 +36,86 @@ class WeekExists(Exception):
     def __init__(self, company_ids: Sequence[str]) -> None:
         self.company_ids = list(company_ids)
         super().__init__(f"Bu hafta zaten var: {', '.join(company_ids)}")
+
+
+# Cüzdan kalemleri (fin_platform_days, Rexven cüzdan kayıtlarının günlük toplamı): satıcının
+# cüzdanından düşenler ve üreticinin cüzdanına yazılanlar. Para birimi şirketi belirler.
+SELLER_SPEND = ("urun_satis", "tasarim_satis", "hediye_satis", "kargo_gelir")
+PRODUCER_EARN = ("urun_maliyet", "tasarim_maliyet", "hediye_maliyet")
+WALLET_CURRENCY = {"llc": "USD", "tr": "TRY"}
+# Taşıma bu kadar günden uzaksa yapılmaz
+ROLL_MAX_DAYS = 10
+
+
+def wallet_flows(conn: psycopg.Connection, fx: FxTable, company_id: str, currency: str, a: date, b: date) -> dict[str, Decimal]:
+    """(a, b] aralığında cüzdan bakiyesini değiştiren hareketler, cüzdanın para biriminde.
+
+    Üretici borcu: + üreticiye yazılan (ürün, tasarım, hediye), − üreticiye ödeme (banka 'uretici', eksi).
+    Satıcı cüzdanı: + yükleme (banka 'cuzdan'), − ürün, tasarım, hediye ve kargo ödemesi."""
+    totals = dict(conn.execute(
+        """SELECT metric, coalesce(sum(amount), 0) FROM fin_platform_days
+           WHERE day > %s AND day <= %s AND currency = %s GROUP BY metric""",
+        (a, b, currency),
+    ).fetchall())
+    paid = deposits = Decimal("0")
+    rows = conn.execute(
+        """SELECT amount, currency, booked_at, category_id FROM fin_transactions
+           WHERE company_id = %s AND booked_at > %s AND booked_at <= %s AND category_id IN ('uretici', 'cuzdan')""",
+        (company_id, a, b),
+    ).fetchall()
+    for amount, cur, booked, category in rows:
+        value = amount if cur == currency else fx.to_usd(amount, cur, booked) / (fx.rate(currency, booked) or Decimal("1"))
+        if category == "uretici":
+            paid += value
+        else:
+            deposits += value
+    spend = sum((totals.get(m, Decimal("0")) for m in SELLER_SPEND), Decimal("0"))
+    earn = sum((totals.get(m, Decimal("0")) for m in PRODUCER_EARN), Decimal("0"))
+    return {"producer": earn + paid, "seller": deposits - spend}
+
+
+def order_data_from(conn: psycopg.Connection) -> date | None:
+    return conn.execute("SELECT min(day) FROM fin_platform_days").fetchone()[0]
+
+
+def roll_wallets(conn: psycopg.Connection, wallets: Sequence[FinWallet], fx: FxTable, day: date) -> list[FinWallet]:
+    """Rexven cüzdanlarının 'day' sonundaki tahmini: o gün taranmadıysa en yakın taramadan
+    (önceki ya da sonraki) aradaki cüzdan kalemleri ve banka hareketleriyle taşınır. Dönen satırlar as_of='day' ile
+    eklenir; wallets_on onları seçer. Cüzdan dökümü o aralığı kapsamıyorsa taşınmaz."""
+    groups: dict[tuple[str, str, str], list[FinWallet]] = {}
+    for w in wallets:
+        if w.active and w.source == "rexven" and WALLET_CURRENCY.get(w.company_id) == w.currency:
+            groups.setdefault((w.company_id, w.kind, w.name.strip().lower()), []).append(w)
+    since = order_data_from(conn) if groups else None
+    if since is None:
+        return []
+    out = []
+    for rows in groups.values():
+        before = max((w for w in rows if w.as_of <= day), key=lambda w: w.as_of, default=None)
+        after = min((w for w in rows if w.as_of > day), key=lambda w: w.as_of, default=None)
+        if before is not None and before.as_of == day:
+            continue
+        base = min(
+            (w for w in (before, after) if w is not None and abs((w.as_of - day).days) <= ROLL_MAX_DAYS and min(w.as_of, day) >= since),
+            key=lambda w: abs((w.as_of - day).days),
+            default=None,
+        )
+        if base is None:
+            continue
+        a, b, sign = (base.as_of, day, 1) if base.as_of < day else (day, base.as_of, -1)
+        flow = wallet_flows(conn, fx, base.company_id, base.currency, a, b)[base.kind]
+        out.append(base.model_copy(update={"id": None, "as_of": day, "balance": base.balance + sign * flow}))
+    return out
+
+
+def intercompany_sent(conn: psycopg.Connection, company_id: str, fx: FxTable, first: date, end: date) -> Decimal:
+    """first–end arasında şirketin kardeş şirketlere net gönderdiği para (USD; alınan düşer)."""
+    rows = conn.execute(
+        """SELECT amount, currency, booked_at FROM fin_transactions
+           WHERE company_id = %s AND counterparty_company_id IS NOT NULL AND booked_at >= %s AND booked_at <= %s""",
+        (company_id, first, end),
+    ).fetchall()
+    return tax.intercompany_sent(rows, fx)
 
 
 def last_closed_week(today: date) -> date:
@@ -94,6 +177,8 @@ def create_week(
     # ABD vergisi yalnız ABD şirketine (LLC); AŞ / GmbH bilançosuna girmez
     us = {c.id for c in companies if c.country == "US"}
     wallets = store.load_wallets(conn)
+    if past:
+        wallets += roll_wallets(conn, wallets, fx_table, end)
     receivables = store.load_receivables(conn)
     loan_entries = loans.load_entries(conn)
     tax_settings = {c: store.load_tax_settings(conn, c) for c in ids}
@@ -125,7 +210,10 @@ def create_week(
             wallets=tax.wallets_on(wallets, company_id, as_of),
             receivables=receivables_on(receivables, company_id, as_of),
             tax_due=(
-                tax_due(tax_settings[company_id], accounts_, wallets, own, fx_table, end, as_of, loan_entries)
+                tax_due(
+                    tax_settings[company_id], accounts_, wallets, own, fx_table, end, as_of, loan_entries,
+                    intercompany_sent(conn, company_id, fx_table, year_first, end),
+                )
                 if company_id in us
                 else []
             ),
@@ -288,7 +376,8 @@ def period_sheets(
         day = min(end, today)
         week = day - timedelta(days=day.weekday())
         conn.execute("DELETE FROM fin_snapshots WHERE week_date = %s", (week,))
-        ids += create_week(conn, week, today, [c for c in company_ids if c in wanted], end=day)
+        # Şirketler arası alacak / borç: LLC'nin GmbH ve AŞ'ye gönderdiği para şirket özkaynağını değiştirmesin
+        ids += create_week(conn, week, today, [c for c in company_ids if c in wanted], end=day, include_intercompany=True)
     return ids
 
 
@@ -305,13 +394,18 @@ def history_gaps(conn: psycopg.Connection, company_ids: Sequence[str], day: date
         (list(company_ids), day),
     ).fetchall()
     gaps += [f"{name} (hareketler {first:%d.%m.%Y} sonrası)" for name, first in rows]
-    first, last = conn.execute(
-        "SELECT MIN(as_of), MAX(as_of) FILTER (WHERE as_of <= %s) FROM fin_wallets WHERE company_id = ANY(%s)",
-        (day, list(company_ids)),
+    first, last, after = conn.execute(
+        """SELECT MIN(as_of), MAX(as_of) FILTER (WHERE as_of <= %s), MIN(as_of) FILTER (WHERE as_of > %s)
+           FROM fin_wallets WHERE company_id = ANY(%s)""",
+        (day, day, list(company_ids)),
     ).fetchone()
+    since = order_data_from(conn)
+    # En yakın tarama ROLL_MAX_DAYS içindeyse cüzdan o güne taşınır (roll_wallets): uyarı yok
+    near = min((abs((d - day).days) for d in (last, after) if d), default=None)
+    rolled = since is not None and since <= day and near is not None and near <= ROLL_MAX_DAYS
     if first and first > day:
         gaps.append(f"Rexven cüzdanları ({first:%d.%m.%Y} öncesi yok)")
-    elif last and (day - last).days > WALLET_STALE_DAYS:
+    elif last and (day - last).days > WALLET_STALE_DAYS and not rolled:
         # Banka bakiyesi o günün, üretici borcu daha eski: aradaki ödemeler kasadan düşmüş, borçtan düşmemiş
         gaps.append(f"Rexven cüzdanları {last:%d.%m.%Y} tarihli (bilanço gününe {(day - last).days} gün eski)")
     return gaps
@@ -331,12 +425,14 @@ def tax_due(
     end: date,
     as_of: date | None,
     loan_entries: Sequence[loans.LoanEntry] = (),
+    ic_sent: Decimal = Decimal("0"),
 ) -> list[tuple[str, Decimal]]:
     """Vergi satırları (USD): ödenmemiş geçen yıl vergisi + bugünkü yapıyla
     yıl başından bilanço tarihine kârın tahmini vergisi.
 
     Yıl başı net varlık bilinmiyorsa (girilmemiş, geçmiş eksik) yalnız geçen
     yıl vergisi. FDII payı girilmediyse 0. as_of None: güncel bakiyeler.
+    ic_sent: yıl içinde kardeş şirketlere giden net para; şirketin gideri değil, kâra geri eklenir.
     """
     company_id = settings.company_id
     assets = tax.net_assets(company_id, accounts_, wallets, fx_table, txs=txs, day=as_of, loans=loan_entries)
@@ -345,7 +441,7 @@ def tax_due(
     if unpaid > 0:
         out.append((f"{end.year - 1} ABD vergisi (ödenecek)", unpaid))
     begin = tax.year_start(company_id, end.year, settings, accounts_, wallets, txs, fx_table, loan_entries)
-    prof = tax.profit(assets.net, begin.net if begin else None, settings, end)
+    prof = tax.profit(assets.net + ic_sent, begin.net if begin else None, settings, end)
     if prof is not None:
         due = tax.structure_tax(prof.ytd, settings, settings.fdii_share or Decimal("0"))
         out.append((f"Tahmini {end.year} ABD vergisi ({tax.STRUCTURE_LABEL[settings.structure]})", due))

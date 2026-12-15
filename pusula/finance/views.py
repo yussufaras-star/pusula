@@ -682,7 +682,10 @@ def tax_view(
     estimate = tax.foreign_share_estimate(dep)
     foreign = settings.fdii_share if settings.fdii_share is not None else (estimate or Decimal("0"))
     begin = tax.year_start(company_id, today.year, settings, bundle.accounts, wallets, own, fx, loans)
-    prof = tax.profit(assets.net, begin.net if begin else None, settings, today)
+    ic_sent = tax.intercompany_sent(
+        ((t.amount, t.currency, t.booked_at) for t in own if t.counterparty_company_id and t.booked_at >= year_start), fx
+    )
+    prof = tax.profit(assets.net + ic_sent, begin.net if begin else None, settings, today)
     scenarios = tax.scenarios(prof.projected, settings, foreign) if prof else []
     ytd_tax = {s.key: s.tax for s in tax.scenarios(prof.ytd, settings, foreign)} if prof else {}
     current_wallets = {id(w) for w in tax.wallets_on(wallets, company_id)}
