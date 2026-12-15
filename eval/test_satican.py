@@ -186,6 +186,14 @@ def test_excerpt_hides_opening_names_and_ai_disclosure():
     assert "yapay" not in text and "Robot" not in text and "Etsy iyi gider" in text
 
 
+def test_excerpt_capped_by_length():
+    pairs = [("Temsilci", "Açılış."), ("Müşteri", "Alo."), ("Temsilci", "İkinci.")]
+    pairs += [("Müşteri" if i % 2 else "Temsilci", "uzun cümle " * 40) for i in range(25)]
+    text = satican.excerpt(pairs, [])
+    assert len(text) <= satican.BLIND_CHARS
+    assert text.count("\n") >= 5
+
+
 def test_blind_summary():
     rows = [{"kind": "satican", "rating": 4, "guess": "temsilci"} for _ in range(5)]
     rows += [{"kind": "temsilci", "rating": 3, "guess": "temsilci"} for _ in range(5)]

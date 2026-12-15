@@ -19,6 +19,10 @@
         Sanal müşteri tiplerini listeler.
     python scripts/satican_session.py blind --n 10
         Kör test turu: SatıCan ve temsilci kesitleri karışık; yönetici panelde puanlar.
+    python scripts/satican_session.py blind-export --dir DIR
+        Puanlanmamış temsilci kesitlerini DIR/<id>.txt olarak yazar (ses-yazı hatası temizliği için).
+    python scripts/satican_session.py blind-import --dir DIR
+        Temizlenmiş DIR/<id>.txt metinlerini puanlanmamış kesitlere geri yazar.
 """
 
 from __future__ import annotations
@@ -124,7 +128,23 @@ def main() -> None:
     for name in ("real", "blind"):
         p = sub.add_parser(name)
         p.add_argument("--n", type=int, default=6 if name == "real" else 10)
+    for name in ("blind-export", "blind-import"):
+        sub.add_parser(name).add_argument("--dir", required=True)
     args = parser.parse_args()
+    if args.cmd == "blind-export":
+        out = Path(args.dir)
+        out.mkdir(parents=True, exist_ok=True)
+        rows = [r for r in satican.load_blind() if r["kind"] == "temsilci" and r["rating"] is None]
+        for r in rows:
+            (out / f"{r['id']}.txt").write_text(r["excerpt"], encoding="utf-8")
+        print(f"{len(rows)} temsilci kesiti: {out}")
+        return
+    if args.cmd == "blind-import":
+        files = sorted(Path(args.dir).glob("*.txt"))
+        for f in files:
+            satican.set_excerpt(int(f.stem), f.read_text(encoding="utf-8"))
+        print(f"{len(files)} kesit güncellendi")
+        return
     if args.cmd == "real":
         for s in satican.real_scenarios(args.n):
             sold = "satışla bitti" if s["satis"] else "kaybedildi"

@@ -22,8 +22,10 @@ API anahtarı yok; görüşmeyi ve puanlamayı bu oturumdaki alt ajanlar yapar. 
 4. **Denetle:** `python scripts/satican_session.py check --persona <tip> --transcript ... --analysis ...`;
    hata varsa hakem düzeltir.
 5. **Kaydet:** aynı komut `save` ile. Puanı ≤2 davranışların "doğrusu" taslak ders olur.
-6. **Kör test:** tur sonunda `python scripts/satican_session.py blind --n 10`; Yusuf panelde
-   SatıCan > Kör test'ten puanlar (hakem insan).
+6. **Kör test:** tur sonunda `python scripts/satican_session.py blind --n 10`. Sonra temsilci kesitlerini
+   temizle: `blind-export --dir <Temp>/satican/kor` → bir alt ajan YALNIZ ses-yazı hatalarını düzeltir
+   (ör. "dexa.com" → "rexven.com", dolgu kelimeler), içeriğe, iddialara, hatalara dokunmaz → `blind-import --dir ...`.
+   Bozuk yazım kesitin insan olduğunu ele verir. Yusuf panelde SatıCan > Kör test'ten puanlar (hakem insan).
 7. **Özet:** Yusuf'a müşteri tipi başına puan, gerçek müşterilerde SatıCan − temsilci farkı, en sık 3 hata ve önerilen dersleri yaz; ders onayı
    panelde SatıCan > Bilgi'den (onaylanmadan beyne girmez).
 
