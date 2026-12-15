@@ -940,7 +940,7 @@ export interface ConvAnalysis {
   musteri: { ihtiyaclar: string[]; ilgi: number; duygu: "olumlu" | "notr" | "olumsuz" };
   itirazlar: { tip: string; alinti: string; karsilandi: "evet" | "kismen" | "hayir" }[];
   sonar?: { kod: string; puan: number; alinti: string; dogrusu?: string }[];
-  crm?: { not_var: boolean; gerekmez?: boolean; puanlar: Record<string, number>; yorum: string };
+  crm?: { not_var: boolean; gerekmez?: boolean; gerekmez_neden?: "kisa" | "kart"; puanlar: Record<string, number>; yorum: string };
   guclu: ConvQuoted[];
   gelisim: ConvQuoted[];
   sonraki_adim: { var: boolean; tarih_net: boolean; aciklama: string };

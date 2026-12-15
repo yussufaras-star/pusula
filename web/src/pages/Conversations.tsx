@@ -1773,7 +1773,7 @@ function CrmBlock({
   notes,
   sonar,
 }: {
-  crm?: { not_var: boolean; gerekmez?: boolean; puanlar: Record<string, number>; yorum: string };
+  crm?: { not_var: boolean; gerekmez?: boolean; gerekmez_neden?: "kisa" | "kart"; puanlar: Record<string, number>; yorum: string };
   notes?: { bu: string[]; onceki: string[] };
   sonar: ConvSonarRef;
 }) {
@@ -1789,7 +1789,11 @@ function CrmBlock({
           ))}
         </ul>
       ) : crm?.gerekmez ? (
-        <p className="muted">Not gerekmez: kısa görüşme, müşteri müsait değildi (geri arama randevuyla işlenir).</p>
+        <p className="muted">
+          {crm.gerekmez_neden === "kart"
+            ? "Not gerekmez: müşteri kartı başka bir çalışanda, temsilci not alanına erişemez."
+            : "Not gerekmez: kısa görüşme, müşteri müsait değildi (geri arama randevuyla işlenir)."}
+        </p>
       ) : (
         <p className="warn-text">Bu görüşme için not yazılmamış.</p>
       )}
