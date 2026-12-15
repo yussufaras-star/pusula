@@ -306,6 +306,13 @@ class Profit:
     elapsed_days: int
 
 
+def intercompany_sent(rows: Iterable[tuple[Decimal, str, date]], fx: FxTable) -> Decimal:
+    """Kardeş şirketlere net gönderilen para (USD; alınan düşer). Şirketin gideri değil:
+    LLC'nin GmbH / AŞ'ye gönderdiği para net varlığı azaltır ama kârı azaltmaz, kâra geri eklenir.
+    rows: (tutar, para birimi, gün) — şirketin karşı şirketli hareketleri, yıl başından."""
+    return -sum((fx.to_usd(amount, cur, day) for amount, cur, day in rows), ZERO)
+
+
 def profit(net_now: Decimal, start_net: Decimal | None, settings: FinTaxSettings, today: date) -> Profit | None:
     """Yıl başı net varlık bilinmiyorsa None."""
     if start_net is None:
