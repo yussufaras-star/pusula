@@ -596,11 +596,13 @@ def report(sessions: list[dict[str, Any]], knowledge: list[dict[str, Any]]) -> d
 # --- kör test -----------------------------------------------------------------------------
 
 BLIND_TURNS = 30
+# Kesit boyu ipucu olmasın: gerçek görüşmelerin uzun konuşmaları SatıCan kesitlerinden uzun kalıyordu.
+BLIND_CHARS = 4000
 
 
 def excerpt(pairs: list[tuple[str, str]], names: list[str]) -> str:
     """Kör test kesiti (saf): açılış (temsilcinin ilk iki konuşması) atlanır, isimler ve
-    temsilcinin yapay zekâ/robot geçen cümleleri silinir; en fazla BLIND_TURNS konuşma."""
+    temsilcinin yapay zekâ/robot geçen cümleleri silinir; en fazla BLIND_TURNS konuşma ve BLIND_CHARS karakter."""
     seen, start = 0, 0
     for i, (who, _) in enumerate(pairs):
         if who == "Temsilci":
@@ -608,12 +610,17 @@ def excerpt(pairs: list[tuple[str, str]], names: list[str]) -> str:
             if seen == 2:
                 start = i + 1
                 break
-    out = []
+    out: list[str] = []
+    size = 0
     for who, text in pairs[start: start + BLIND_TURNS]:
         text = redact(text, names)
         if who == "Temsilci":
             text = _AI.sub(" […]", text).strip()
-        out.append(f"{who}: {text}")
+        line = f"{who}: {text}"
+        if out and size + len(line) > BLIND_CHARS:
+            break
+        out.append(line)
+        size += len(line) + 1
     return "\n".join(out)
 
 
@@ -674,6 +681,21 @@ def load_blind() -> list[dict[str, Any]]:
                WHERE org_id = %s ORDER BY round, id""",
             (get_org_id(),),
         ).fetchall())
+
+
+def set_excerpt(item_id: int, text: str) -> None:
+    """Puanlanmamış kesitin metnini değiştirir (gerçek görüşmede ses-yazı hatalarını temizlemek için)."""
+    if not text.strip():
+        raise ValueError("Kesit boş")
+    with connect() as conn:
+        _ensure(conn)
+        row = conn.execute(
+            "UPDATE satican_blind SET excerpt = %s WHERE id = %s AND org_id = %s AND rating IS NULL RETURNING id",
+            (text.strip(), item_id, get_org_id()),
+        ).fetchone()
+        if row is None:
+            raise LookupError(item_id)
+        conn.commit()
 
 
 def rate(item_id: int, rating: int, guess: str, by: str) -> str:
