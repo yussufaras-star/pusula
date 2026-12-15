@@ -56,6 +56,7 @@ def test_live_numbers_in_brain():
     assert "Aktif satıcı: 1.000 üzerinde (tam 1042" in text
     assert "710 bin adet" in text and "762 üye" in text
     assert "canlı rakamlar" not in satican.brain_text([], {})
+    assert satican.order_pace(133153) == {"siparis_saniye": 20, "siparis_gunluk": 4438}
 
 
 def test_live_placeholders_in_knowledge():
