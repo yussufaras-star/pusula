@@ -1,7 +1,7 @@
 """Görüşme Analizleri: kayıt seçimi, transkript biçimi, haftalık sayılar (veritabanısız)."""
 
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 from pusula import conversations as cv
 from pusula import sonar41
@@ -464,3 +464,45 @@ def test_product_mastery_rule_in_both_teams() -> None:
         assert "Ürün hakimiyeti (B12)" in system
         assert "müşteri hakkında tahmin" in system
     assert "ürün hakimiyeti" in sonar41.BEHAVIORS["B12"]["name"]
+
+
+def test_kart_baskasindaysa_crm_notu_beklenmez() -> None:
+    """Destek #29: satıştan sonra kart başka birime geçer; temsilci nota erişemez."""
+    raw = {"analiz_edilebilir": True, "musaitlik": {}, "crm": {"not_var": False},
+           "sonar": [{"kod": "B34", "puan": 2}, {"kod": "B39", "puan": 1}]}
+    other = cv.normalize_analysis(raw, 240, None, card_elsewhere=True)
+    assert [r["kod"] for r in other["sonar"]] == ["B34"]
+    assert other["crm"]["gerekmez"] and other["crm"]["gerekmez_neden"] == "kart"
+    own = cv.normalize_analysis(raw, 240, None)
+    assert [r["kod"] for r in own["sonar"]] == ["B34", "B39"] and "gerekmez" not in own["crm"]
+    short = cv.normalize_analysis({**raw, "musaitlik": {"musait_degil": True}}, 80, "Randevu Alındı")
+    assert short["crm"]["gerekmez_neden"] == "kisa"
+
+
+class _OwnerConn:
+    def __init__(self, owner: str | None) -> None:
+        self.owner = owner
+
+    def execute(self, sql: str, params: tuple) -> "_OwnerConn":
+        return self
+
+    def fetchone(self) -> tuple:
+        return (self.owner,)
+
+
+def test_kart_sahibi_karsilastirmasi() -> None:
+    item = {"rep_id": "satis-1", "thread_id": "t1", "lead_id": None}
+    assert cv.card_elsewhere(_OwnerConn("satis-2"), item)
+    assert not cv.card_elsewhere(_OwnerConn("satis-1"), item)
+    assert not cv.card_elsewhere(_OwnerConn(None), item)
+    assert not cv.card_elsewhere(_OwnerConn("satis-2"), {**item, "thread_id": None})
+    elde = next(iter(cv.AFTER_SALES_IDS))
+    assert not cv.card_elsewhere(_OwnerConn("satis-2"), {**item, "rep_id": elde})
+
+
+def test_kart_baskasindaysa_istem_soyler() -> None:
+    item = {"kind": "call", "occurred_at": datetime(2026, 12, 1, 8, 33, tzinfo=timezone.utc),
+            "rep_name": "Temsilci", "transcript": "Konuşmacı 1: Merhaba"}
+    text = cv._prompt(item, {"bu": [], "onceki": [], "kart": ["başka bir çalışanda"]})
+    assert "Müşteri kartı: başka bir çalışanda" in text
+    assert "Müşteri kartı" not in cv._prompt(item, {"bu": [], "onceki": []})
