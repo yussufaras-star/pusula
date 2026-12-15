@@ -28,6 +28,7 @@ from pusula.db.models import (
 )
 from pusula.finance import analytics, recurring, tax
 from pusula.finance.fx import FxTable
+from pusula.finance.clemta import Book
 from pusula.finance.loans import LoanEntry
 from pusula.finance.reserve import RESERVE_MONTHS, RISK_SHARE, FixedCosts, buckets, payroll_gap, reserve
 from pusula.finance.snapshot import SECTIONS, BalanceSheet, balance_sheet, line_usd, section_of
@@ -664,6 +665,7 @@ def tax_view(
     end: date,
     now: datetime,
     loans: Sequence[LoanEntry] = (),
+    affiliate: Book | None = None,
 ) -> dict[str, Any]:
     """Net varlık, yılın kârı ve beş yapıda ABD vergisi.
 
@@ -676,12 +678,12 @@ def tax_view(
     fx = bundle.fx
     today = now.date()
     year_start = date(today.year, 1, 1)
-    assets = tax.net_assets(company_id, bundle.accounts, wallets, fx, loans=loans)
+    assets = tax.net_assets(company_id, bundle.accounts, wallets, fx, loans=loans, affiliate=affiliate)
     own = [t for t in bundle.transactions if t.company_id == company_id]
     dep = tax.deposits([t for t in own if start <= t.booked_at <= end], bundle.accounts, fx)
     estimate = tax.foreign_share_estimate(dep)
     foreign = settings.fdii_share if settings.fdii_share is not None else (estimate or Decimal("0"))
-    begin = tax.year_start(company_id, today.year, settings, bundle.accounts, wallets, own, fx, loans)
+    begin = tax.year_start(company_id, today.year, settings, bundle.accounts, wallets, own, fx, loans, affiliate)
     ic_sent = tax.intercompany_sent(
         ((t.amount, t.currency, t.booked_at) for t in own if t.counterparty_company_id and t.booked_at >= year_start), fx
     )
@@ -708,6 +710,7 @@ def tax_view(
             "seller_usd": money(assets.seller_usd),
             "producer_usd": money(assets.producer_usd),
             "loans_usd": money(assets.loans_usd),
+            "affiliate_usd": money(assets.affiliate_usd),
             "net_assets_usd": money(assets.net),
         },
         "year_start": (

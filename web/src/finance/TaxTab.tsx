@@ -64,6 +64,9 @@ export function TaxTab({ scope, start, end, tick }: TabProps) {
         {b.loans_usd ? (
           <StatTile label="+ Girişimci alacakları" value={short(b.loans_usd)} expected="para gelmeden cüzdana yüklenen borç" title={usd(b.loans_usd)} />
         ) : null}
+        {b.affiliate_usd ? (
+          <StatTile label="+ Clemta komisyon alacağı" value={short(b.affiliate_usd)} expected="tahakkuk etti, henüz ödenmedi" title={usd(b.affiliate_usd)} />
+        ) : null}
         <StatTile
           label="= Kalan net varlık"
           value={short(b.net_assets_usd)}

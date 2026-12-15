@@ -423,7 +423,7 @@ export interface TaxPayload extends FxMeta {
   year: number;
   start: string;
   end: string;
-  base: { cash_usd: number; seller_usd: number; producer_usd: number; loans_usd: number; net_assets_usd: number };
+  base: { cash_usd: number; seller_usd: number; producer_usd: number; loans_usd: number; affiliate_usd: number; net_assets_usd: number };
   year_start: {
     source: "manual" | "auto";
     net_usd: number;

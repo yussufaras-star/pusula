@@ -29,7 +29,7 @@ import psycopg
 
 from pusula.db.models import FinAccount, FinCompany, FinReceivable
 from pusula.finance import alerts, discover, fx, loans, platforms, store, weekly
-from pusula.finance import drive, tr_bills
+from pusula.finance import clemta, drive, tr_bills
 from pusula.finance.providers import ADAPTERS, lexware, parasut, qnb, rexven
 from pusula.finance.providers.base import HTTP_TIMEOUT, AdapterResult, MissingEnvError, ProviderError
 from pusula.metrics import TZ
@@ -250,6 +250,18 @@ def sync_lexware(http: httpx.Client) -> dict[str, Any]:
         return {"ok": False, "error": short_error(exc)}
 
 
+def sync_clemta(http: httpx.Client) -> dict[str, Any]:
+    """REXVEN koduyla Clemta'da açılan şirketler → affiliate komisyonu tahakkuku."""
+    try:
+        items = clemta.fetch(http)
+        with connect() as conn:
+            saved = clemta.save(conn, items)
+        return {"ok": True, "companies": saved}
+    except Exception as exc:
+        logger.warning("clemta taramasi basarisiz (%s)", type(exc).__name__)
+        return {"ok": False, "error": short_error(exc)}
+
+
 TR_BILLS_DAYS = 120
 TR_BILLS_FIRST_DAYS = 400
 
@@ -461,6 +473,7 @@ def run_finance_sync(
             whole = account_id is None and provider is None
             tr_bills_report = sync_tr_bills(http, now) if whole and (parasut.configured() or qnb.configured()) else None
             drive_report = sync_drive(http, now) if whole and drive.configured() else None
+            clemta_report = sync_clemta(http) if whole and clemta.configured() else None
         own = categorized = 0
         try:
             # Yeni gelenler eski hareketlerle de eşleşebilir: ilk senkron penceresi + pay
@@ -507,6 +520,7 @@ def run_finance_sync(
         **({"lexware": lexware_report} if lexware_report is not None else {}),
         **({"tr_bills": tr_bills_report} if tr_bills_report else {}),
         **({"drive": drive_report} if drive_report is not None else {}),
+        **({"clemta": clemta_report} if clemta_report is not None else {}),
         **({"alerts": alerts_report} if alerts_report is not None else {}),
         **({"discovered": discovered} if discovered else {}),
     }
