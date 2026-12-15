@@ -107,3 +107,41 @@ def test_due_includes_expired_reminders() -> None:
     assert alerts.due({"status": "riskli", "remind_at": now - timedelta(minutes=1)}, now)
     assert not alerts.due({"status": "riskli", "remind_at": now + timedelta(days=1)}, now)
     assert not alerts.due({"status": "guven", "remind_at": None}, now)
+
+
+STRIPE = FinAccount(id=3, company_id="llc", name="Stripe", institution="Stripe", type="payment", currency="USD")
+
+
+def test_stripe_payout_waits_for_bank_side() -> None:
+    """Destek #30: payout'un Wise girişi gelmeden olağan dışı sayılmaz; süre dolunca sayılır."""
+    history = [tx(date(2026, m, 5), "-90", "STRIPE PAYOUT", account_id=3) for m in range(5, 11)]
+    fresh = tx(TODAY - timedelta(days=1), "-25261.88", "STRIPE PAYOUT", account_id=3)
+    late = tx(TODAY - timedelta(days=4), "-26000", "STRIPE PAYOUT", account_id=3)
+    found, _ = alerts.detect([*history, late, fresh], [*ACCOUNTS, STRIPE], KINDS, FX, TODAY, (), TODAY)
+    assert {c.tx_id for c in found} == {late.id}
+
+
+class _Conn:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, tuple]] = []
+
+    def execute(self, sql: str, params: tuple = ()) -> "_Conn":
+        self.calls.append((sql, params))
+        self.rowcount = 1 if "kapandi" in sql else 0
+        return self
+
+    def fetchall(self) -> list:
+        return []
+
+    def fetchone(self) -> tuple:
+        return (None,)
+
+
+def test_refresh_closes_alert_once_tx_becomes_transfer(monkeypatch) -> None:
+    monkeypatch.setattr(alerts, "ensure_schema", lambda conn: None)
+    matched_payout = tx(TODAY - timedelta(days=1), "-25261.88", "STRIPE PAYOUT", "hesap_arasi", account_id=3)
+    spend = tx(TODAY - timedelta(days=1), "-50", "Zoho", "yazilim")
+    conn = _Conn()
+    report = alerts.refresh(conn, [matched_payout, spend], [*ACCOUNTS, STRIPE], KINDS, FX, TODAY)
+    close = [p for sql, p in conn.calls if "'olagandisi'" in sql and "kapandi" in sql]
+    assert close == [([matched_payout.id],)] and report["closed"] == 1

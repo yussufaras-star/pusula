@@ -36,7 +36,7 @@ from psycopg.rows import dict_row
 
 from pusula.config import panel_url
 from pusula.db.models import FinAccount, FinTransaction
-from pusula.finance.analytics import is_transfer, tx_rule_key
+from pusula.finance.analytics import OWN_MATCH_DAYS, is_transfer, rule_key, tx_rule_key
 from pusula.finance.fx import FxTable
 from pusula.finance.providers.rexven import Payout, SupplierWallet
 
@@ -120,8 +120,13 @@ def _money(value: Decimal) -> str:
     return f"{value:,.0f} $".replace(",", ".")
 
 
+def _not_outflow(t: FinTransaction, kinds: Mapping[str, str]) -> bool:
+    """Gider sayılmayan hareket: cüzdan yüklemesi/iadesi ya da aktarım."""
+    return t.category_id in ("cuzdan", "cuzdan_iade") or is_transfer(t, kinds)
+
+
 def _outflows(txs: Iterable[FinTransaction], kinds: Mapping[str, str]) -> list[FinTransaction]:
-    out = [t for t in txs if t.id is not None and t.amount < 0 and t.category_id not in ("cuzdan", "cuzdan_iade") and not is_transfer(t, kinds)]
+    out = [t for t in txs if t.id is not None and t.amount < 0 and not _not_outflow(t, kinds)]
     return sorted(out, key=lambda t: (t.booked_at, t.id or 0))
 
 
@@ -163,6 +168,7 @@ def detect(
     scanned_until None ise (Rexven taraması hiç yapılmadı) üretici denetimi atlanır.
     """
     card = {a.id for a in accounts if a.type == "card"}
+    payment = {a.id for a in accounts if a.type == "payment"}
     outflows = _outflows(txs, kinds)
     out: list[Candidate] = []
     taken: set[int] = set()
@@ -189,6 +195,10 @@ def detect(
         history[key].append((t.booked_at, usd))
         tid = t.id or 0
         if t.booked_at < since or tid in taken or not key:
+            continue
+        if (t.account_id in payment and "payout" in rule_key(t.description)
+                and t.booked_at > today - timedelta(days=OWN_MATCH_DAYS)):
+            # Stripe vb. payout'un banka girişi gelince hesap arası eşleşir; o süre beklenir (destek #30)
             continue
         if first_ever and (t.category_id in SUBSCRIPTION_CATEGORIES or (t.account_id in card and t.category_id is None)):
             out.append(Candidate("abonelik", tid, "İlk kez çekilen abonelik / kart ödemesi"))
@@ -264,7 +274,16 @@ def refresh(
             (c.kind, c.tx_id, c.reason),
         )
         added += cur.rowcount
-    closed = 0
+    # Sonradan aktarım ya da cüzdan hareketi çıkan çıkışın uyarısı kendiliğinden kapanır (destek #30)
+    settled = [t.id for t in txs if t.id is not None and _not_outflow(t, kinds)]
+    cur = conn.execute(
+        """
+        UPDATE fin_alerts SET status = 'kapandi', decided_at = now(), remind_at = NULL
+        WHERE kind IN ('abonelik', 'olagandisi') AND status IN ('acik', 'riskli') AND tx_id = ANY(%s)
+        """,
+        (settled,),
+    )
+    closed = cur.rowcount
     if matched:
         cur = conn.execute(
             """
@@ -273,7 +292,7 @@ def refresh(
             """,
             (list(matched),),
         )
-        closed = cur.rowcount
+        closed += cur.rowcount
     return {"added": added, "closed": closed}
 
 
