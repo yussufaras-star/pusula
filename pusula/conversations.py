@@ -935,9 +935,11 @@ Puanlama ("sonar"):
 - Üslup: "dogrusu" ve önerilen her cümle, Türkiye'de iyi bir telefon satışçısının gerçekten
   kuracağı doğal Türkçe olsun; İngilizce satış kitabından çevrilmiş gibi durmasın. "Kayda hazır
   mısınız?", "Sizi durduran başka bir şey kalıyor mu?", "Bu planınıza uyuyor mu?", "Size nasıl
-  yardımcı olabilirim?", "Harika bir soru" gibi kalıplar yerine "O zaman kaydınızı hemen yapalım
-  mı?", "Bunun dışında aklınıza takılan bir şey var mı?", "Nasıl, size uyar mı?" gibi konuşulan
-  dili kullan. Bey/Hanım hitabı, kısa cümle, samimi ama saygılı.
+  yardımcı olabilirim?", "Harika bir soru" gibi kalıplar yerine "O zaman başlayalım mı?", "Bunun
+  dışında aklınıza takılan bir şey var mı?", "Nasıl, size uyar mı?" gibi konuşulan dili kullan.
+  Bey/Hanım hitabı, kısa cümle, samimi ama saygılı. Kapanışta müşteriyi tedirgin eden "kayıt,
+  ödeme, sözleşme" kelimeleri yerine "başlayalım", "sizi de aramıza katalım", "Plus'la mı
+  başlıyoruz, Premium'la mı?" gibi cümleler kur.
 - B39 CRM notudur: not yoksa (ve görüşme analiz edilebilirse) B39 = 1, alıntı olarak görüşmenin
   son cümlesini ver. Not varsa notun içeriğine göre puanla; alıntı transkriptten.
 - Müşteri müsait olmadığını söylediyse, görüşme 2 dk altındaysa ve CRM çağrı sonucu "Randevu
