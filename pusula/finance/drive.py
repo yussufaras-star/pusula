@@ -285,6 +285,8 @@ def import_file(
     bakiye yoktur; banka ekstresinde son satırın bakiyesi yazılır."""
     sheet, mapping = read_any(filename, data, bank=account.type != "card")
     parsed = apply_mapping(sheet, mapping)
+    # İleri tarihli satır OCR'ın yanlış okuduğu tarihtir (2026 → 2028, 11.12 → 19.12; destek #31)
+    parsed = Parsed(txs=[t for t in parsed.txs if t.booked_at <= now.date()], skipped=parsed.skipped)
     if account.type == "card":
         parsed = card_signs(parsed)
     if not parsed.txs:
@@ -500,6 +502,11 @@ def sync_drive(
                     _record(conn, file, account.id, None, str(exc), now)
                 entry["error"] = str(exc)
                 errors.append((file["name"], str(exc)))
+                report["ok"] = False
+            except Exception as exc:  # noqa: BLE001 — bir dosyadaki hata diğer dosyaları durdurmasın (destek #31)
+                # Kaydedilmez: kod düzelince bir sonraki senkron yeniden dener
+                logger.warning("drive dosyasi okunamadi: %s (%s)", file["name"], type(exc).__name__)
+                entry["error"] = f"Beklenmeyen hata ({type(exc).__name__})"
                 report["ok"] = False
             report["files"].append(entry)
     with connect() as conn:

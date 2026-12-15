@@ -252,3 +252,56 @@ def test_public_download_rejects_login_page() -> None:
             assert "herkese açık değil" in str(exc)
         else:
             raise AssertionError("giriş sayfası dosya sanıldı")
+
+
+def test_unexpected_error_does_not_stop_other_files(monkeypatch) -> None:
+    """Destek #31: bir görseldeki beklenmeyen hata sonraki dosyaları durdurmaz, dosya yeniden denenir."""
+    db: dict[str, Any] = {"files": []}
+    imported: list[str] = []
+
+    def fake_import(conn, account, filename, data, companies, now):
+        if filename == "kk-11.png":
+            raise KeyError("x")
+        imported.append(filename)
+        return store.ImportResult(inserted=1, duplicates=0, balance=None)
+
+    monkeypatch.setattr(drive, "access_token", lambda http: "t")
+    monkeypatch.setattr(drive, "connect", lambda: _Conn(db))
+    monkeypatch.setattr(drive, "import_file", fake_import)
+    monkeypatch.setattr(store, "load_accounts", lambda conn: ACCOUNTS)
+    monkeypatch.setattr(store, "load_companies", lambda conn: [])
+    monkeypatch.setattr(drive, "get_org_id", lambda: "org")
+    monkeypatch.setenv("GOOGLE_SERVICE_ACCOUNT_JSON", "{}")
+    monkeypatch.delenv("FIN_DRIVE_CLIQ_USERS", raising=False)
+    monkeypatch.delenv("FIN_ALERT_CLIQ_USERS", raising=False)
+    monkeypatch.setenv("FIN_DRIVE_FOLDER_ID", "root")
+    listing = {
+        "root": [{"id": "fk", "name": "Garanti Kart 5012", "mimeType": drive.FOLDER_MIME}],
+        "fk": [
+            {"id": "a", "name": "kk-11.png", "mimeType": "image/png", "modifiedTime": "2026-12-07T05:00:00Z"},
+            {"id": "b", "name": "kk-14.png", "mimeType": "image/png", "modifiedTime": "2026-12-08T05:00:00Z"},
+        ],
+    }
+    with httpx.Client(transport=_drive_transport(listing)) as http:
+        report = drive.sync_drive(http, NOW, send=lambda text, users: None)
+    assert imported == ["kk-14.png"] and report["ok"] is False
+    assert report["files"][0]["error"] == "Beklenmeyen hata (KeyError)"
+    assert [f[0] for f in db["files"]] == ["b"]  # hatalı dosya kaydedilmedi, yeniden denenir
+
+
+def test_import_file_drops_future_dates(monkeypatch) -> None:
+    from pusula.finance.statement import Parsed, ParsedTx, Sheet, external_id
+
+    def tx(day, amount: str) -> ParsedTx:
+        return ParsedTx(day, Decimal(amount), "GOOGLE ADS", None, 0, external_id(day, Decimal(amount), "GOOGLE ADS", 1))
+
+    parsed = Parsed(txs=[tx(datetime(2026, 12, 7).date(), "-10000"), tx(datetime(2028, 12, 6).date(), "-869"),
+                         tx(datetime(2026, 12, 19).date(), "-770")], skipped=0)
+    monkeypatch.setattr(drive, "read_any", lambda name, data, bank: (Sheet(header=[], rows=[], header_index=0), None))
+    monkeypatch.setattr(drive, "apply_mapping", lambda sheet, mapping: parsed)
+    monkeypatch.setattr(drive, "known_ids", lambda conn, account, p: set())
+    got: list[Parsed] = []
+    monkeypatch.setattr(store, "import_statement", lambda conn, account, p, *a: got.append(p) or "ok")
+    account = next(a for a in ACCOUNTS if a.id == 27)
+    assert drive.import_file(None, account, "x.png", b"", [], NOW) == "ok"
+    assert [t.booked_at.isoformat() for t in got[0].txs] == ["2026-12-07"]

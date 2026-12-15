@@ -82,7 +82,10 @@ def image_texts(data: bytes) -> list[str]:
         raise StatementError("Görsel açılamadı") from exc
     gray = ImageOps.grayscale(image.convert("RGB"))
     if gray.width < 2000:
-        gray = gray.resize((gray.width * 2, gray.height * 2), Image.LANCZOS)
+        # Küçük ekran görüntüsünde (~520-650 px) 2 kat yetmez, rakamlar ve yıl karışır: 4 kat.
+        # 800 px ve üstü eskisi gibi 2 kat; 3 kat virgülü düşürebiliyor.
+        scale = 4 if gray.width < 800 else 2
+        gray = gray.resize((gray.width * scale, gray.height * scale), Image.LANCZOS)
     texts = []
     with tempfile.TemporaryDirectory() as tmp:
         light = gray.point(lambda v: 255 if v >= LIGHT_THRESHOLD else 0)
@@ -273,13 +276,17 @@ def merge_reads(reads: list[list[list[object]]]) -> list[list[object]]:
     for rows in reads:
         for row in rows:
             key = (row[0], row[2])
-            if len(str(row[1])) > len(longest.get(key, "")):
+            # Boş açıklama da anahtar olur; yoksa birleştirmede KeyError (destek #31)
+            if key not in longest or len(str(row[1])) > len(longest[key]):
                 longest[key] = str(row[1])
     return [[row[0], longest[(row[0], row[2])], row[2], row[3]] for day in order for row in by_day[day]]
 
 
 def to_sheet(texts: list[str], bank: bool, screen: bool = False) -> Sheet:
     rows = merge_reads([text_rows(t, bank, screen) for t in texts])
+    if screen:
+        # Hiçbir okumada açıklaması çıkmayan satır işaretsiz kalır, yönü bilinemez (destek #31)
+        rows = [r for r in rows if str(r[1]).strip()]
     if not rows:
         raise StatementError("Metinde tarih ve tutar bulunamadı")
     return Sheet(header=list(HEADER), rows=rows, header_index=0)  # type: ignore[arg-type]
