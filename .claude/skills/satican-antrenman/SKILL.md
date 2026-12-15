@@ -7,18 +7,24 @@ description: SatıCan (Rexven yapay zekâ satışçısı) antrenman turu — san
 
 API anahtarı yok; görüşmeyi ve puanlamayı bu oturumdaki alt ajanlar yapar. Her müşteri tipi için:
 
+0. **Senaryo seç:** hazır tipler + gerçek müşteriler. `python scripts/satican_session.py real --n 6`
+   gerçek kaybedilmiş/kazanılmış görüşmelerden müşteri verir (`gercek:<id>`). Turun en az yarısı gerçek
+   müşteri olsun; asıl ölçü "aynı müşteride SatıCan temsilciden iyi mi".
 1. **Hazırla:** `python scripts/satican_session.py prepare --persona <tip> --out <Temp>/satican/<tip>`
    (tipler: `python scripts/satican_session.py personas`).
 2. **Görüşme:** iki rol, tek alt ajan sırayla oynar ya da iki ajan karşılıklı:
    - SatıCan rolü YALNIZ `satican.md` talimatına uyar (beyinde olmayan fiyat/söz uydurmaz).
-   - Müşteri rolü `musteri.md`'ye uyar, çekincesini hemen açmaz.
+   - Müşteri rolü `musteri.md`'ye uyar, çekincesini hemen açmaz. Gerçek müşteride o görüşmedeki
+     sözlerine ve tavrına sadık kalır; kolay ikna olmaz.
    - 12–30 konuşma sırası; transkript `Temsilci: ...` / `Müşteri: ...` satırları olarak `transkript.txt`.
 3. **Puanla:** AYRI bir alt ajan (görüşmeyi yazmayan) `hakem.md` talimatı ve `schema.json` şemasıyla
    analiz eder → `analiz.json`. Alıntılar transkriptten birebir.
 4. **Denetle:** `python scripts/satican_session.py check --persona <tip> --transcript ... --analysis ...`;
    hata varsa hakem düzeltir.
 5. **Kaydet:** aynı komut `save` ile. Puanı ≤2 davranışların "doğrusu" taslak ders olur.
-6. **Özet:** Yusuf'a müşteri tipi başına puan, en sık 3 hata ve önerilen dersleri yaz; ders onayı
+6. **Kör test:** tur sonunda `python scripts/satican_session.py blind --n 10`; Yusuf panelde
+   SatıCan > Kör test'ten puanlar (hakem insan).
+7. **Özet:** Yusuf'a müşteri tipi başına puan, gerçek müşterilerde SatıCan − temsilci farkı, en sık 3 hata ve önerilen dersleri yaz; ders onayı
    panelde SatıCan > Bilgi'den (onaylanmadan beyne girmez).
 
 Kurallar:

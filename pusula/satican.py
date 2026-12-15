@@ -14,6 +14,14 @@ Canlı rakamlar (live_stats) talimata her seferinde Pusula'dan girer: aktif sat�
 mağazasında en az bir satış yapan; reco.py "Satıyor" ile aynı), satılan ürün adedi (Zoho
 "Son 1 Yıllık Satış" / "Total Satış") ve son 30 günde Rexven'den sipariş gönderen üye.
 
+Gerçek müşteri senaryosu ("gercek:<conv_items.id>"): sanal müşteri, analiz edilmiş gerçek bir
+satış görüşmesindeki müşterinin sözleri ve itirazlarıyla konuşur; SatıCan'ın puanı aynı müşteriyle
+konuşan temsilcinin puanıyla (benchmark) karşılaştırılır.
+
+Kör test (satican_blind): SatıCan ve temsilci görüşmelerinden isimleri ve açılıştaki yapay zekâ
+açıklaması silinmiş kesitler karışık gösterilir; yönetici "bu kişiden alır mıydım" puanı verir ve
+insan mı yapay zekâ mı tahmin eder. Hakem yapay zekâ değil, insandır.
+
 Antrenmanı API anahtarı olmadan Claude Code oturumu yapar (scripts/satican_session.py,
 .claude/skills/satican-antrenman).
 """
@@ -21,14 +29,17 @@ Antrenmanı API anahtarı olmadan Claude Code oturumu yapar (scripts/satican_ses
 from __future__ import annotations
 
 import json
+import random
+import re
 from typing import Any
 
 from psycopg.rows import dict_row
 
 from pusula import conv_agent, sonar41
 from pusula.config import get_org_id
-from pusula.conversations import BUG_MAX, dim_scores, normalize_analysis
-from pusula.panel_data import connect
+from pusula.conversations import BUG_MAX, EDINME, dim_scores, normalize_analysis, team_only
+from pusula.panel_data import connect, load_reps
+from pusula.sifir_satis import WON_STAGE
 
 SECTIONS: dict[str, str] = {
     "urun": "Ürünler ve paketler",
@@ -117,6 +128,22 @@ CREATE TABLE IF NOT EXISTS satican_sessions (
 CREATE INDEX IF NOT EXISTS satican_knowledge_section ON satican_knowledge (org_id, section) WHERE active;
 ALTER TABLE satican_knowledge ENABLE ROW LEVEL SECURITY;
 ALTER TABLE satican_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE satican_sessions ADD COLUMN IF NOT EXISTS ref_conv bigint;
+ALTER TABLE satican_sessions ADD COLUMN IF NOT EXISTS benchmark numeric;
+CREATE TABLE IF NOT EXISTS satican_blind (
+    id          bigserial PRIMARY KEY,
+    org_id      text NOT NULL DEFAULT 'rexven',
+    round       int NOT NULL,
+    kind        text NOT NULL CHECK (kind IN ('satican', 'temsilci')),
+    ref_id      bigint NOT NULL,
+    excerpt     text NOT NULL,
+    rating      smallint,
+    guess       text CHECK (guess IN ('satican', 'temsilci')),
+    rated_by    text,
+    rated_at    timestamptz,
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE satican_blind ENABLE ROW LEVEL SECURITY;
 """
 
 KNOWLEDGE_COLS = "id, section, title, body, source, status, origin_session, created_by, created_at, updated_at"
@@ -295,12 +322,121 @@ def remove_knowledge(item_id: int) -> None:
         conn.commit()
 
 
+# --- gerçek müşteri senaryoları -----------------------------------------------------------
+
+REAL = "gercek:"
+REAL_MIN_SEC = 300
+SOLD_DAYS = 14
+_TURN = re.compile(r"^(Konuşmacı \d+|Temsilci|Müşteri):\s*(.*)$")
+_AI = re.compile(r"[^.!?]*\b(yapay zek[âa]|robot)\w*[^.!?]*[.!?]?", re.I)
+
+
+def turns(transcript: str, rep_label: str = "Temsilci") -> list[tuple[str, str]]:
+    """Transkript → [(Temsilci|Müşteri, metin)]. "Konuşmacı N" etiketleri analizdeki
+    temsilci_konusmaci'ye göre çevrilir; etiketsiz satır önceki konuşmaya eklenir."""
+    out: list[tuple[str, str]] = []
+    for line in transcript.splitlines():
+        line = line.strip()
+        m = _TURN.match(line)
+        if m:
+            label = m.group(1)
+            who = label if label in ("Temsilci", "Müşteri") else "Temsilci" if label == rep_label else "Müşteri"
+            out.append((who, m.group(2).strip()))
+        elif line and out:
+            out[-1] = (out[-1][0], f"{out[-1][1]} {line}")
+    return out
+
+
+def redact(text: str, names: list[str]) -> str:
+    """Kişi adlarını (3 harf ve üstü parçalar) [isim] yapar."""
+    for name in sorted({n for full in names for n in (full or "").split() if len(n) >= 3}, key=len, reverse=True):
+        text = re.sub(rf"\b{re.escape(name)}\b", "[isim]", text, flags=re.I)
+    return text
+
+
+def scenario(row: dict[str, Any]) -> dict[str, Any]:
+    """Analiz edilmiş gerçek görüşme → sanal müşteri rolü ve temsilcinin puanı (saf)."""
+    a = row["analysis"] or {}
+    names = [row.get("customer") or "", row.get("rep_name") or ""]
+    pairs = turns(row["transcript"], a.get("temsilci_konusmaci") or "")
+    said = [redact(t, names) for who, t in pairs if who == "Müşteri" and len(t) > 3]
+    objections = [i for i in a.get("itirazlar") or [] if i.get("tip")]
+    m = a.get("musteri") or {}
+    durum = "; ".join(m.get("ihtiyaclar") or []) or "ihtiyacı görüşmede ortaya çıkacak"
+    return {
+        "ad": f"Gerçek müşteri #{row['id']}",
+        "itiraz": ", ".join(dict.fromkeys(i["tip"] for i in objections)) or "diger",
+        "durum": f"{durum} · ilgi {m.get('ilgi') or '?'}/5, duygu {m.get('duygu') or '?'}",
+        "ilgi": m.get("ilgi") or 0,
+        "itirazlar": [f"{i['tip']}: \"{redact(i.get('alinti') or '', names)}\"" for i in objections],
+        "satirlar": said,
+        "temsilci_puan": conv_agent.score(a),
+        "satis": bool(row.get("sold")),
+        "conv_id": row["id"],
+    }
+
+
+def _real_rows(conn: Any, *, conv_id: int | None = None, limit: int = 300) -> list[dict[str, Any]]:
+    where = "AND c.id = %s" if conv_id else ""
+    params: list[Any] = [WON_STAGE, SOLD_DAYS, get_org_id(), REAL_MIN_SEC]
+    if conv_id:
+        params.append(conv_id)
+    return list(conn.cursor(row_factory=dict_row).execute(
+        f"""SELECT c.id, c.transcript, c.analysis, c.customer, r.full_name AS rep_name, c.occurred_at,
+                   EXISTS (SELECT 1 FROM contacts ct
+                           JOIN deal_packages d ON d.org_id = ct.org_id AND d.contact_id = ct.contact_id AND d.stage = %s
+                           WHERE ct.org_id = c.org_id
+                             AND ((c.lead_id IS NOT NULL AND ct.lead_id = c.lead_id)
+                                  OR (c.thread_id IS NOT NULL AND ct.thread_id = c.thread_id))
+                             AND coalesce(d.closing_date, (d.created_at AT TIME ZONE 'Europe/Istanbul')::date)
+                                 - (c.occurred_at AT TIME ZONE 'Europe/Istanbul')::date BETWEEN 0 AND %s) AS sold
+            FROM conv_items c LEFT JOIN reps r ON r.org_id = c.org_id AND r.rep_id = c.rep_id
+            WHERE c.org_id = %s AND c.kind = 'call' AND c.status = 'analiz_edildi' AND c.speakers
+              AND c.duration_sec >= %s
+              AND jsonb_array_length(coalesce(c.analysis->'itirazlar', '[]'::jsonb)) > 0
+              AND coalesce((c.analysis->>'analiz_edilebilir')::boolean, false) AND {team_only(EDINME)} {where}
+            ORDER BY c.occurred_at DESC LIMIT {int(limit)}""",
+        params,
+    ).fetchall())
+
+
+def pick_real(candidates: list[dict[str, Any]], used: set[int], n: int) -> list[dict[str, Any]]:
+    """Senaryo seçimi (saf): çoğu kaybedilmiş ama ilgili müşteri (kazanılabilirdi), dörtte biri
+    satışla bitmiş görüşme (SatıCan da kazanıyor mu); daha önce kullanılan görüşme tekrar gelmez."""
+    fresh = [s for s in candidates if s["conv_id"] not in used]
+    lost = sorted((s for s in fresh if not s["satis"]), key=lambda s: -int(s["ilgi"] or 0))
+    won = [s for s in fresh if s["satis"]]
+    n_won = min(len(won), n // 4)
+    return lost[: n - n_won] + won[:n_won]
+
+
+def real_scenarios(n: int) -> list[dict[str, Any]]:
+    with connect() as conn:
+        _ensure(conn)
+        used = {r[0] for r in conn.execute(
+            "SELECT ref_conv FROM satican_sessions WHERE org_id = %s AND ref_conv IS NOT NULL", (get_org_id(),))}
+        rows = _real_rows(conn)
+    return pick_real([scenario(r) for r in rows], used, n)
+
+
+def persona_info(persona: str) -> dict[str, Any]:
+    """Hazır müşteri tipi ya da "gercek:<id>" gerçek müşteri senaryosu."""
+    if persona in PERSONAS:
+        return PERSONAS[persona]
+    if persona.startswith(REAL) and persona[len(REAL):].isdigit():
+        with connect() as conn:
+            rows = _real_rows(conn, conv_id=int(persona[len(REAL):]))
+        if rows:
+            return scenario(rows[0])
+    raise ValueError(f"Bilinmeyen müşteri tipi: {persona}")
+
+
 # --- antrenman ----------------------------------------------------------------------------
 
 
-def grading_prompt(persona: str, transcript: str) -> str:
+def grading_prompt(persona: str, transcript: str, info: dict[str, Any] | None = None) -> str:
     """Deneme görüşmesinin SONAR-41 analiz girdisi (temsilcilerin görüşmeleriyle aynı biçim)."""
-    p = PERSONAS[persona]
+    p = info or persona_info(persona)
     return "\n".join([
         "Tür: Telefon görüşmesi (giden) · SatıCan antrenmanı, sanal müşteri",
         "Temsilci: SatıCan",
@@ -332,15 +468,15 @@ def draft_lessons(analysis: dict[str, Any]) -> list[dict[str, str]]:
 
 def prepare(persona: str, transcript: str, analysis: dict[str, Any]) -> dict[str, Any]:
     """Kaydetmeden önce: analizi sınırlar, şema ve alıntı denetimi; hata varsa ValueError."""
-    if persona not in PERSONAS:
-        raise ValueError(f"Bilinmeyen müşteri tipi: {persona}")
+    info = persona_info(persona)
     if not transcript.strip():
         raise ValueError("Transkript boş")
-    errors = conv_agent.schema_errors(analysis) + conv_agent.quote_errors(analysis, grading_prompt(persona, transcript))
+    errors = conv_agent.schema_errors(analysis) + conv_agent.quote_errors(analysis, grading_prompt(persona, transcript, info))
     if errors:
         raise ValueError("; ".join(errors[:5]))
     clean = normalize_analysis(analysis)
-    return {"analysis": clean, "score": conv_agent.score(clean), "dims": dim_scores(clean), "lessons": draft_lessons(clean)}
+    return {"analysis": clean, "score": conv_agent.score(clean), "dims": dim_scores(clean), "lessons": draft_lessons(clean),
+            "ref_conv": info.get("conv_id"), "benchmark": info.get("temsilci_puan")}
 
 
 def save_session(persona: str, transcript: str, analysis: dict[str, Any], *, created_by: str | None = None,
@@ -350,23 +486,25 @@ def save_session(persona: str, transcript: str, analysis: dict[str, Any], *, cre
     with connect() as conn:
         _ensure(conn)
         session_id = conn.execute(
-            """INSERT INTO satican_sessions (org_id, persona, transcript, analysis, score, dims, lessons, note, created_by)
-               VALUES (%s, %s, %s, %s::jsonb, %s, %s::jsonb, %s, %s, %s) RETURNING id""",
+            """INSERT INTO satican_sessions (org_id, persona, transcript, analysis, score, dims, lessons, note, created_by,
+                                            ref_conv, benchmark)
+               VALUES (%s, %s, %s, %s::jsonb, %s, %s::jsonb, %s, %s, %s, %s, %s) RETURNING id""",
             (get_org_id(), persona, transcript.strip(), json.dumps(ready["analysis"], ensure_ascii=False),
-             ready["score"], json.dumps(ready["dims"]), len(ready["lessons"]), note, created_by),
+             ready["score"], json.dumps(ready["dims"]), len(ready["lessons"]), note, created_by,
+             ready["ref_conv"], ready["benchmark"]),
         ).fetchone()[0]
         for lesson in ready["lessons"]:
             add_knowledge(section="ders", title=lesson["title"], body=lesson["body"], source=f"antrenman #{session_id}",
                           origin_session=session_id, created_by=created_by, conn=conn)
         conn.commit()
-    return {"id": session_id, "score": ready["score"], "lessons": len(ready["lessons"])}
+    return {"id": session_id, "score": ready["score"], "lessons": len(ready["lessons"]), "benchmark": ready["benchmark"]}
 
 
 def load_sessions(limit: int = 100) -> list[dict[str, Any]]:
     with connect() as conn:
         _ensure(conn)
         return list(conn.cursor(row_factory=dict_row).execute(
-            """SELECT id, persona, score, dims, lessons, note, created_by, created_at FROM satican_sessions
+            """SELECT id, persona, score, dims, lessons, note, created_by, created_at, ref_conv, benchmark FROM satican_sessions
                WHERE org_id = %s ORDER BY created_at DESC LIMIT %s""",
             (get_org_id(), limit),
         ).fetchall())
@@ -393,10 +531,116 @@ def report(sessions: list[dict[str, Any]], knowledge: list[dict[str, Any]]) -> d
         for k, p in PERSONAS.items()
     ]
     scores = [float(s["score"]) for s in sessions if s.get("score") is not None]
+    real = [
+        {"session": s["id"], "conv": s["ref_conv"], "temsilci": float(s["benchmark"]), "satican": float(s["score"])}
+        for s in sessions if s.get("ref_conv") and s.get("benchmark") is not None and s.get("score") is not None
+    ]
     return {
         "personas": personas,
+        "real": real,
+        "real_diff": round(sum(r["satican"] - r["temsilci"] for r in real) / len(real), 2) if real else None,
         "sessions": len(sessions),
         "avg": round(sum(scores) / len(scores), 2) if scores else None,
         "pending_lessons": sum(1 for k in knowledge if k["section"] == "ders" and k["status"] == "taslak"),
         "approved": sum(1 for k in knowledge if k["status"] == "onayli"),
     }
+
+
+# --- kör test -----------------------------------------------------------------------------
+
+BLIND_TURNS = 30
+
+
+def excerpt(pairs: list[tuple[str, str]], names: list[str]) -> str:
+    """Kör test kesiti (saf): açılış (temsilcinin ilk iki konuşması) atlanır, isimler ve
+    temsilcinin yapay zekâ/robot geçen cümleleri silinir; en fazla BLIND_TURNS konuşma."""
+    seen, start = 0, 0
+    for i, (who, _) in enumerate(pairs):
+        if who == "Temsilci":
+            seen += 1
+            if seen == 2:
+                start = i + 1
+                break
+    out = []
+    for who, text in pairs[start: start + BLIND_TURNS]:
+        text = redact(text, names)
+        if who == "Temsilci":
+            text = _AI.sub(" […]", text).strip()
+        out.append(f"{who}: {text}")
+    return "\n".join(out)
+
+
+def blind_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Puanlanmış kesitler (saf): tür başına ortalama "alır mıydım" puanı ve tahmin isabeti."""
+    rated = [r for r in rows if r.get("rating") is not None]
+    out: dict[str, Any] = {"rated": len(rated), "pending": len(rows) - len(rated)}
+    for kind in ("satican", "temsilci"):
+        vals = [r["rating"] for r in rated if r["kind"] == kind]
+        out[kind] = {"n": len(vals), "avg": round(sum(vals) / len(vals), 2) if vals else None}
+    guessed = [r for r in rated if r.get("guess")]
+    out["isabet"] = round(sum(r["guess"] == r["kind"] for r in guessed) / len(guessed), 2) if guessed else None
+    # 10+ tahminde isabet %60 ve altıysa yapay zekâ ayırt edilemiyor sayılır (yazı tura %50).
+    out["ayirt_edilemiyor"] = len(guessed) >= 10 and out["isabet"] <= 0.6
+    return out
+
+
+def new_round(n: int = 10) -> dict[str, Any]:
+    """Yeni kör test turu: SatıCan'ın son görüşmeleri ve (varsa aynı müşteriyle) temsilci görüşmeleri, karışık."""
+    names = [r.full_name for r in load_reps()] + ["Can", "SatıCan"]
+    with connect() as conn:
+        _ensure(conn)
+        org = get_org_id()
+        rnd = conn.execute("SELECT coalesce(max(round), 0) + 1 FROM satican_blind WHERE org_id = %s", (org,)).fetchone()[0]
+        sessions = conn.cursor(row_factory=dict_row).execute(
+            """SELECT id, transcript, ref_conv FROM satican_sessions s WHERE org_id = %s AND NOT EXISTS
+                 (SELECT 1 FROM satican_blind b WHERE b.org_id = s.org_id AND b.kind = 'satican' AND b.ref_id = s.id)
+               ORDER BY created_at DESC LIMIT %s""",
+            (org, max(1, n // 2)),
+        ).fetchall()
+        if not sessions:
+            raise ValueError("Kör teste girmemiş SatıCan görüşmesi yok; önce antrenman yapın")
+        items = [("satican", s["id"], excerpt(turns(s["transcript"]), names)) for s in sessions]
+        reps: list[dict[str, Any]] = []
+        for ref in (s["ref_conv"] for s in sessions if s["ref_conv"]):
+            reps += _real_rows(conn, conv_id=ref)
+        if len(reps) < len(items):
+            have = {r["id"] for r in reps}
+            reps += [r for r in _real_rows(conn, limit=60) if r["id"] not in have][: len(items) - len(reps)]
+        for r in reps[: len(items)]:
+            pairs = turns(r["transcript"], (r["analysis"] or {}).get("temsilci_konusmaci") or "")
+            items.append(("temsilci", r["id"], excerpt(pairs, names + [r.get("customer") or "", r.get("rep_name") or ""])))
+        random.shuffle(items)
+        for kind, ref, text in items:
+            conn.execute(
+                "INSERT INTO satican_blind (org_id, round, kind, ref_id, excerpt) VALUES (%s, %s, %s, %s, %s)",
+                (org, rnd, kind, ref, text),
+            )
+        conn.commit()
+    return {"round": rnd, "items": len(items)}
+
+
+def load_blind() -> list[dict[str, Any]]:
+    with connect() as conn:
+        _ensure(conn)
+        return list(conn.cursor(row_factory=dict_row).execute(
+            """SELECT id, round, kind, ref_id, excerpt, rating, guess, rated_by, rated_at FROM satican_blind
+               WHERE org_id = %s ORDER BY round, id""",
+            (get_org_id(),),
+        ).fetchall())
+
+
+def rate(item_id: int, rating: int, guess: str, by: str) -> str:
+    """Kesiti puanlar; kimin olduğunu döner (puanlamadan önce gösterilmez)."""
+    if not 1 <= rating <= 5 or guess not in ("satican", "temsilci"):
+        raise ValueError("Puan 1-5, tahmin satican ya da temsilci olmalı")
+    with connect() as conn:
+        _ensure(conn)
+        row = conn.execute(
+            """UPDATE satican_blind SET rating = %s, guess = %s, rated_by = %s, rated_at = now()
+               WHERE id = %s AND org_id = %s AND rating IS NULL RETURNING kind""",
+            (rating, guess, by, item_id, get_org_id()),
+        ).fetchone()
+        if row is None:
+            raise LookupError(item_id)
+        conn.commit()
+    return row[0]

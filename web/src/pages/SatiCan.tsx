@@ -4,9 +4,15 @@ import { api, ApiError, usePolling } from "../api";
 
 // SatıCan: yapay zekâ satışçı. Bilgi (beyin), Antrenman (deneme görüşmeleri), Karne (SONAR-41).
 // Antrenman Claude Code oturumunda yapılır (scripts/satican_session.py); bu sayfa sonucu gösterir.
+// Kör test: SatıCan ve temsilci kesitleri karışık; hakem yönetici (yapay zekâ değil).
 
-type View = "bilgi" | "antrenman" | "karne";
-const VIEW_LABEL: Record<View, string> = { bilgi: "Bilgi", antrenman: "Antrenman", karne: "Karne" };
+type View = "bilgi" | "antrenman" | "karne" | "kor";
+const VIEW_LABEL: Record<View, string> = { bilgi: "Bilgi", antrenman: "Antrenman", karne: "Karne", kor: "Kör test" };
+
+function personaName(key: string, personas: Record<string, Persona>) {
+  if (key.startsWith("gercek:")) return `Gerçek müşteri #${key.slice(7)}`;
+  return personas[key]?.ad ?? key;
+}
 
 interface Knowledge {
   id: number;
@@ -32,6 +38,8 @@ interface SessionRow {
   lessons: number;
   note: string | null;
   created_at: string;
+  ref_conv: number | null;
+  benchmark: number | null;
 }
 
 interface SonarRow {
@@ -67,6 +75,32 @@ interface Overview {
     avg: number | null;
     pending_lessons: number;
     approved: number;
+    real: { session: number; conv: number; temsilci: number; satican: number }[];
+    real_diff: number | null;
+  };
+}
+
+type Kind = "satican" | "temsilci";
+const KIND_LABEL: Record<Kind, string> = { satican: "SatıCan", temsilci: "Temsilci" };
+
+interface BlindItem {
+  id: number;
+  round: number;
+  excerpt: string;
+  rating: number | null;
+  guess: Kind | null;
+  kind?: Kind;
+}
+
+interface Blind {
+  items: BlindItem[];
+  summary: {
+    rated: number;
+    pending: number;
+    satican: { n: number; avg: number | null };
+    temsilci: { n: number; avg: number | null };
+    isabet: number | null;
+    ayirt_edilemiyor: boolean;
   };
 }
 
@@ -104,8 +138,10 @@ export function SatiCanPage() {
         <Brain data={data} refresh={refresh} />
       ) : view === "antrenman" ? (
         <Training data={data} />
-      ) : (
+      ) : view === "karne" ? (
         <Report data={data} />
+      ) : (
+        <BlindTest />
       )}
     </>
   );
@@ -278,7 +314,7 @@ function Training({ data }: { data: Overview }) {
       <section className="card">
         <div className="card-head">
           <h2>Sanal müşteriler</h2>
-          <span className="hint">satış kayıtlarındaki gerçek kayıp sebeplerinden · her biriyle deneme görüşmesi yapılır</span>
+          <span className="hint">hazır tipler; ayrıca gerçek görüşmelerden müşteriler (gercek:&lt;no&gt;) · her biriyle deneme görüşmesi yapılır</span>
         </div>
         <div className="card-body">
           <table className="board">
@@ -303,14 +339,15 @@ function Training({ data }: { data: Overview }) {
           {data.sessions.length ? (
             <table className="board">
               <thead>
-                <tr><th>#</th><th>Müşteri</th><th>Puan</th><th>Yeni ders</th><th>Tarih</th></tr>
+                <tr><th>#</th><th>Müşteri</th><th>Puan</th><th>Aynı müşteride temsilci</th><th>Yeni ders</th><th>Tarih</th></tr>
               </thead>
               <tbody>
                 {data.sessions.map((s) => (
                   <tr key={s.id} onClick={() => setOpen(open === s.id ? null : s.id)} style={{ cursor: "pointer" }}>
                     <td>{s.id}</td>
-                    <td>{data.personas[s.persona]?.ad ?? s.persona}</td>
+                    <td>{personaName(s.persona, data.personas)}</td>
                     <td>{scoreBadge(s.score === null ? null : Number(s.score))}</td>
+                    <td>{s.benchmark === null ? "—" : scoreBadge(Number(s.benchmark))}</td>
                     <td>{s.lessons}</td>
                     <td>{new Date(s.created_at).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" })}</td>
                   </tr>
@@ -367,6 +404,37 @@ function Report({ data }: { data: Overview }) {
       </section>
       <section className="card">
         <div className="card-head">
+          <h2>Aynı müşteride SatıCan ve temsilci</h2>
+          <span className="hint">gerçek görüşmelerden müşteriler · SONAR-41 puanı · asıl ölçü bu fark</span>
+        </div>
+        <div className="card-body">
+          {r.real.length ? (
+            <table className="board">
+              <thead>
+                <tr><th>Gerçek görüşme</th><th>Temsilci</th><th>SatıCan</th><th>Fark</th></tr>
+              </thead>
+              <tbody>
+                {r.real.map((x) => (
+                  <tr key={x.session}>
+                    <td>#{x.conv}</td>
+                    <td>{scoreBadge(x.temsilci)}</td>
+                    <td>{scoreBadge(x.satican)}</td>
+                    <td>{(x.satican - x.temsilci > 0 ? "+" : "") + (x.satican - x.temsilci).toFixed(1)}</td>
+                  </tr>
+                ))}
+                <tr>
+                  <td><strong>Ortalama fark</strong></td><td /><td />
+                  <td><strong>{r.real_diff === null ? "—" : (r.real_diff > 0 ? "+" : "") + r.real_diff.toFixed(2)}</strong></td>
+                </tr>
+              </tbody>
+            </table>
+          ) : (
+            <div className="empty">Henüz gerçek müşteriyle antrenman yok.</div>
+          )}
+        </div>
+      </section>
+      <section className="card">
+        <div className="card-head">
           <h2>Müşteri tipine göre</h2>
           <span className="hint">son görüşme ve ortalama · her müşteri tipinde geçer not 4</span>
         </div>
@@ -388,6 +456,98 @@ function Report({ data }: { data: Overview }) {
           </table>
         </div>
       </section>
+    </>
+  );
+}
+
+function BlindTest() {
+  const { data, error, refresh } = usePolling<Blind>("/api/satican/blind", 0);
+  const [rating, setRating] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [reveal, setReveal] = useState<{ kind: Kind; guess: Kind } | null>(null);
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await fn();
+    } catch (err) {
+      setMsg(err instanceof ApiError ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (error) return <div className="banner">{error.message}</div>;
+  if (!data) return <div className="empty">Yükleniyor…</div>;
+  const next = data.items.find((i) => i.rating === null);
+  const sm = data.summary;
+
+  const submit = (guess: Kind) =>
+    run(async () => {
+      if (!next || rating === null) return;
+      const res = await api<{ kind: Kind }>(`/api/satican/blind/${next.id}`, { method: "POST", body: JSON.stringify({ rating, guess }) });
+      setReveal({ kind: res.kind, guess });
+      setRating(null);
+      refresh();
+    });
+
+  return (
+    <>
+      <section className="card">
+        <div className="card-head">
+          <h2>Sonuç</h2>
+          <span className="hint">hakem sensin · yapay zekâyı ayırt edemiyor ve aynı puanı veriyorsan SatıCan telefona hazır</span>
+          <button className="btn sm" disabled={busy} onClick={() => run(async () => { await api("/api/satican/blind/round", { method: "POST", body: JSON.stringify({ n: 10 }) }); refresh(); })}>
+            Yeni tur
+          </button>
+        </div>
+        <div className="card-body">
+          <table className="board">
+            <tbody>
+              <tr><td>"Bu kişiden alır mıydım" · SatıCan</td><td>{scoreBadge(sm.satican.avg)} <span className="muted">({sm.satican.n})</span></td></tr>
+              <tr><td>"Bu kişiden alır mıydım" · Temsilci</td><td>{scoreBadge(sm.temsilci.avg)} <span className="muted">({sm.temsilci.n})</span></td></tr>
+              <tr><td>Tahmin isabetin (yazı tura %50)</td><td>{sm.isabet === null ? "—" : `%${Math.round(sm.isabet * 100)}`}</td></tr>
+              <tr><td>Yapay zekâ ayırt edilemiyor mu</td><td>{sm.ayirt_edilemiyor ? <span className="badge good">Evet</span> : <span className="badge neutral">Henüz değil</span>}</td></tr>
+            </tbody>
+          </table>
+          {msg ? <div className="muted">{msg}</div> : null}
+        </div>
+      </section>
+
+      {reveal ? (
+        <div className="banner">
+          Bu kesit <strong>{KIND_LABEL[reveal.kind]}</strong> görüşmesiydi · tahminin {reveal.kind === reveal.guess ? "doğru" : "yanlış"}.
+        </div>
+      ) : null}
+
+      {next ? (
+        <section className="card">
+          <div className="card-head">
+            <h2>Kesit {data.items.filter((i) => i.rating !== null).length + 1} / {data.items.length}</h2>
+            <span className="hint">isimler ve açılış silindi · önce puan ver, sonra tahmin et</span>
+          </div>
+          <div className="card-body">
+            <pre className="cv-transcript" style={{ whiteSpace: "pre-wrap" }}>{next.excerpt}</pre>
+            <div className="f-actions">
+              <span>Bu temsilciden alır mıydın?</span>
+              <div className="chips" role="group" aria-label="Puan">
+                {[1, 2, 3, 4, 5].map((v) => (
+                  <button key={v} className={`chip${rating === v ? " on" : ""}`} aria-pressed={rating === v} onClick={() => setRating(v)}>{v}</button>
+                ))}
+              </div>
+            </div>
+            <div className="f-actions">
+              <span>Kim konuşuyor?</span>
+              <button className="btn" disabled={busy || rating === null} onClick={() => submit("temsilci")}>İnsan temsilci</button>
+              <button className="btn" disabled={busy || rating === null} onClick={() => submit("satican")}>Yapay zekâ</button>
+            </div>
+          </div>
+        </section>
+      ) : (
+        <div className="empty">Puanlanacak kesit yok. Antrenmandan sonra "Yeni tur" ile 10 kesitlik tur aç.</div>
+      )}
     </>
   );
 }

@@ -28,6 +28,15 @@ class ApproveBody(BaseModel):
     ids: list[int] = Field(min_length=1, max_length=500)
 
 
+class RoundBody(BaseModel):
+    n: int = Field(default=10, ge=2, le=30)
+
+
+class RateBody(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    guess: str
+
+
 @router.get("")
 def overview() -> Any:
     knowledge = satican.load_knowledge()
@@ -78,6 +87,32 @@ def remove(item_id: int) -> Any:
     except LookupError as exc:
         raise HTTPException(status_code=404, detail="Bilgi bulunamadı") from exc
     return {"ok": True}
+
+
+@router.get("/blind")
+def blind() -> Any:
+    rows = satican.load_blind()
+    # Puanlanmamış kesitin kimin olduğu gösterilmez (kör).
+    items = [{k: v for k, v in r.items() if r["rating"] is not None or k not in ("kind", "ref_id")} for r in rows]
+    return jsonable_encoder({"items": items, "summary": satican.blind_summary(rows)})
+
+
+@router.post("/blind/round")
+def blind_round(body: RoundBody) -> Any:
+    try:
+        return satican.new_round(body.n)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/blind/{item_id}")
+def blind_rate(item_id: int, body: RateBody, user: AuthUser = Depends(need(SATICAN))) -> Any:
+    try:
+        return {"kind": satican.rate(item_id, body.rating, body.guess, user.email)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Kesit bulunamadı ya da zaten puanlandı") from exc
 
 
 @router.get("/sessions/{session_id}")

@@ -1,5 +1,10 @@
 """SatıCan antrenmanı: Claude Code oturumunda, API anahtarı olmadan (.claude/skills/satican-antrenman).
 
+    python scripts/satican_session.py real --n 6
+        Gerçek müşteri senaryoları: analiz edilmiş satış görüşmelerinden çoğu kaybedilmiş ama
+        ilgili, dörtte biri satışla bitmiş müşteri; daha önce kullanılan gelmez. Her biri
+        --persona gercek:<id> ile hazırlanır; SatıCan'ın puanı o müşteriyle konuşan temsilcinin
+        puanıyla karşılaştırılır.
     python scripts/satican_session.py prepare --persona fiyat_soku --out DIR
         DIR/satican.md (SatıCan'ın talimatı: onaylı beyin + Pusula'dan canlı rakamlar + SONAR-41), DIR/musteri.md (sanal
         müşterinin rolü), DIR/hakem.md (temsilcilerle aynı SONAR-41 analiz talimatı),
@@ -12,6 +17,8 @@
         [{section, title, body, source}] bilgisini taslak olarak beyne ekler (panelde onaylanır).
     python scripts/satican_session.py personas
         Sanal müşteri tiplerini listeler.
+    python scripts/satican_session.py blind --n 10
+        Kör test turu: SatıCan ve temsilci kesitleri karışık; yönetici panelde puanlar.
 """
 
 from __future__ import annotations
@@ -36,13 +43,28 @@ Kurallar:
 - Rexven hakkında bilmediğin şeyi uydurma; satışçıya sor.
 """
 
+REAL_ROLE = """
+Bu gerçek bir müşteri. O görüşmede söyledikleri aşağıda; tavrına, itirazlarına ve konuşma
+tarzına sadık kal, uygun yerde aynı cümleleri kullan. Satışçı gerçek temsilciden daha iyi
+iş çıkarırsa (asıl çekinceyi bulur, değer gösterir) ikna olabilirsin; çıkaramazsa gerçekteki
+gibi kararsız kal ya da reddet.
+İtirazların:
+{itirazlar}
+O görüşmede söylediklerin (sırasıyla):
+{satirlar}
+"""
+
 
 def _prepare(args: argparse.Namespace) -> None:
-    persona = satican.PERSONAS[args.persona]
+    persona = satican.persona_info(args.persona)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "satican.md").write_text(satican.brain_text(satican.load_knowledge(), satican.live_stats()), encoding="utf-8")
-    (out / "musteri.md").write_text(ROLE.format(**persona), encoding="utf-8")
+    role = ROLE.format(**persona)
+    if persona.get("satirlar"):
+        role += REAL_ROLE.format(itirazlar="\n".join(f"- {i}" for i in persona["itirazlar"]),
+                                 satirlar="\n".join(f"- {t}" for t in persona["satirlar"]))
+    (out / "musteri.md").write_text(role, encoding="utf-8")
     (out / "hakem.md").write_text(conversations.ANALYSIS_SYSTEM, encoding="utf-8")
     (out / "schema.json").write_text(json.dumps(conversations.ANALYSIS_SCHEMA, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"Hazır: {out} ({persona['ad']})")
@@ -71,7 +93,8 @@ def _save(args: argparse.Namespace) -> None:
         result = satican.save_session(args.persona, transcript, analysis, created_by="claude-oturum", note=args.note)
     except ValueError as exc:
         sys.exit(f"Hata: {exc}")
-    print(f"Kaydedildi: #{result['id']} · puan {result['score']} · {result['lessons']} taslak ders")
+    bench = f" · aynı müşteride temsilci {result['benchmark']}" if result.get("benchmark") is not None else ""
+    print(f"Kaydedildi: #{result['id']} · puan {result['score']}{bench} · {result['lessons']} taslak ders")
 
 
 def _knowledge(args: argparse.Namespace) -> None:
@@ -87,18 +110,30 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("prepare")
-    p.add_argument("--persona", required=True, choices=list(satican.PERSONAS))
+    p.add_argument("--persona", required=True, help="hazır tip ya da gercek:<id>")
     p.add_argument("--out", required=True)
     for name in ("check", "save"):
         p = sub.add_parser(name)
-        p.add_argument("--persona", required=True, choices=list(satican.PERSONAS))
+        p.add_argument("--persona", required=True, help="hazır tip ya da gercek:<id>")
         p.add_argument("--transcript", required=True)
         p.add_argument("--analysis", required=True)
         p.add_argument("--note")
     p = sub.add_parser("knowledge")
     p.add_argument("--file", required=True)
     sub.add_parser("personas")
+    for name in ("real", "blind"):
+        p = sub.add_parser(name)
+        p.add_argument("--n", type=int, default=6 if name == "real" else 10)
     args = parser.parse_args()
+    if args.cmd == "real":
+        for s in satican.real_scenarios(args.n):
+            sold = "satışla bitti" if s["satis"] else "kaybedildi"
+            print(f"gercek:{s['conv_id']} · temsilci {s['temsilci_puan']} · {sold} · {s['itiraz']} · {s['durum']}")
+        return
+    if args.cmd == "blind":
+        r = satican.new_round(args.n)
+        print(f"Kör test turu {r['round']}: {r['items']} kesit; panelde SatıCan > Kör test'ten puanlanır.")
+        return
     if args.cmd == "personas":
         for key, p in satican.PERSONAS.items():
             print(f"{key}: {p['ad']} — {p['durum']}")

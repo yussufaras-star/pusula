@@ -96,3 +96,85 @@ def test_report_by_persona():
 def test_satican_tab_admin_only():
     assert panel_perms.SATICAN in panel_perms.SALES
     assert panel_perms.SATICAN not in panel_perms.REP_TABS
+
+
+REAL_TRANSCRIPT = (
+    "Konuşmacı 1: Alo.\n"
+    "Konuşmacı 2: Mehmet Bey merhaba, Rexven'den Beytullah ben.\n"
+    "Konuşmacı 1: Merhaba Beytullah Bey.\n"
+    "Konuşmacı 2: Amazon hedefinizi konuşalım.\n"
+    "devamı satırda\n"
+    "Konuşmacı 1: Fiyat biraz yüksek geldi.\n"
+)
+
+
+def real_row(**over):
+    base = {
+        "id": 7,
+        "transcript": REAL_TRANSCRIPT,
+        "customer": "Mehmet Konak",
+        "rep_name": "Beytullah Yılmaz",
+        "sold": False,
+        "analysis": {
+            "temsilci_konusmaci": "Konuşmacı 2",
+            "itirazlar": [{"tip": "fiyat", "alinti": "Fiyat biraz yüksek geldi", "karsilandi": "hayir"}],
+            "musteri": {"ilgi": 4, "duygu": "notr", "ihtiyaclar": ["Amazon'a geçiş"]},
+            "sonar": [{"kod": "B01", "puan": 3}, {"kod": "B18", "puan": 2}],
+        },
+    }
+    base.update(over)
+    return base
+
+
+def test_turns_map_speakers_and_join_lines():
+    pairs = satican.turns(REAL_TRANSCRIPT, "Konuşmacı 2")
+    assert [w for w, _ in pairs] == ["Müşteri", "Temsilci", "Müşteri", "Temsilci", "Müşteri"]
+    assert pairs[3][1] == "Amazon hedefinizi konuşalım. devamı satırda"
+
+
+def test_scenario_redacts_names_and_keeps_benchmark():
+    s = satican.scenario(real_row())
+    assert s["ad"] == "Gerçek müşteri #7" and s["itiraz"] == "fiyat"
+    assert s["temsilci_puan"] == 2.5 and s["satis"] is False
+    assert "Merhaba [isim] Bey." in s["satirlar"]
+    assert all("Beytullah" not in t and "Mehmet" not in t for t in s["satirlar"])
+
+
+def test_pick_real_prefers_interested_losses_and_skips_used():
+    cands = [
+        {"conv_id": 1, "satis": False, "ilgi": 2},
+        {"conv_id": 2, "satis": False, "ilgi": 5},
+        {"conv_id": 3, "satis": True, "ilgi": 5},
+        {"conv_id": 4, "satis": False, "ilgi": 4},
+        {"conv_id": 5, "satis": False, "ilgi": 5},
+    ]
+    assert [c["conv_id"] for c in satican.pick_real(cands, {5}, 4)] == [2, 4, 1, 3]
+
+
+def test_excerpt_hides_opening_names_and_ai_disclosure():
+    pairs = [
+        ("Temsilci", "Ahmet Bey merhaba, ben Can, Rexven'den arıyorum."),
+        ("Müşteri", "Buyrun."),
+        ("Temsilci", "Baştan söyleyeyim, ben bir yapay zekâyım. Aklınızda hangi ürün var?"),
+        ("Müşteri", "Takı düşünüyorum Can Bey."),
+        ("Temsilci", "Robot olsam da bilgim tam. Takıda Etsy iyi gider."),
+    ]
+    text = satican.excerpt(pairs, ["Can"])
+    assert text.startswith("Müşteri: Takı düşünüyorum [isim] Bey.")
+    assert "yapay" not in text and "Robot" not in text and "Etsy iyi gider" in text
+
+
+def test_blind_summary():
+    rows = [{"kind": "satican", "rating": 4, "guess": "temsilci"} for _ in range(5)]
+    rows += [{"kind": "temsilci", "rating": 3, "guess": "temsilci"} for _ in range(5)]
+    rows += [{"kind": "satican", "rating": None, "guess": None}]
+    s = satican.blind_summary(rows)
+    assert s["satican"] == {"n": 5, "avg": 4.0} and s["temsilci"] == {"n": 5, "avg": 3.0}
+    assert s["isabet"] == 0.5 and s["ayirt_edilemiyor"] is True and s["pending"] == 1
+
+
+def test_report_compares_same_customer():
+    t = datetime(2026, 12, 15, 10, tzinfo=TZ)
+    sessions = [{"id": 1, "persona": "gercek:7", "score": 3.5, "created_at": t, "ref_conv": 7, "benchmark": 2.5}]
+    r = satican.report(sessions, [])
+    assert r["real"] == [{"session": 1, "conv": 7, "temsilci": 2.5, "satican": 3.5}] and r["real_diff"] == 1.0
