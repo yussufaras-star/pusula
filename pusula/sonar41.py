@@ -73,8 +73,8 @@ BEHAVIORS: dict[str, dict[str, str]] = {
     },
     "B12": {
         "dim": "K2",
-        "name": "Rexven farkını ve deneyimi aktarma",
-        "def": "Tedarik ağı, eğitim ve destek farkını gerçek örneklerle somut anlatır."
+        "name": "Rexven farkı ve ürün hakimiyeti",
+        "def": "Tedarik ağı, eğitim ve destek farkını gerçek örneklerle somut anlatır; Rexven'in fiyat, paket, ödeme ve süreç bilgisini kesin ve doğru verir, bilmediğini tahmin etmez."
     },
     "B13": {
         "dim": "K2",
@@ -295,7 +295,7 @@ _RETENTION: dict[str, tuple[str, str]] = {
     "B09": ("Yenileme zamanını netleştirme", "Üyeliğin bitişini ve müşterinin karar vereceği tarihi netleştirir."),
     "B10": ("İhtiyaca bağlı yenileme ya da üst paket önerme", "Duyduğu kullanım ve hedefe göre yenilemeyi, Re-Co'yu, Premium'a geçişi ya da Plus'ı önerir; özellik listesi okumaz."),
     "B11": ("Özelliği müşteri faydasına çevirme", "Her özelliği müşterinin kendi kullanımında söylediği bir ihtiyaca bağlar."),
-    "B12": ("Aldığı değeri somut hatırlatma", "Müşterinin bu dönemde Rexven'den aldığı eğitim, destek, ürün ya da satış kazanımlarını onun kendi örnekleriyle hatırlatır."),
+    "B12": ("Aldığı değeri hatırlatma ve ürün hakimiyeti", "Müşterinin bu dönemde Rexven'den aldığı eğitim, destek, ürün ya da satış kazanımlarını onun kendi örnekleriyle hatırlatır; Rexven'in paket, yenileme, ödeme ve süreç bilgisini kesin ve doğru verir, bilmediğini tahmin etmez."),
     "B13": ("Devam etmenin getirisi argümanı", "Yenileme ücretini devam etmenin kazancı ve yarıda bırakmanın kaybı üzerinden anlatır; kazanç garantisi vermez."),
     "B14": ("Güvenilirlik ve kanıt", "Devam etmenin değerini benzer durumdaki gerçek satıcı sonuçlarıyla destekler."),
     "B15": ("Destek ya da mentör görüşmesi teklif etme", "Takıldığı noktaya göre destek oturumu, mentör görüşmesi ya da online toplantı önerir ve müşterinin hedefine göre kurgular."),

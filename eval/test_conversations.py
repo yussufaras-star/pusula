@@ -450,3 +450,11 @@ def test_serkan_objection_rules_in_both_teams() -> None:
         assert "temsilcinin hatası değildir" in system
         assert "Önceden verilmiş teklif" in system
         assert "yalnız tedarik sistemini (stoksuz üretim)" in system
+
+
+def test_product_mastery_rule_in_both_teams() -> None:
+    # Yönetici (15 Aralık 2026): Rexven bilgisinde "sanırım" B12 hatası; müşteri hakkında tahmin değil.
+    for system in (cv.ANALYSIS_SYSTEM, cv.ANALYSIS_SYSTEM_ELDE):
+        assert "Ürün hakimiyeti (B12)" in system
+        assert "müşteri hakkında tahmin" in system
+    assert "ürün hakimiyeti" in sonar41.BEHAVIORS["B12"]["name"]

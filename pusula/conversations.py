@@ -981,6 +981,16 @@ Puanlama ("sonar"):
   kapatması hata değildir (B18'de cezalandırma). Keşif, sunum dili ve ilişki (K1, B41, B40)
   her zamanki gibi puanlanır. "dogrusu"nda tedarik sistemi dışında danışmanlık önerme. Müşteri
   Kamp gibi tedarikten bağımsız bir ürünü kendisi sorarsa onu kayda bağlamak beklenir (B29).
+- Ürün hakimiyeti (B12): temsilci Rexven'in kendi bilgisini (paket fiyatı ve içeriği, KDV, taksit,
+  indirim, iade, mağaza sayısı, üretim ve kargo süresi, panel, entegrasyonlar, mentorluk, kamp)
+  "sanırım, bildiğim kadarıyla, galiba, herhalde, yanılmıyorsam" gibi belirsiz verdiyse, kendisiyle
+  çeliştiyse ya da müşteri bu yüzden bilgiyi yeniden sorup şüphe gösterdiyse B12'yi en fazla 2
+  puanla; alıntı o cümle, "dogrusu" kesin cümle ya da "bunu netleştirip size bugün saat …'te
+  dönüyorum" olsun. Rakam, oran ya da indirim tahmin edip uydurmak da (ör. "bin üründe sanırım 14
+  hatalı", "sanırım yüzde on indirim") B12 hatasıdır ve risk sayılır. Şunlar hata değildir:
+  müşteri hakkında tahmin ("form doldurmuşsunuz sanırım"), nezaket ya da hat sözleri ("ses gidiyor
+  galiba"), Rexven dışı konularda temkin (vergi, Bağkur, Etsy/Amazon kuralları) ve dürüstçe
+  "bilmiyorum, öğrenip döneceğim" demek. Yalnız bu belirsizlik yüzünden başka davranışları düşürme.
 
 CRM notu ("crm"):
 - Temsilcinin bu görüşme için notu yoksa not_var=false, C1-C6 hepsi 0, yorum kısa.
