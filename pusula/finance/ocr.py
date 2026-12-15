@@ -82,9 +82,9 @@ def image_texts(data: bytes) -> list[str]:
         raise StatementError("Görsel açılamadı") from exc
     gray = ImageOps.grayscale(image.convert("RGB"))
     if gray.width < 2000:
-        # Küçük ekran görüntüsünde (~650 px) 2 kat yetmez, rakamlar karışır: en az ~1600 px.
-        # 800 px ve üstü eskisi gibi 2 kat; fazlası virgülü düşürebiliyor.
-        scale = max(2, -(-1600 // gray.width))
+        # Küçük ekran görüntüsünde (~520-650 px) 2 kat yetmez, rakamlar ve yıl karışır: 4 kat.
+        # 800 px ve üstü eskisi gibi 2 kat; 3 kat virgülü düşürebiliyor.
+        scale = 4 if gray.width < 800 else 2
         gray = gray.resize((gray.width * scale, gray.height * scale), Image.LANCZOS)
     texts = []
     with tempfile.TemporaryDirectory() as tmp:
