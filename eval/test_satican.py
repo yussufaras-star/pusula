@@ -148,6 +148,12 @@ def test_turns_map_speakers_and_join_lines():
     assert pairs[3][1] == "Amazon hedefinizi konuşalım. devamı satırda"
 
 
+def test_redact_names_spelled_differently():
+    out = satican.redact("[isim] Hanım, Nilah Çakıvan merhaba. Ayşe Hanım, Rexven'den Can Bey arıyor.", ["Nila Çakıcı"])
+    assert "Nilah" not in out and "Çakıvan" not in out and "Ayşe" not in out and "Can Bey" not in out
+    assert "Rexven'den" in out
+
+
 def test_scenario_redacts_names_and_keeps_benchmark():
     s = satican.scenario(real_row())
     assert s["ad"] == "Gerçek müşteri #7" and s["itiraz"] == "fiyat"

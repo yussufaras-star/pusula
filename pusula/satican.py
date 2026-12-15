@@ -380,11 +380,17 @@ def turns(transcript: str, rep_label: str = "Temsilci") -> list[tuple[str, str]]
     return out
 
 
+_UP = "A-ZÇĞİÖŞÜ"
+_LOW = "a-zçğıöşü"
+# Kayıttaki yazım CRM'den farklı olabilir: hitap ve selamdan önceki büyük harfli ad(lar) da silinir.
+_ADDRESSED = re.compile(rf"\b[{_UP}][{_LOW}]+(?:\s+[{_UP}][{_LOW}]+)?(?=\s+(?:[Hh]anım|[Bb]ey|[Hh]ocam|merhaba)\b)")
+
+
 def redact(text: str, names: list[str]) -> str:
-    """Kişi adlarını (3 harf ve üstü parçalar) [isim] yapar."""
+    """Kişi adlarını (3 harf ve üstü parçalar ve hitaptan önceki adlar) [isim] yapar."""
     for name in sorted({n for full in names for n in (full or "").split() if len(n) >= 3}, key=len, reverse=True):
         text = re.sub(rf"\b{re.escape(name)}\b", "[isim]", text, flags=re.I)
-    return text
+    return _ADDRESSED.sub("[isim]", text)
 
 
 def scenario(row: dict[str, Any]) -> dict[str, Any]:
