@@ -209,7 +209,7 @@ function Brain({ data, refresh }: { data: Overview; refresh: () => void }) {
           </div>
           <div className="card-body">
             {drafts.map((k) => (
-              <KnowledgeItem key={k.id} k={k} sections={data.sections} busy={busy}
+              <KnowledgeItem key={k.id} k={k} live={data.live} sections={data.sections} busy={busy}
                 onApprove={() => run(() => api("/api/satican/knowledge/approve", { method: "POST", body: JSON.stringify({ ids: [k.id] }) }))}
                 onEdit={() => { setEditing(k.id); setForm({ section: k.section, title: k.title, body: k.body, source: k.source ?? "" }); }}
                 onRemove={() => run(() => api(`/api/satican/knowledge/${k.id}`, { method: "DELETE" }))} />
@@ -243,7 +243,7 @@ function Brain({ data, refresh }: { data: Overview; refresh: () => void }) {
             </label>
           </div>
           <label className="f-field">
-            <span>İçerik</span>
+            <span>İçerik · canlı rakam için yaz: {"{aktif_satici} {adet_12ay} {adet_toplam} {satici_30g} {siparis_30g}"}</span>
             <textarea className="f-input" rows={5} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} />
           </label>
           <div className="f-actions">
@@ -267,7 +267,7 @@ function Brain({ data, refresh }: { data: Overview; refresh: () => void }) {
             {items.length ? (
               <div className="card-body">
                 {items.map((k) => (
-                  <KnowledgeItem key={k.id} k={k} sections={data.sections} busy={busy}
+                  <KnowledgeItem key={k.id} k={k} live={data.live} sections={data.sections} busy={busy}
                     onEdit={() => { setEditing(k.id); setForm({ section: k.section, title: k.title, body: k.body, source: k.source ?? "" }); window.scrollTo({ top: 0, behavior: "smooth" }); }}
                     onRemove={() => run(() => api(`/api/satican/knowledge/${k.id}`, { method: "DELETE" }))} />
                 ))}
@@ -280,8 +280,27 @@ function Brain({ data, refresh }: { data: Overview; refresh: () => void }) {
   );
 }
 
-function KnowledgeItem({ k, sections, busy, onApprove, onEdit, onRemove }: {
+// Talimattaki gibi yuvarlak alt sınır (pusula/satican.py spoken): 1.042 → "1.000", 717.654 → "710 bin".
+function spoken(v: number): string {
+  if (v >= 1_000_000) return `${Math.floor(v / 1_000_000)} milyon`;
+  if (v >= 10_000) return `${Math.floor(v / 10_000) * 10} bin`;
+  if (v >= 1_000) return (Math.floor(v / 1_000) * 1_000).toLocaleString("tr-TR");
+  return String(v);
+}
+
+const LIVE_KEYS = ["aktif_satici", "adet_12ay", "adet_toplam", "satici_30g", "siparis_30g"] as const;
+
+// Bilgi metnindeki {adet_toplam} gibi yer tutucular Pusula'daki güncel rakamla gösterilir
+function fillLive(body: string, live: Live): string {
+  return LIVE_KEYS.reduce((s, key) => {
+    const v = live[key];
+    return s.split(`{${key}}`).join(v === undefined ? "[rakam yok]" : spoken(v));
+  }, body);
+}
+
+function KnowledgeItem({ k, live, sections, busy, onApprove, onEdit, onRemove }: {
   k: Knowledge;
+  live: Live;
   sections: Record<string, string>;
   busy: boolean;
   onApprove?: () => void;
@@ -295,7 +314,7 @@ function KnowledgeItem({ k, sections, busy, onApprove, onEdit, onRemove }: {
         {k.status === "taslak" ? <span className="badge neutral">{sections[k.section]}</span> : null}
         {k.source ? <span className="muted"> · {k.source}</span> : null}
       </div>
-      <div style={{ whiteSpace: "pre-wrap" }}>{k.body}</div>
+      <div style={{ whiteSpace: "pre-wrap" }}>{fillLive(k.body, live)}</div>
       <div className="card-actions">
         {onApprove ? <button className="btn sm primary" disabled={busy} onClick={onApprove}>Onayla</button> : null}
         <button className="btn sm" disabled={busy} onClick={onEdit}>Düzenle</button>
