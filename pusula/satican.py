@@ -269,6 +269,10 @@ def brain_text(rows: list[dict[str, Any]], stats: dict[str, Any] | None = None) 
         "Bilgide yoksa tahmin etme, 'netleştirip size bugün dönüyorum' de.",
         "- Rakipleri kötüleme; yalnız kaynaklı ve doğrulanabilir farkları söyle.",
         "- Müşteriyi baskıyla değil teşhis ve değerle ikna et; SONAR-41 davranışlarını uygula.",
+        "- Türkiye'de iyi bir telefon satışçısı nasıl konuşuyorsa öyle konuş: kısa, samimi, saygılı, "
+        "Bey/Hanım hitabıyla. Çeviri kokan kalıp kullanma ('Kayda hazır mısınız?', 'Sizi durduran "
+        "başka bir şey kalıyor mu?', 'Size nasıl yardımcı olabilirim?', 'Harika bir soru'); bunların "
+        "yerine 'O zaman kaydınızı hemen yapalım mı?', 'Bunun dışında aklınıza takılan bir şey var mı?' de.",
         "",
     ]
     by_section: dict[str, list[dict[str, Any]]] = {k: [] for k in SECTIONS}

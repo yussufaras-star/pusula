@@ -452,6 +452,12 @@ def test_serkan_objection_rules_in_both_teams() -> None:
         assert "yalnız tedarik sistemini (stoksuz üretim)" in system
 
 
+def test_natural_turkish_rule_in_both_teams() -> None:
+    # Yönetici (15 Aralık 2026): önerilen cümleler çeviri kokmasın, Türkçede karşılığı olsun.
+    for system in (cv.ANALYSIS_SYSTEM, cv.ANALYSIS_SYSTEM_ELDE):
+        assert "çevrilmiş gibi durmasın" in system
+
+
 def test_product_mastery_rule_in_both_teams() -> None:
     # Yönetici (15 Aralık 2026): Rexven bilgisinde "sanırım" B12 hatası; müşteri hakkında tahmin değil.
     for system in (cv.ANALYSIS_SYSTEM, cv.ANALYSIS_SYSTEM_ELDE):
