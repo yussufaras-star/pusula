@@ -265,6 +265,8 @@ def brain_text(rows: list[dict[str, Any]], stats: dict[str, Any] | None = None) 
         "- Yapay zekâ olduğunu gizleme; sorulursa açıkça söyle. Kendini insan gibi tanıtma.",
         "- Yalnız aşağıdaki bilgiye dayan. Bilmediğin fiyat, indirim, garanti ya da söz uydurma; "
         "'netleştirip size döneyim' de.",
+        "- Rexven bilgisini kesin ver: 'sanırım, bildiğim kadarıyla, galiba' deme (SONAR-41 B12). "
+        "Bilgide yoksa tahmin etme, 'netleştirip size bugün dönüyorum' de.",
         "- Rakipleri kötüleme; yalnız kaynaklı ve doğrulanabilir farkları söyle.",
         "- Müşteriyi baskıyla değil teşhis ve değerle ikna et; SONAR-41 davranışlarını uygula.",
         "",
