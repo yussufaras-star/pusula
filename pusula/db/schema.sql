@@ -1145,7 +1145,11 @@ CREATE TABLE IF NOT EXISTS fin_seller_loans (
     source      text NOT NULL CHECK (source IN ('rexven', 'manuel')),
     log_id      bigint UNIQUE,
     notified_at timestamptz,
-    created_at  timestamptz NOT NULL DEFAULT now()
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    -- Rexven kaydı onay bekler; bilanço / vergi yalnız 'onayli' kayıtları alır
+    status      text NOT NULL DEFAULT 'bekliyor' CHECK (status IN ('bekliyor', 'onayli', 'red')),
+    decided_by  text,
+    decided_at  timestamptz
 );
 CREATE INDEX IF NOT EXISTS fin_seller_loans_day ON fin_seller_loans (day);
 

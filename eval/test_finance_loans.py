@@ -91,3 +91,15 @@ def test_scan_keeps_seller_of_each_order() -> None:
     day = date(2026, 11, 28)
     assert agg.seller_of == {(day, "4239280001"): 7}
     assert agg.seller_names == {7: "Ali Veli"}
+
+
+def test_wrong_wallet_credit_reversed_is_correction_not_loan() -> None:
+    # 50.000 TL yanlışlıkla USD cüzdanına yüklendi, 22 sn sonra "yanlış" ile geri alındı
+    rows = loans.from_logs([
+        admin("adminCredit", 50000, "50.000 TL borç verildi"),
+        admin("adminDebit", 50000, "yanlış"),
+        admin("adminCredit", 50000, "50.000 TL borç verildi", currency="TRY"),
+    ])
+    assert [(r["kind"], r["currency"], r["status"]) for r in rows] == [
+        ("verilen", "USD", "bekliyor"), ("odeme", "USD", "red"), ("verilen", "TRY", "bekliyor"),
+    ]

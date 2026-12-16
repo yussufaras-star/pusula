@@ -10,6 +10,11 @@ Kayıtlar iki kaynaktan gelir:
 - rexven: platform taraması cüzdan kayıtlarından yazar (log_id tekil).
 - manuel: panel dışı borç ya da ödeme, panelden girilir.
 
+Rexven'den gelen kayıt "bekliyor" durumunda gelir; bilanço, vergi ve haftalık
+kapanışa yalnız onaylanan ("onayli") kayıtlar girer, "red" borç değildir. Elle
+girilen kayıt girenin onayıyla gelir. Cüzdana yanlış yüklenip "yanlış" notuyla
+geri alınan tutar düzeltmedir: ikisi de kendiliğinden "red" olur.
+
 Açık alacak girişimci başına verilen − düşülen (eksiye inmez: dönem öncesi bir
 borcun ödemesi alacağı eksiltmez). Bilançoda "Diğer alacaklar", vergide net
 varlığa eklenir. Yeni borç ve DUE_DAYS gün düşülmeyen borç Cliq'e bildirilir.
@@ -42,6 +47,11 @@ COMPANY_OF = {"USD": "llc", "TRY": "tr"}
 NOT_LOAN = re.compile(r"bizim hesap|üretici cüzdan|aktarma|tersine çevrildi", re.I)
 LOAN = re.compile(r"borç|borc|önden|kontrol edilecek", re.I)
 REPAY = re.compile(r"borç|borc|önden", re.I)
+# Yanlış yükleme geri alındı: aynı tutarlı borç kaydını da kapatır
+CORRECTION = re.compile(r"yanlış|yanlis|hatalı|hatali|geri al", re.I)
+STATUSES = ("bekliyor", "onayli", "red")
+# Onay akışından önce (10 Ara geriye dönük taramasından önce) gelen kayıtlar zaten bilançodaydı
+APPROVED_BEFORE = "2026-12-10"
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS fin_seller_loans (
@@ -69,6 +79,11 @@ CREATE TABLE IF NOT EXISTS fin_seller_loan_reminders (
 ALTER TABLE fin_seller_loans ENABLE ROW LEVEL SECURITY;
 ALTER TABLE fin_seller_loan_reminders ENABLE ROW LEVEL SECURITY;
 
+ALTER TABLE fin_seller_loans ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'bekliyor'
+    CHECK (status IN ('bekliyor', 'onayli', 'red'));
+ALTER TABLE fin_seller_loans ADD COLUMN IF NOT EXISTS decided_by text;
+ALTER TABLE fin_seller_loans ADD COLUMN IF NOT EXISTS decided_at timestamptz;
+
 ALTER TABLE fin_snapshot_lines DROP CONSTRAINT IF EXISTS fin_snapshot_lines_origin_check;
 ALTER TABLE fin_snapshot_lines ADD CONSTRAINT fin_snapshot_lines_origin_check
     CHECK (origin IN ('account', 'planned', 'intercompany', 'wallet', 'receivable', 'tax', 'loan', 'payroll', 'manual'));
@@ -76,9 +91,15 @@ ALTER TABLE fin_snapshot_lines ADD CONSTRAINT fin_snapshot_lines_origin_check
 
 
 def ensure_schema(conn: psycopg.Connection) -> None:
-    row = conn.execute("SELECT to_regclass('fin_seller_loan_reminders')").fetchone()
-    if row is None or row[0] is None:
+    row = conn.execute(
+        "SELECT 1 FROM information_schema.columns WHERE table_name = 'fin_seller_loans' AND column_name = 'decided_at'"
+    ).fetchone()
+    if row is None:
         conn.execute(SCHEMA_SQL)
+        conn.execute(
+            "UPDATE fin_seller_loans SET status = 'onayli', decided_by = 'ilk kurulum', decided_at = now() WHERE source = 'manuel' OR created_at < %s",
+            (APPROVED_BEFORE,),
+        )
 
 
 @dataclass(frozen=True)
@@ -105,7 +126,8 @@ def from_logs(logs: Iterable[Mapping[str, Any]], own: frozenset[int] = frozenset
         desc = str(log.get("description") or "").strip()
         if tx not in ("adminCredit", "adminDebit") or log.get("type") != "seller" or NOT_LOAN.search(desc):
             continue
-        if not (LOAN if tx == "adminCredit" else REPAY).search(desc):
+        correction = tx == "adminDebit" and bool(CORRECTION.search(desc))
+        if not correction and not (LOAN if tx == "adminCredit" else REPAY).search(desc):
             continue
         uid = int(log.get("userId") or 0)
         currency = str(log.get("currency") or "").upper()
@@ -122,14 +144,16 @@ def from_logs(logs: Iterable[Mapping[str, Any]], own: frozenset[int] = frozenset
                 "day": datetime.fromisoformat(str(log["createdAt"]).replace("Z", "+00:00")).astimezone(TZ).date(),
                 "note": desc[:200],
                 "log_id": int(log["id"]),
+                "status": "red" if correction else "bekliyor",
             }
         )
     return [r for r in out if r["amount"] > 0]
 
 
 def save_rexven(conn: psycopg.Connection, rows: Sequence[Mapping[str, Any]], notified: datetime | None = None) -> int:
-    """Taramadan gelen kayıtlar; aynı kayıt (log_id) ikinci kez yazılmaz. notified verilirse
-    (geçmişi ilk yükleme) kayıtlar bildirilmiş sayılır."""
+    """Taramadan gelen kayıtlar onay bekler; aynı kayıt (log_id) ikinci kez yazılmaz. notified
+    verilirse (geçmişi ilk yükleme) kayıtlar bildirilmiş sayılır. Düzeltme ("yanlış") kaydı
+    iki gün içindeki aynı tutarlı borcu da "red" yapar."""
     if not rows:
         return 0
     ensure_schema(conn)
@@ -138,13 +162,27 @@ def save_rexven(conn: psycopg.Connection, rows: Sequence[Mapping[str, Any]], not
         for r in rows:
             cur.execute(
                 """
-                INSERT INTO fin_seller_loans (company_id, seller_id, name, kind, amount, currency, day, note, source, log_id, notified_at)
-                VALUES (%(company_id)s, %(seller_id)s, %(name)s, %(kind)s, %(amount)s, %(currency)s, %(day)s, %(note)s, 'rexven', %(log_id)s, %(notified)s)
+                INSERT INTO fin_seller_loans (company_id, seller_id, name, kind, amount, currency, day, note, source, log_id, notified_at, status)
+                VALUES (%(company_id)s, %(seller_id)s, %(name)s, %(kind)s, %(amount)s, %(currency)s, %(day)s, %(note)s, 'rexven', %(log_id)s, %(notified)s, %(status)s)
                 ON CONFLICT (log_id) DO NOTHING
                 """,
-                {**r, "notified": notified},
+                {"status": "bekliyor", **r, "notified": notified},
             )
             added += cur.rowcount
+            if cur.rowcount and r.get("status") == "red":
+                cur.execute(
+                    """
+                    UPDATE fin_seller_loans
+                    SET status = 'red', decided_by = 'yanlış yükleme geri alındı', decided_at = now(), notified_at = COALESCE(notified_at, now())
+                    WHERE id = (
+                        SELECT id FROM fin_seller_loans
+                        WHERE source = 'rexven' AND kind = 'verilen' AND status <> 'red' AND seller_id = %(seller_id)s
+                          AND currency = %(currency)s AND amount = %(amount)s AND day BETWEEN %(day)s - 2 AND %(day)s
+                        ORDER BY day DESC, id DESC LIMIT 1
+                    )
+                    """,
+                    r,
+                )
     return added
 
 
@@ -155,11 +193,11 @@ def add_manual(conn: psycopg.Connection, row: Mapping[str, Any]) -> int:
     ensure_schema(conn)
     found = conn.execute(
         """
-        INSERT INTO fin_seller_loans (company_id, seller_id, name, kind, amount, currency, day, note, source)
-        VALUES (%(company_id)s, %(seller_id)s, %(name)s, %(kind)s, %(amount)s, %(currency)s, %(day)s, %(note)s, 'manuel')
+        INSERT INTO fin_seller_loans (company_id, seller_id, name, kind, amount, currency, day, note, source, status, decided_by, decided_at)
+        VALUES (%(company_id)s, %(seller_id)s, %(name)s, %(kind)s, %(amount)s, %(currency)s, %(day)s, %(note)s, 'manuel', 'onayli', %(by)s, now())
         RETURNING id
         """,
-        dict(row),
+        {"by": None, **row},
     ).fetchone()
     return int(found[0])
 
@@ -170,12 +208,26 @@ def delete_manual(conn: psycopg.Connection, loan_id: int) -> bool:
     return conn.execute("DELETE FROM fin_seller_loans WHERE id = %s AND source = 'manuel'", (loan_id,)).rowcount > 0
 
 
+def decide(conn: psycopg.Connection, ids: Sequence[int], status: str, by: str) -> int:
+    """Onay: "onayli" ana tablolara girer, "red" borç değil, "bekliyor" kararı geri alır."""
+    if status not in STATUSES:
+        raise ValueError(status)
+    ensure_schema(conn)
+    return conn.execute(
+        "UPDATE fin_seller_loans SET status = %s, decided_by = %s, decided_at = now() WHERE id = ANY(%s)",
+        (status, by if status != "bekliyor" else None, list(ids)),
+    ).rowcount
+
+
 # --- hesap (saf) ---------------------------------------------------------------------------
 
 
 def load_entries(conn: psycopg.Connection) -> list[LoanEntry]:
+    """Bilanço, vergi ve haftalık kapanış için: yalnız onaylanan kayıtlar."""
     ensure_schema(conn)
-    rows = conn.execute("SELECT company_id, seller_id, name, kind, amount, currency, day FROM fin_seller_loans").fetchall()
+    rows = conn.execute(
+        "SELECT company_id, seller_id, name, kind, amount, currency, day FROM fin_seller_loans WHERE status = 'onayli'"
+    ).fetchall()
     return [
         LoanEntry(c, seller_key(sid, name), d, Decimal(a) if kind == "verilen" else -Decimal(a), cur)
         for c, sid, name, kind, a, cur, d in rows
@@ -214,16 +266,32 @@ def fifo_open_since(items: Sequence[tuple[date, Decimal]]) -> date | None:
 
 
 def summary(conn: psycopg.Connection, scope: Sequence[str], fx: FxTable, today: date) -> dict[str, Any]:
-    """Bilanço kartı: girişimci başına verilen, düşülen, açık ve kayıtlar."""
+    """Bilanço kartı: onaylı kayıtlarla girişimci başına verilen, düşülen, açık; onay
+    bekleyen ve borç değil denen kayıtlar girişimci başına ayrı."""
     ensure_schema(conn)
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
             """
-            SELECT id, company_id, seller_id, name, kind, amount, currency, day, note, source, created_at
+            SELECT id, company_id, seller_id, name, kind, amount, currency, day, note, source, status, decided_by, created_at
             FROM fin_seller_loans WHERE company_id = ANY(%s) ORDER BY day, id
             """,
             (list(scope),),
         ).fetchall()
+    sellers = _sellers([r for r in rows if r["status"] == "onayli"], fx, today)
+    open_ = [s for s in sellers if s["acik"] > 0]
+    return {
+        "sellers": sellers,
+        "bekleyen": _sellers([r for r in rows if r["status"] == "bekliyor"], fx, today),
+        "reddedilen": _sellers([r for r in rows if r["status"] == "red"], fx, today),
+        "acik_usd": sum((s["acik_usd"] for s in open_), ZERO),
+        "borclu": len(open_),
+        "geciken": sum(1 for s in open_ if (s["acik_gun"] or 0) >= DUE_DAYS),
+        "due_days": DUE_DAYS,
+    }
+
+
+def _sellers(rows: Sequence[dict[str, Any]], fx: FxTable, today: date) -> list[dict[str, Any]]:
+    """Girişimci ve para birimi başına verilen, düşülen, açık ve kayıtlar."""
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
     for r in rows:
         groups[(r["company_id"], seller_key(r["seller_id"], r["name"]), r["currency"])].append(r)
@@ -250,14 +318,7 @@ def summary(conn: psycopg.Connection, scope: Sequence[str], fx: FxTable, today: 
             }
         )
     sellers.sort(key=lambda s: (-s["acik_usd"], s["name"]))
-    open_ = [s for s in sellers if s["acik"] > 0]
-    return {
-        "sellers": sellers,
-        "acik_usd": sum((s["acik_usd"] for s in open_), ZERO),
-        "borclu": len(open_),
-        "geciken": sum(1 for s in open_ if (s["acik_gun"] or 0) >= DUE_DAYS),
-        "due_days": DUE_DAYS,
-    }
+    return sellers
 
 
 # --- bildirim ------------------------------------------------------------------------------
@@ -279,7 +340,7 @@ def notify(conn: psycopg.Connection, now: datetime, send: Any) -> int:
     today = now.astimezone(TZ).date()
     with conn.cursor(row_factory=dict_row) as cur:
         fresh = cur.execute(
-            "SELECT id, name, amount, currency, day, note, source FROM fin_seller_loans WHERE kind = 'verilen' AND notified_at IS NULL ORDER BY day, id"
+            "SELECT id, name, amount, currency, day, note, source FROM fin_seller_loans WHERE kind = 'verilen' AND status <> 'red' AND notified_at IS NULL ORDER BY day, id"
         ).fetchall()
     reminded = {r[0]: r[1] for r in conn.execute("SELECT seller_key, reminded_at FROM fin_seller_loan_reminders").fetchall()}
     data = summary(conn, list(set(COMPANY_OF.values())), FxTable([]), today)
@@ -299,7 +360,7 @@ def notify(conn: psycopg.Connection, now: datetime, send: Any) -> int:
              "Not": (r["note"] or ("elle girildi" if r["source"] == "manuel" else ""))[:40]}
             for r in fresh
         ]
-        slides.append({"type": "table", "title": f"Yeni borç · {len(fresh)}", "data": {"headers": ["Tarih", "Girişimci", "Tutar", "Not"], "rows": rows}})
+        slides.append({"type": "table", "title": f"Yeni borç · onay bekliyor · {len(fresh)}", "data": {"headers": ["Tarih", "Girişimci", "Tutar", "Not"], "rows": rows}})
     if late:
         rows = [
             {"Girişimci": s["name"], "Açık": _money(s["acik"], s["currency"]), "Gün": str(s["acik_gun"]),
