@@ -78,7 +78,7 @@ from pusula.web.auth import (
     users_admin,
 )
 from pusula.marketing import load_marketing
-from pusula.sales_bridge import aligned_ranges, build_bridge, mix_rows, sonar_stats, won_by_package
+from pusula.sales_bridge import aligned_ranges, build_bridge, clock_cuts, mix_rows, sonar_stats, won_by_package
 from pusula.sales_overview import SPANS as OVERVIEW_SPANS, load_ciro_lead, load_sales_overview, load_year_over_year
 from pusula.sales_report import REPORT_START, SOURCE_DIMS, build_sales_report, source_yield
 from pusula.web.ceo import router as ceo_router
@@ -780,13 +780,15 @@ def sales_report(
     return {**scope_report(payload, user), "data_as_of": as_of}
 
 
-def sales_payload(first: date, last: date, now: datetime, as_of: Any) -> Any:
-    """Raporlar yükü; Raporlar ve ciro köprüsü aynı önbelleği paylaşır."""
+def sales_payload(
+    first: date, last: date, now: datetime, as_of: Any, cut: datetime | None = None
+) -> Any:
+    """Raporlar yükü; Raporlar ve ciro köprüsü aynı önbelleği paylaşır. cut: gün içi kesim."""
     today = now.date()
     return cache.cached(
-        ("sales-report", first.isoformat(), last.isoformat(), today.isoformat(), as_of),
-        REPORT_TTL if last >= today else HISTORY_TTL,
-        lambda: jsonable_encoder(build_sales_report(first, last, now)),
+        ("sales-report", first.isoformat(), last.isoformat(), today.isoformat(), as_of, cut),
+        REPORT_TTL if last >= today or cut is not None else HISTORY_TTL,
+        lambda: jsonable_encoder(build_sales_report(first, last, now, cut)),
     )
 
 
@@ -816,7 +818,9 @@ def sales_bridge(
     if a[1] < a[0] or b[1] < b[0]:
         raise HTTPException(status_code=400, detail="Dönemde tamamlanmış gün yok")
     as_of = data_as_of()
-    pa, pb = (sales_payload(first, last, now, as_of) for first, last in (a, b))
+    # Bugün süren gün veri tazeliğinde biter; geçen haftanın aynı günü de aynı saatte kesilir.
+    cuts = clock_cuts(a, b, today, min(now, as_of) if as_of else now, align=align)
+    pa, pb = (sales_payload(*r, now, as_of, cut) for r, cut in zip((a, b), cuts))
     if subject in (TEAM, AVG):
         rows = (pa["team"], pb["team"])
     else:
@@ -828,7 +832,7 @@ def sales_bridge(
     owners = list(names) if subject in (TEAM, AVG) else [subject]
 
     def build() -> Any:
-        mix = mix_rows(won_by_package(*a, owners), won_by_package(*b, owners))
+        mix = mix_rows(won_by_package(*a, owners, cuts[0]), won_by_package(*b, owners, cuts[1]))
         bridge = build_bridge(
             a,
             b,
@@ -836,14 +840,15 @@ def sales_bridge(
             a_reps=pa["reps"] if show_reps else (),
             b_reps=pb["reps"] if show_reps else (),
             mix=mix,
-            sonar_a=sonar_stats(*a, owners),
-            sonar_b=sonar_stats(*b, owners),
+            sonar_a=sonar_stats(*a, owners, cuts[0]),
+            sonar_b=sonar_stats(*b, owners, cuts[1]),
         )
         # Lead kanalları ekip düzeyinde; tek temsilcide pazarlama kartı yok.
-        bridge["pazarlama"] = load_marketing(a, b, today) if subject in (TEAM, AVG) else None
+        bridge["pazarlama"] = load_marketing(a, b, today, cuts) if subject in (TEAM, AVG) else None
+        bridge["kesim"] = cuts[0] or cuts[1]
         return jsonable_encoder(bridge)
 
-    key = ("sales-bridge", a, b, subject, show_reps, today.isoformat(), as_of)
+    key = ("sales-bridge", a, b, subject, show_reps, today.isoformat(), as_of, cuts)
     payload = cache.cached(key, REPORT_TTL if a[1] >= today or b[1] >= today else HISTORY_TTL, build)
     return {**payload, "data_as_of": as_of}
 

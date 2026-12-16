@@ -21,7 +21,7 @@ from typing import Any
 from pusula.ciro_trend import load_trend
 from pusula.config import get_org_id
 from pusula.lead_reach import reach_bucket_sql
-from pusula.metrics import Span, combine, finish, query_kpis, ratio
+from pusula.metrics import TZ, Span, combine, finish, query_kpis, ratio
 from pusula.occupancy import attach, occupancy_rows
 from pusula.panel_ciro import REAL_SALES_START, add_months, month_first, month_label, workdays_inclusive
 from pusula.sifir_satis import WON_STAGE
@@ -38,16 +38,25 @@ _WON_DAY = "coalesce(closing_date, (created_at AT TIME ZONE 'Europe/Istanbul')::
 _WON_DAY_D = "coalesce(d.closing_date, (d.created_at AT TIME ZONE 'Europe/Istanbul')::date)"
 
 
-def won_by_rep(start: date, end: date) -> dict[str, dict[str, Any]]:
+def won_cut_sql(cut: datetime | None) -> tuple[str, tuple[Any, ...]]:
+    """Gün içi kesim: kesim günü kapanan deal, kesimden sonra oluşturulduysa sayılmaz.
+    Kazanılma saati tutulmuyor; deal'lerin çoğu kapandığı gün oluşturulur."""
+    if cut is None:
+        return "", ()
+    return f" AND NOT ({_WON_DAY} = %s AND created_at > %s)", (cut.astimezone(TZ).date(), cut)
+
+
+def won_by_rep(start: date, end: date, cut: datetime | None = None) -> dict[str, dict[str, Any]]:
+    cut_sql, cut_params = won_cut_sql(cut)
     with connect() as conn:
         rows = conn.execute(
             f"""
             SELECT owner_rep_id, count(*)::int, coalesce(sum(amount), 0)::float
             FROM deal_packages
-            WHERE org_id = %s AND stage = %s AND {_WON_DAY} BETWEEN %s AND %s
+            WHERE org_id = %s AND stage = %s AND {_WON_DAY} BETWEEN %s AND %s{cut_sql}
             GROUP BY 1
             """,
-            (get_org_id(), WON_STAGE, start, end),
+            (get_org_id(), WON_STAGE, start, end, *cut_params),
         ).fetchall()
     return {str(r): {"satis": n, "ciro": c} for r, n, c in rows}
 
@@ -179,10 +188,16 @@ COUNT_LIKE = {
 }
 
 
-def build_sales_report(start: date, end: date, now: datetime) -> dict[str, Any]:
+def build_sales_report(
+    start: date, end: date, now: datetime, cut: datetime | None = None
+) -> dict[str, Any]:
+    """cut: gün içi kesim (bugünü geçen haftanın aynı saatiyle kıyaslamak için)."""
     start = max(start, REPORT_START)
     span = Span.days(start, end)
     today = now.date()
+    if cut is not None:
+        span = Span(span.start, min(span.end, max(cut, span.start)))
+        now = min(now, cut)
     reps = load_reps()
     rep_ids = [rep.rep_id for rep in reps]
     kpis = {
@@ -192,7 +207,7 @@ def build_sales_report(start: date, end: date, now: datetime) -> dict[str, Any]:
             occupancy_rows(span, group="rep", rep_ids=rep_ids, now=now),
         )
     }
-    ciro = won_by_rep(start, end)
+    ciro = won_by_rep(start, end, cut)
     assigned = _assigned(span)
     cycle_rows, cycle_team = sales_cycle(DateWindow(start=start, end=end))
     cycle = {row["temsilci"]: row for row in cycle_rows}

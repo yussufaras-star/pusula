@@ -15,13 +15,14 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from pusula.config import get_org_id
 from pusula.panel_ciro import fmt_tl
 from pusula.panel_data import connect
-from pusula.sales_report import _WON_DAY
+from pusula.metrics import TZ
+from pusula.sales_report import _WON_DAY, won_cut_sql
 from pusula.sifir_satis import WON_STAGE
 
 Range = tuple[date, date]
@@ -63,6 +64,24 @@ def aligned_ranges(a: Range, b: Range, today: date, *, align: bool = True) -> tu
     elif align and b_run and not a_run:
         a_eff = (a_eff[0], min(a_eff[1], a_eff[0] + (b_eff[1] - b_eff[0])))
     return a_eff, b_eff
+
+
+Cuts = tuple[datetime | None, datetime | None]
+
+
+def clock_cuts(a: Range, b: Range, today: date, edge: datetime, *, align: bool = True) -> Cuts:
+    """Bugün süren taraf veri tazeliğinde (edge) kesilir; hizalıysa öteki taraf da
+    kendi son gününün aynı saatinde. Bugün yoksa kesim yok (tam günler)."""
+    a_run, b_run = a[1] == today, b[1] == today
+    if not (a_run or b_run):
+        return None, None
+    midnight = datetime.combine(today, time.min, tzinfo=TZ)
+    elapsed = max(edge.astimezone(TZ), midnight) - midnight
+
+    def cut(r: Range, running: bool) -> datetime | None:
+        return datetime.combine(r[1], time.min, tzinfo=TZ) + elapsed if running or align else None
+
+    return cut(a, a_run), cut(b, b_run)
 
 
 def _div(x: Any, y: Any) -> float | None:
@@ -146,8 +165,11 @@ def mix_rows(a: dict[str, tuple[int, float]], b: dict[str, tuple[int, float]]) -
     return out
 
 
-def won_by_package(first: date, last: date, rep_ids: Sequence[str]) -> dict[str, tuple[int, float]]:
-    """Kazanılan deal'ler paket bazında (Raporlar cirosuyla aynı kaynak ve gün)."""
+def won_by_package(
+    first: date, last: date, rep_ids: Sequence[str], cut: datetime | None = None
+) -> dict[str, tuple[int, float]]:
+    """Kazanılan deal'ler paket bazında (Raporlar cirosuyla aynı kaynak, gün ve kesim)."""
+    cut_sql, cut_params = won_cut_sql(cut)
     with connect() as conn:
         rows = conn.execute(
             f"""
@@ -155,10 +177,10 @@ def won_by_package(first: date, last: date, rep_ids: Sequence[str]) -> dict[str,
                    coalesce(sum(amount), 0)::float
             FROM deal_packages
             WHERE org_id = %s AND stage = %s AND owner_rep_id = ANY(%s)
-              AND {_WON_DAY} BETWEEN %s AND %s
+              AND {_WON_DAY} BETWEEN %s AND %s{cut_sql}
             GROUP BY 1
             """,
-            (get_org_id(), WON_STAGE, list(rep_ids), first, last),
+            (get_org_id(), WON_STAGE, list(rep_ids), first, last, *cut_params),
         ).fetchall()
     return {str(p): (int(n), float(c)) for p, n, c in rows}
 
@@ -408,14 +430,16 @@ def sonar_changes(a: dict[str, Any] | None, b: dict[str, Any] | None) -> dict[st
     }
 
 
-def sonar_stats(first: date, last: date, rep_ids: Sequence[str]) -> dict[str, Any]:
+def sonar_stats(
+    first: date, last: date, rep_ids: Sequence[str], cut: datetime | None = None
+) -> dict[str, Any]:
     """Dönemde analiz edilmiş görüşmelerin SONAR-41 özeti (haftalık akış; trend ile aynı süzgeç)."""
-    from datetime import datetime, time
-
-    from pusula.conversations import TZ, aggregate, weekly_only
+    from pusula.conversations import aggregate, weekly_only
 
     start = datetime.combine(first, time.min, tzinfo=TZ)
     end = datetime.combine(last + timedelta(days=1), time.min, tzinfo=TZ)
+    if cut is not None:
+        end = min(end, cut)
     with connect() as conn:
         rows = conn.execute(
             f"""

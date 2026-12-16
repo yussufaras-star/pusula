@@ -15,7 +15,7 @@ okunur.
 from __future__ import annotations
 
 from collections import Counter
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from pusula.config import get_org_id
@@ -67,9 +67,12 @@ def _pct(v: float) -> str:
     return f"{'−' if v < 0 else '+'}%{abs(round(v * 100))}"
 
 
-def side_stats(leads: list[Lead], first: date, last: date) -> dict[str, Any]:
-    """Saf: dönemde gelen lead'ler kanal ve form bazında."""
-    shown = [x for x in leads if first <= x.day <= last]
+def side_stats(leads: list[Lead], first: date, last: date, cut: datetime | None = None) -> dict[str, Any]:
+    """Saf: dönemde gelen lead'ler kanal ve form bazında. cut: gün içi kesim."""
+    shown = [
+        x for x in leads
+        if first <= x.day <= last and (cut is None or x.at is None or x.at <= cut)
+    ]
     kanal: dict[str, dict[str, int]] = {}
     for x in shown:
         row = kanal.setdefault(channel(x.utm_source), {"lead": 0, "satis": 0})
@@ -270,12 +273,14 @@ def _season() -> tuple[float, float] | None:
     return got[True], got[False]
 
 
-def load_marketing(a: Range, b: Range, today: date) -> dict[str, Any] | None:
+def load_marketing(
+    a: Range, b: Range, today: date, cuts: tuple[datetime | None, datetime | None] = (None, None)
+) -> dict[str, Any] | None:
     leads = load_leads(min(a[0], b[0]))
     if leads is None:
         return None
     window = 0 < (PRICE_INCREASE - today).days <= PRICE_WINDOW
     return build_marketing(
-        side_stats(leads, *a), side_stats(leads, *b), today=today,
+        side_stats(leads, *a, cuts[0]), side_stats(leads, *b, cuts[1]), today=today,
         pool=_pool(today) if window else None, season=_season() if window else None,
     )
