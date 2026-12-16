@@ -1,6 +1,6 @@
 """SatıCan: beyin talimatı, deneme görüşmesi denetimi, dersler, karne ve yetki."""
 
-from datetime import datetime
+from datetime import date, datetime
 
 import pytest
 
@@ -47,6 +47,10 @@ def test_brain_only_approved_and_rules():
     assert "Onaylı fiyat bilgisi" in text and "Onaysız bilgi" not in text
     assert "yapay zekâ" in text and "uydurma" in text
     assert "B41" in text  # SONAR-41 oyun kitabı
+
+
+def test_brain_knows_today():
+    assert "Bugün: 22 Aralık 2026, Salı." in satican.brain_text([], today=date(2026, 12, 22))
 
 
 def test_live_numbers_in_brain():
