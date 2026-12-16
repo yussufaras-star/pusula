@@ -1107,6 +1107,8 @@ export interface LoanEntry {
   day: string;
   note: string;
   source: "rexven" | "manuel";
+  status: "bekliyor" | "onayli" | "red";
+  decided_by: string | null;
   created_at: string;
 }
 
@@ -1127,7 +1129,10 @@ export interface LoanSeller {
 }
 
 export interface Loans {
+  /** Onaylılar: bilanço ve vergiye girenler */
   sellers: LoanSeller[];
+  bekleyen: LoanSeller[];
+  reddedilen: LoanSeller[];
   acik_usd: number;
   borclu: number;
   geciken: number;

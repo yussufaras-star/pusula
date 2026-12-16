@@ -7,19 +7,30 @@ import type { CompanyId, LoanSeller, Loans, Meta, Scope } from "./types";
 import { Field, Loading, Modal, scopeIds, useFin } from "./ui";
 
 /** Girişimci alacakları: Rexven cüzdanına para gelmeden borç olarak yüklenen bakiye
- * (taramadan otomatik) ve panel dışı borçlar (elle). Açık tutar bilançoda Diğer
- * alacaklar satırı olur, vergide net varlığa eklenir. */
+ * (taramadan otomatik, onay bekler) ve panel dışı borçlar (elle). Onaylanan açık tutar
+ * bilançoda Diğer alacaklar satırı olur, vergide net varlığa eklenir. */
 export function LoansCard({ scope, meta, tick, onChanged }: { scope: Scope; meta: Meta; tick: number; onChanged: () => void }) {
   const [local, setLocal] = useState(0);
   const [adding, setAdding] = useState<{ kind: "verilen" | "odeme"; seller?: LoanSeller } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [showClosed, setShowClosed] = useState(false);
+  const [showRejected, setShowRejected] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const { data, error } = useFin<Loans>(`/api/finance/loans?company=${scope}`, tick + local);
   const changed = () => {
     setLocal((n) => n + 1);
     onChanged();
   };
+
+  async function decide(ids: number[], status: "onayli" | "red" | "bekliyor") {
+    setErr(null);
+    try {
+      await api("/api/finance/loans/decide", { method: "POST", body: JSON.stringify({ ids, status }) });
+      changed();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "Kaydedilemedi");
+    }
+  }
 
   async function remove(id: number) {
     setErr(null);
@@ -47,9 +58,9 @@ export function LoansCard({ scope, meta, tick, onChanged }: { scope: Scope; meta
       </div>
       <div className="card-body">
         <p className="muted fin-note">
-          Rexven cüzdanına para gelmeden yüklenen bakiye ("borç verildi", "önden yükleme", "kontrol edilecek") ve "borçtan düşüldü" kesintileri her taramada otomatik
-          gelir; panel dışı borç ve ödemeler elle eklenir. Açık tutar bilançoda Diğer alacaklar satırıdır ve vergideki net varlığa eklenir (satıcı cüzdanındaki borç
-          bakiyesini dengeler). {data ? `${data.due_days} gün düşülmeyen borç Cliq'ten hatırlatılır.` : ""}
+          Rexven cüzdanına para gelmeden yüklenen bakiye ("borç verildi", "önden yükleme", "kontrol edilecek") ve "borçtan düşüldü" kesintileri taramada gelir ve
+          onayını bekler; yalnız onayladıkların bilançoda Diğer alacaklar satırına ve vergideki net varlığa girer. Elle eklenen borç ve ödeme onaylı gelir. Cüzdana
+          yanlış yüklenip geri alınan tutar kendiliğinden borç değil sayılır. {data ? `${data.due_days} gün düşülmeyen onaylı borç Cliq'ten hatırlatılır.` : ""}
         </p>
         {!data ? (
           <Loading error={error} />
@@ -65,6 +76,7 @@ export function LoansCard({ scope, meta, tick, onChanged }: { scope: Scope; meta
               />
             </div>
             {err ? <div className="banner">{err}</div> : null}
+            {data.bekleyen.length ? <Pending title="Onay bekleyen" sellers={data.bekleyen} scope={scope} onDecide={decide} /> : null}
             {rows.length ? (
               <div className="table-wrap">
                 <table className="board fin-table">
@@ -126,7 +138,11 @@ export function LoansCard({ scope, meta, tick, onChanged }: { scope: Scope; meta
                                           <button className="btn link-x" aria-label="Sil" onClick={() => remove(k.id)}>
                                             ×
                                           </button>
-                                        ) : null}
+                                        ) : (
+                                          <button className="btn" title="Onayı geri al: bilançodan çıkar, onay bekleyenlere döner" onClick={() => decide([k.id], "bekliyor")}>
+                                            Onayı geri al
+                                          </button>
+                                        )}
                                       </td>
                                     </tr>
                                   ))}
@@ -143,10 +159,20 @@ export function LoansCard({ scope, meta, tick, onChanged }: { scope: Scope; meta
             ) : (
               <div className="empty">Açık girişimci alacağı yok.</div>
             )}
-            {closed > 0 ? (
-              <button className="btn" onClick={() => setShowClosed(!showClosed)}>
-                {showClosed ? "Yalnız açık olanlar" : `Kapananları da göster (${closed})`}
-              </button>
+            <div className="f-actions">
+              {closed > 0 ? (
+                <button className="btn" onClick={() => setShowClosed(!showClosed)}>
+                  {showClosed ? "Yalnız açık olanlar" : `Kapananları da göster (${closed})`}
+                </button>
+              ) : null}
+              {data.reddedilen.length ? (
+                <button className="btn" onClick={() => setShowRejected(!showRejected)}>
+                  {showRejected ? "Borç değil denenleri gizle" : `Borç değil denenler (${data.reddedilen.reduce((n, s) => n + s.kayitlar.length, 0)})`}
+                </button>
+              ) : null}
+            </div>
+            {showRejected && data.reddedilen.length ? (
+              <Pending title="Borç değil" sellers={data.reddedilen} scope={scope} onDecide={decide} rejected />
             ) : null}
           </>
         )}
@@ -165,6 +191,116 @@ export function LoansCard({ scope, meta, tick, onChanged }: { scope: Scope; meta
         />
       ) : null}
     </section>
+  );
+}
+
+/** Onay bekleyen (ya da borç değil denen) Rexven kayıtları, girişimci başına; satır
+ * açılınca kayıt kayıt karar verilir. */
+function Pending({
+  title,
+  sellers,
+  scope,
+  rejected,
+  onDecide,
+}: {
+  title: string;
+  sellers: LoanSeller[];
+  scope: Scope;
+  rejected?: boolean;
+  onDecide: (ids: number[], status: "onayli" | "red" | "bekliyor") => void;
+}) {
+  const [open, setOpen] = useState<string | null>(null);
+  const count = sellers.reduce((n, s) => n + s.kayitlar.length, 0);
+  const cols = scope === "all" ? 6 : 5;
+  return (
+    <div className="table-wrap">
+      <h3 className="cp-sub">
+        {title} · {count} kayıt · {sellers.length} girişimci
+      </h3>
+      {rejected ? null : <p className="muted fin-note">Onayla: bilanço ve vergiye girer. Borç değil: hiçbir tabloya girmez, aşağıdan geri alınabilir.</p>}
+      <table className="board fin-table">
+        <thead>
+          <tr>
+            <th>Girişimci</th>
+            {scope === "all" ? <th>Şirket</th> : null}
+            <th className="num">Borç</th>
+            <th className="num">Düşüm</th>
+            <th>Tarih</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {sellers.map((s) => {
+            const id = s.key + s.company_id + s.currency;
+            const expanded = open === id;
+            const ids = s.kayitlar.map((k) => k.id);
+            const days = s.kayitlar.map((k) => k.day);
+            return [
+              <tr key={id} className="clickable" onClick={() => setOpen(expanded ? null : id)}>
+                <td>
+                  {expanded ? "▾" : "▸"} {s.name}
+                </td>
+                {scope === "all" ? <td>{COMPANY_SHORT[s.company_id]}</td> : null}
+                <td className="num">{money(s.verilen, s.currency)}</td>
+                <td className="num">{money(s.odenen, s.currency)}</td>
+                <td>{days[0] === days[days.length - 1] ? day(days[0]) : `${day(days[0])} – ${day(days[days.length - 1])}`}</td>
+                <td className="num" onClick={(e) => e.stopPropagation()}>
+                  {rejected ? (
+                    <button className="btn" onClick={() => onDecide(ids, "bekliyor")}>
+                      Geri al
+                    </button>
+                  ) : (
+                    <>
+                      <button className="btn" onClick={() => onDecide(ids, "red")}>
+                        Borç değil
+                      </button>{" "}
+                      <button className="btn primary" onClick={() => onDecide(ids, "onayli")}>
+                        Hepsini onayla
+                      </button>
+                    </>
+                  )}
+                </td>
+              </tr>,
+              expanded ? (
+                <tr key={`${id}-detay`}>
+                  <td colSpan={cols}>
+                    <table className="board fin-table">
+                      <tbody>
+                        {s.kayitlar.map((k) => (
+                          <tr key={k.id}>
+                            <td>{day(k.day)}</td>
+                            <td>{k.kind === "verilen" ? "Borç" : "Düşüm"}</td>
+                            <td className="num">{money(k.amount, k.currency, 2)}</td>
+                            <td>{k.note}</td>
+                            <td className="muted">{rejected ? k.decided_by ?? "" : ""}</td>
+                            <td className="num">
+                              {rejected ? (
+                                <button className="btn" onClick={() => onDecide([k.id], "bekliyor")}>
+                                  Geri al
+                                </button>
+                              ) : (
+                                <>
+                                  <button className="btn" onClick={() => onDecide([k.id], "red")}>
+                                    Borç değil
+                                  </button>{" "}
+                                  <button className="btn primary" onClick={() => onDecide([k.id], "onayli")}>
+                                    Onayla
+                                  </button>
+                                </>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </td>
+                </tr>
+              ) : null,
+            ];
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

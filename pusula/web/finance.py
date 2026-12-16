@@ -1204,7 +1204,7 @@ class LoanBody(BaseModel):
 @router.get("/loans")
 def seller_loans(company: str = views.ALL) -> Any:
     """Girişimci alacakları: Rexven cüzdanına borç olarak yüklenen bakiye ve elle girilen
-    panel dışı borçlar; girişimci başına açık tutar."""
+    panel dışı borçlar; girişimci başına açık tutar (onaylılar) ve onay bekleyenler."""
     today = _now().date()
     with connect() as conn:
         scope = _scope(company, store.load_companies(conn))
@@ -1213,13 +1213,31 @@ def seller_loans(company: str = views.ALL) -> Any:
 
 
 @router.post("/loans")
-def add_seller_loan(body: LoanBody) -> Any:
-    """Elle borç ya da ödeme (panel dışı borç, cüzdan dışında yapılan geri ödeme)."""
+def add_seller_loan(body: LoanBody, user: AuthUser = Depends(finance_user)) -> Any:
+    """Elle borç ya da ödeme (panel dışı borç, cüzdan dışında yapılan geri ödeme); girenin onayıyla gelir."""
     with connect() as conn:
         if body.company_id not in {c.id for c in store.load_companies(conn)}:
             raise HTTPException(status_code=400, detail="Bilinmeyen şirket")
-        loan_id = loans.add_manual(conn, {**body.model_dump(), "name": body.name.strip(), "note": body.note.strip()})
+        loan_id = loans.add_manual(
+            conn, {**body.model_dump(), "name": body.name.strip(), "note": body.note.strip(), "by": user.full_name or user.email}
+        )
     return {"id": loan_id}
+
+
+class LoanDecision(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=1000)
+    status: Literal["onayli", "red", "bekliyor"]
+
+
+@router.post("/loans/decide")
+def decide_seller_loans(body: LoanDecision, user: AuthUser = Depends(finance_user)) -> Any:
+    """Rexven'den gelen borç / düşüm kayıtlarını onayla (bilanço ve vergiye girer), reddet
+    (borç değil) ya da kararı geri al."""
+    with connect() as conn:
+        changed = loans.decide(conn, body.ids, body.status, user.full_name or user.email)
+        # Kapanmış hafta bilançosu da yeni karara göre kurulur (canlı bilanço zaten anlık)
+        weekly.refresh_closed_week(conn, _now().date())
+    return {"changed": changed}
 
 
 @router.delete("/loans/{loan_id}")
