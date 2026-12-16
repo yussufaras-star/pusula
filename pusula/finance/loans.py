@@ -153,23 +153,19 @@ def from_logs(logs: Iterable[Mapping[str, Any]], own: frozenset[int] = frozenset
 def save_rexven(conn: psycopg.Connection, rows: Sequence[Mapping[str, Any]], notified: datetime | None = None) -> int:
     """Taramadan gelen kayıtlar onay bekler; aynı kayıt (log_id) ikinci kez yazılmaz. notified
     verilirse (geçmişi ilk yükleme) kayıtlar bildirilmiş sayılır. Düzeltme ("yanlış") kaydı
-    iki gün içindeki aynı tutarlı borcu da "red" yapar."""
+    yalnız iki gün içinde aynı tutarlı bir borcu kapatıyorsa yazılır, ikisi de "red" olur
+    (sipariş farkı, itiraz gibi borçla ilgisiz düzeltmeler yazılmaz)."""
     if not rows:
         return 0
     ensure_schema(conn)
     added = 0
+    # Borç kaydı önce: aynı parçadaki düzeltme onu bulabilsin
+    ordered = sorted(rows, key=lambda r: r.get("status") == "red")
     with conn.cursor() as cur:
-        for r in rows:
-            cur.execute(
-                """
-                INSERT INTO fin_seller_loans (company_id, seller_id, name, kind, amount, currency, day, note, source, log_id, notified_at, status)
-                VALUES (%(company_id)s, %(seller_id)s, %(name)s, %(kind)s, %(amount)s, %(currency)s, %(day)s, %(note)s, 'rexven', %(log_id)s, %(notified)s, %(status)s)
-                ON CONFLICT (log_id) DO NOTHING
-                """,
-                {"status": "bekliyor", **r, "notified": notified},
-            )
-            added += cur.rowcount
-            if cur.rowcount and r.get("status") == "red":
+        for r in ordered:
+            if r.get("status") == "red":
+                if conn.execute("SELECT 1 FROM fin_seller_loans WHERE log_id = %s", (r["log_id"],)).fetchone():
+                    continue
                 cur.execute(
                     """
                     UPDATE fin_seller_loans
@@ -183,6 +179,17 @@ def save_rexven(conn: psycopg.Connection, rows: Sequence[Mapping[str, Any]], not
                     """,
                     r,
                 )
+                if not cur.rowcount:
+                    continue
+            cur.execute(
+                """
+                INSERT INTO fin_seller_loans (company_id, seller_id, name, kind, amount, currency, day, note, source, log_id, notified_at, status, decided_by)
+                VALUES (%(company_id)s, %(seller_id)s, %(name)s, %(kind)s, %(amount)s, %(currency)s, %(day)s, %(note)s, 'rexven', %(log_id)s, %(notified)s, %(status)s, %(by)s)
+                ON CONFLICT (log_id) DO NOTHING
+                """,
+                {"status": "bekliyor", **r, "notified": notified, "by": "yanlış yükleme geri alındı" if r.get("status") == "red" else None},
+            )
+            added += cur.rowcount
     return added
 
 
