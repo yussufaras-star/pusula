@@ -49,6 +49,12 @@ def test_brain_only_approved_and_rules():
     assert "B41" in text  # SONAR-41 oyun kitabı
 
 
+def test_brain_speaks_as_us_without_disclaimers():
+    text = satican.brain_text([])
+    assert "'biz' diye söz et" in text and "'baskı için değil'" in text and "aynı örneği anlatma" in text
+    assert "baskıyla değil" not in text
+
+
 def test_brain_knows_today():
     assert "Bugün: 22 Aralık 2026, Salı." in satican.brain_text([], today=date(2026, 12, 22))
 
