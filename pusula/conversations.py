@@ -943,7 +943,9 @@ Puanlama ("sonar"):
   dışında aklınıza takılan bir şey var mı?", "Nasıl, size uyar mı?" gibi konuşulan dili kullan.
   Bey/Hanım hitabı, kısa cümle, samimi ama saygılı. Kapanışta müşteriyi tedirgin eden "kayıt,
   ödeme, sözleşme" kelimeleri yerine "başlayalım", "sizi de aramıza katalım", "Plus'la mı
-  başlıyoruz, Premium'la mı?" gibi cümleler kur.
+  başlıyoruz, Premium'la mı?" gibi cümleler kur. "Baskı için değil", "sizi sıkıştırmak istemem"
+  gibi kendini savunan ara cümleler robotik durur, önerme; bilgiyi düz ver. Rexven'den "biz"
+  diye söz et ("bizde", "ekibimiz", "üyelerimiz"), işine inanan biri gibi.
 - B39 CRM notudur: not yoksa (ve görüşme analiz edilebilirse) B39 = 1, alıntı olarak görüşmenin
   son cümlesini ver. Not varsa notun içeriğine göre puanla; alıntı transkriptten.
 - Müşteri müsait olmadığını söylediyse, görüşme 2 dk altındaysa ve CRM çağrı sonucu "Randevu

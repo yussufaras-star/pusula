@@ -464,6 +464,8 @@ def test_natural_turkish_rule_in_both_teams() -> None:
     # Yönetici (15 Aralık 2026): önerilen cümleler çeviri kokmasın, Türkçede karşılığı olsun.
     for system in (cv.ANALYSIS_SYSTEM, cv.ANALYSIS_SYSTEM_ELDE):
         assert "çevrilmiş gibi durmasın" in system
+        # 16 Aralık: "baskı için değil" gibi kendini savunan cümle yok; Rexven'den "biz" diye söz et.
+        assert "Baskı için değil" in system and '"biz"' in system
 
 
 def test_product_mastery_rule_in_both_teams() -> None:
