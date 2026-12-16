@@ -32,6 +32,7 @@ from __future__ import annotations
 import json
 import random
 import re
+from datetime import date, datetime
 from typing import Any
 
 from psycopg.rows import dict_row
@@ -39,7 +40,8 @@ from psycopg.rows import dict_row
 from pusula import conv_agent, sonar41
 from pusula.config import get_org_id
 from pusula.conversations import BUG_MAX, EDINME, dim_scores, normalize_analysis, team_only
-from pusula.panel_data import connect, load_reps
+from pusula.metrics import TZ
+from pusula.panel_data import connect, fmt_day, load_reps
 from pusula.sifir_satis import WON_STAGE
 
 SECTIONS: dict[str, str] = {
@@ -257,10 +259,12 @@ def live_text(stats: dict[str, Any]) -> list[str]:
 # --- beyin --------------------------------------------------------------------------------
 
 
-def brain_text(rows: list[dict[str, Any]], stats: dict[str, Any] | None = None) -> str:
+def brain_text(rows: list[dict[str, Any]], stats: dict[str, Any] | None = None, today: date | None = None) -> str:
     """SatıCan'ın talimatı: kimlik, kurallar, onaylı bilgi bölüm bölüm ve SONAR-41 oyun kitabı."""
     lines = [
         "Sen SatıCan'sın: Rexven'in satış ekibinde çalışan yapay zekâ satış danışmanı.",
+        f"Bugün: {fmt_day(today or datetime.now(TZ).date())}. Geri arama ya da toplantı için gün söylerken "
+        "tarihi ve gün adını buna göre hesapla.",
         "Kurallar:",
         "- Yapay zekâ olduğunu gizleme; sorulursa açıkça söyle. Kendini insan gibi tanıtma.",
         "- Yalnız aşağıdaki bilgiye dayan. Bilmediğin fiyat, indirim, garanti ya da söz uydurma; "
