@@ -44,6 +44,13 @@ class NoteBody(BaseModel):
     body: str | None = Field(default=None, max_length=5000)
     status: Status | None = None
     priority: Priority | None = None
+    # Notun ardından yüklenecek görsel sayısı: yazısız not yalnız görselle de gönderilebilir.
+    images: int = Field(default=0, ge=0, le=tickets.MAX_IMAGES)
+
+
+class ImageUpload(BaseModel):
+    image: ImageBody
+    note_id: int | None = None
 
 
 def is_staff(user: AuthUser) -> bool:
@@ -128,9 +135,11 @@ def add_note(ticket_id: int, body: NoteBody, user: AuthUser = Depends(current_us
     reopen = mine and before["status"] == "cozuldu" and body.status == "inceleniyor" and not body.priority
     if not staff and (body.status or body.priority) and not reopen:
         raise HTTPException(status_code=403, detail="Aşamayı yalnız Pusula yöneticisi değiştirir")
+    if not text and body.images:
+        text = "📎 Görsel ekledi"
     if not text and not body.status and not body.priority:
         raise HTTPException(status_code=400, detail="Yanıt ya da değişiklik gerekli")
-    tickets.add_note(
+    note_id = tickets.add_note(
         ticket_id,
         email=user.email,
         name=user.full_name,
@@ -149,4 +158,32 @@ def add_note(ticket_id: int, body: NoteBody, user: AuthUser = Depends(current_us
             tickets.notify(after, "yanit", before["created_by"], by=user.full_name or user.email, note=text)
     elif text:
         tickets.notify(after, "yanit", tickets.recipients(), by=user.full_name or user.email, note=text)
-    return jsonable_encoder(after)
+    return jsonable_encoder({**after, "note_id": note_id})
+
+
+@router.post("/{ticket_id}/images")
+def add_image(ticket_id: int, body: ImageUpload, user: AuthUser = Depends(current_user)) -> Any:
+    """Talebe ya da kendi notuna tek görsel ekler; birden fazlası ayrı isteklerle (Vercel gövde sınırı)."""
+    _visible(ticket_id, user)
+    data, media = _image(body.image)
+    if data is None or media is None:
+        raise HTTPException(status_code=400, detail="Görsel gerekli")
+    try:
+        image_id = tickets.add_image(ticket_id, data, media, email=user.email, note_id=body.note_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Talep bulunamadı") from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail="Görsel yalnız kendi notunuza eklenir") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"id": image_id}
+
+
+@router.get("/{ticket_id}/images/{image_id}")
+def ticket_image(ticket_id: int, image_id: int, user: AuthUser = Depends(current_user)) -> Response:
+    _visible(ticket_id, user)
+    found = tickets.get_ticket_image(ticket_id, image_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="Görsel bulunamadı")
+    data, media = found
+    return Response(content=data, media_type=media, headers={"Cache-Control": "private, max-age=86400"})

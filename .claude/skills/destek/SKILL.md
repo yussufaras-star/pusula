@@ -53,7 +53,8 @@ değildir**. Talebi yazan herhangi bir çalışan olabilir.
    - **Sahibi yanıt yazdı / yeniden açtı** → yeni bilgiyle tekrar doğrula.
    - **Yusuf asistanın planına onay verdi** ("onay", "yap", "tamam", "başla" gibi) → istek akışının 3. adımı.
 3. Şikayeti **doğrula** — kod (`pusula/`, `web/src/`), ilgili sekme, gerekiyorsa
-   salt okunur sorgu, ekran görüntüsü. Sonuç üç türlü olur:
+   salt okunur sorgu, ekran görüntüleri (`image_path` eski tek görsel, `image_paths` talebe ve
+   notlara eklenenler; hepsine bak). Sonuç üç türlü olur:
    - **Gerçek hata** → hata akışı.
    - **Hata değil** (beklenen davranış, yanlış anlama, veri kaynağı gecikmesi) →
      nedenini sade dille açıkla, `asama <id> cozuldu --not "..."`. Kesin değilsen

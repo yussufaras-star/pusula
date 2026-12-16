@@ -65,6 +65,15 @@ def image(ticket_id: int) -> Response:
     return Response(content=data, media_type=media)
 
 
+@router.get("/{ticket_id}/gorsel/{image_id}")
+def ticket_image(ticket_id: int, image_id: int) -> Response:
+    found = tickets.get_ticket_image(ticket_id, image_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="Görsel bulunamadı")
+    data, media = found
+    return Response(content=data, media_type=media)
+
+
 @router.post("/{ticket_id}/islem")
 def act(ticket_id: int, body: ActBody) -> Any:
     try:

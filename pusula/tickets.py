@@ -50,6 +50,8 @@ STAGE_HEADLINE = {
 }
 IMAGE_TYPES = ("image/png", "image/jpeg", "image/webp", "image/gif")
 MAX_IMAGE_BYTES = 3 * 1024 * 1024
+# Talep başına görsel (açılışta ve notlarda toplam); her biri ayrı istekle yüklenir (Vercel 4,5 MB).
+MAX_IMAGES = 10
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS panel_tickets (
@@ -82,6 +84,16 @@ CREATE TABLE IF NOT EXISTS panel_ticket_notes (
     created_at   timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS panel_ticket_notes_ticket ON panel_ticket_notes (ticket_id, created_at);
+CREATE TABLE IF NOT EXISTS panel_ticket_images (
+    id          bigserial PRIMARY KEY,
+    ticket_id   bigint NOT NULL REFERENCES panel_tickets (id) ON DELETE CASCADE,
+    note_id     bigint REFERENCES panel_ticket_notes (id) ON DELETE CASCADE,
+    image       bytea NOT NULL,
+    image_type  text NOT NULL,
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS panel_ticket_images_ticket ON panel_ticket_images (ticket_id, id);
+ALTER TABLE panel_ticket_images ENABLE ROW LEVEL SECURITY;
 ALTER TABLE panel_tickets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE panel_ticket_notes ENABLE ROW LEVEL SECURITY;
 """
@@ -90,7 +102,8 @@ _ready = False
 
 TICKET_COLS = """
     t.id, t.created_by, t.created_name, t.kind, t.priority, t.status, t.page, t.title, t.body,
-    t.image IS NOT NULL AS has_image, t.created_at, t.updated_at, t.closed_at,
+    t.image IS NOT NULL AS has_image,
+    (SELECT count(*) FROM panel_ticket_images i WHERE i.ticket_id = t.id) AS image_count, t.created_at, t.updated_at, t.closed_at,
     (SELECT count(*) FROM panel_ticket_notes n WHERE n.ticket_id = t.id AND n.body IS NOT NULL) AS notes,
     (SELECT n.staff FROM panel_ticket_notes n WHERE n.ticket_id = t.id AND n.body IS NOT NULL
       ORDER BY n.created_at DESC, n.id DESC LIMIT 1) AS last_staff
@@ -144,6 +157,10 @@ def get_ticket(ticket_id: int) -> dict[str, Any] | None:
                 "WHERE ticket_id = %s ORDER BY created_at, id",
                 (ticket_id,),
             ).fetchall()
+            # Eski talepte tek görsel panel_tickets.image'da (has_image); yenileri burada.
+            row["images"] = cur.execute(
+                "SELECT id, note_id FROM panel_ticket_images WHERE ticket_id = %s ORDER BY id", (ticket_id,)
+            ).fetchall()
     return row
 
 
@@ -155,6 +172,46 @@ def get_image(ticket_id: int) -> tuple[bytes, str] | None:
             (get_org_id(), ticket_id),
         ).fetchone()
     return (bytes(row[0]), row[1]) if row else None
+
+
+def get_ticket_image(ticket_id: int, image_id: int) -> tuple[bytes, str] | None:
+    with connect() as conn:
+        _ensure(conn)
+        row = conn.execute(
+            """
+            SELECT i.image, i.image_type FROM panel_ticket_images i
+            JOIN panel_tickets t ON t.id = i.ticket_id
+            WHERE t.org_id = %s AND i.ticket_id = %s AND i.id = %s
+            """,
+            (get_org_id(), ticket_id, image_id),
+        ).fetchone()
+    return (bytes(row[0]), row[1]) if row else None
+
+
+def add_image(ticket_id: int, data: bytes, image_type: str, *, email: str, note_id: int | None = None) -> int:
+    """Talebe (note_id yoksa açılışa) görsel ekler. Not, ekleyenin kendi notu olmalı.
+    Talep yoksa LookupError, not başkasınınsa PermissionError, sınır dolduysa ValueError."""
+    with connect() as conn:
+        _ensure(conn)
+        if conn.execute(
+            "SELECT 1 FROM panel_tickets WHERE org_id = %s AND id = %s FOR UPDATE", (get_org_id(), ticket_id)
+        ).fetchone() is None:
+            raise LookupError(ticket_id)
+        if note_id is not None and conn.execute(
+            "SELECT 1 FROM panel_ticket_notes WHERE id = %s AND ticket_id = %s AND author = %s",
+            (note_id, ticket_id, _norm(email)),
+        ).fetchone() is None:
+            raise PermissionError(note_id)
+        count = conn.execute("SELECT count(*) FROM panel_ticket_images WHERE ticket_id = %s", (ticket_id,)).fetchone()[0]
+        if count >= MAX_IMAGES:
+            raise ValueError(f"Bir talebe en çok {MAX_IMAGES} görsel eklenebilir")
+        row = conn.execute(
+            "INSERT INTO panel_ticket_images (ticket_id, note_id, image, image_type) VALUES (%s, %s, %s, %s) RETURNING id",
+            (ticket_id, note_id, data, image_type),
+        ).fetchone()
+        conn.execute("UPDATE panel_tickets SET updated_at = now() WHERE id = %s", (ticket_id,))
+        conn.commit()
+    return int(row[0])
 
 
 def create_ticket(
@@ -191,8 +248,9 @@ def add_note(
     body: str | None,
     status: str | None = None,
     priority: str | None = None,
-) -> None:
-    """Yanıt ve/veya durum değişikliği. Durum değişmediyse geçmişe durum yazılmaz."""
+) -> int | None:
+    """Yanıt ve/veya durum değişikliği. Durum değişmediyse geçmişe durum yazılmaz.
+    Yazılan notun id'si döner (görseller ona bağlanır); not yazılmadıysa None."""
     with connect() as conn:
         _ensure(conn)
         current = conn.execute(
@@ -202,11 +260,13 @@ def add_note(
         if current is None:
             raise LookupError(ticket_id)
         changed = status if status and status != current[0] else None
+        note_id = None
         if body or changed:
-            conn.execute(
-                "INSERT INTO panel_ticket_notes (ticket_id, author, author_name, staff, body, status) VALUES (%s, %s, %s, %s, %s, %s)",
+            note_id = conn.execute(
+                "INSERT INTO panel_ticket_notes (ticket_id, author, author_name, staff, body, status) "
+                "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
                 (ticket_id, _norm(email), name, staff, body, changed),
-            )
+            ).fetchone()[0]
         conn.execute(
             """
             UPDATE panel_tickets SET
@@ -219,6 +279,7 @@ def add_note(
             (changed, priority, changed, changed, get_org_id(), ticket_id),
         )
         conn.commit()
+    return int(note_id) if note_id is not None else None
 
 
 def progress(status: str) -> str:
