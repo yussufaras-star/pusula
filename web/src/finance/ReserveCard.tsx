@@ -138,8 +138,8 @@ export function ReserveCard({ tick, scope }: { tick: number; scope: string }) {
               ))}
             </div>
             <p className="muted fin-note">
-              Personel, Personel listesinin bugünkü işveren maliyetinden gelir: yeni giren eklendiği, çıkan pasif yapıldığı an yansır; onaylı zam yürürlük
-              ayından itibaren. Diğer kalemler {mon(r.basis_from)} gerçekleşeni; yıllık ve üç aylık ödemeler 12 aya yayılır, son 3 ayda ödenmeyen düzenli
+              Personel bankadan ödenen maaş, SGK, stopaj (gelir vergisi), yüklenici, ortak ve yan hakkın yıl içindeki aylık ortalamasıdır; onaylı zam
+              yürürlük ayından itibaren planın oranıyla eklenir. Diğer kalemler {mon(r.basis_from)} gerçekleşeni; yıllık ve üç aylık ödemeler 12 aya yayılır, son 3 ayda ödenmeyen düzenli
               kalem iptal sayılır. Kargo, üretici ve vergi sabit sayılmaz; danışmanlıkta tek seferlik hukuk ve proje ödemeleri girmez.
             </p>
           </details>
@@ -154,7 +154,7 @@ export function ReserveCard({ tick, scope }: { tick: number; scope: string }) {
 function PayrollNotes({ r }: { r: Reserve }) {
   const p = r.payroll;
   if (!p) return null;
-  const diff = p.planned_usd - p.now_usd;
+  const diff = p.plan_diff_usd;
   const planMonths = r.months_detail.filter((m) => m.month >= `${p.plan_year}-01-01`).length;
   return (
     <>
@@ -166,8 +166,8 @@ function PayrollNotes({ r }: { r: Reserve }) {
       ) : null}
       {p.bank_gap !== null ? (
         <div className="banner">
-          {mon(r.basis_from)} ayında bankadan personele {usd(p.bank_usd)} ödendi; Personel listesinin aylık maliyeti {usd(p.now_usd)} (
-          {p.bank_gap > 0 ? "+" : ""}%{nf1.format(p.bank_gap * 100)}). Listede eksik ya da eski kayıt varsa yedek yanlış çıkar.
+          Bankadan personele ayda ortalama {usd(p.bank_usd)} ödeniyor (son {p.bank_months} ay); Personel listesinin aylık maliyeti {usd(p.now_usd)} (
+          {p.bank_gap > 0 ? "+" : ""}%{nf1.format(p.bank_gap * 100)}). Yedek banka ortalamasından hesaplanır; listede eksik ya da eski kayıt olabilir.
         </div>
       ) : null}
     </>

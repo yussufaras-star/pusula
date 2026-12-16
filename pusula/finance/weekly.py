@@ -108,16 +108,6 @@ def roll_wallets(conn: psycopg.Connection, wallets: Sequence[FinWallet], fx: FxT
     return out
 
 
-def intercompany_sent(conn: psycopg.Connection, company_id: str, fx: FxTable, first: date, end: date) -> Decimal:
-    """first–end arasında şirketin kardeş şirketlere net gönderdiği para (USD; alınan düşer)."""
-    rows = conn.execute(
-        """SELECT amount, currency, booked_at FROM fin_transactions
-           WHERE company_id = %s AND counterparty_company_id IS NOT NULL AND booked_at >= %s AND booked_at <= %s""",
-        (company_id, first, end),
-    ).fetchall()
-    return tax.intercompany_sent(rows, fx)
-
-
 def last_closed_week(today: date) -> date:
     """Pazarı bugünden önce biten son haftanın pazartesisi."""
     sunday = today - timedelta(days=today.isoweekday())
@@ -212,8 +202,7 @@ def create_week(
             receivables=receivables_on(receivables, company_id, as_of),
             tax_due=(
                 tax_due(
-                    tax_settings[company_id], accounts_, wallets, own, fx_table, end, as_of, loan_entries,
-                    intercompany_sent(conn, company_id, fx_table, year_first, end), book,
+                    tax_settings[company_id], accounts_, wallets, own, fx_table, end, as_of, loan_entries, book,
                 )
                 if company_id in us
                 else []
@@ -427,7 +416,6 @@ def tax_due(
     end: date,
     as_of: date | None,
     loan_entries: Sequence[loans.LoanEntry] = (),
-    ic_sent: Decimal = Decimal("0"),
     affiliate: clemta.Book | None = None,
 ) -> list[tuple[str, Decimal]]:
     """Vergi satırları (USD): ödenmemiş geçen yıl vergisi + bugünkü yapıyla
@@ -435,7 +423,7 @@ def tax_due(
 
     Yıl başı net varlık bilinmiyorsa (girilmemiş, geçmiş eksik) yalnız geçen
     yıl vergisi. FDII payı girilmediyse 0. as_of None: güncel bakiyeler.
-    ic_sent: yıl içinde kardeş şirketlere giden net para; şirketin gideri değil, kâra geri eklenir.
+    TR ve GmbH ayrı şirketler: onlara giden para LLC'nin gideridir, kâra geri eklenmez.
     """
     company_id = settings.company_id
     assets = tax.net_assets(company_id, accounts_, wallets, fx_table, txs=txs, day=as_of, loans=loan_entries, affiliate=affiliate)
@@ -444,7 +432,7 @@ def tax_due(
     if unpaid > 0:
         out.append((f"{end.year - 1} ABD vergisi (ödenecek)", unpaid))
     begin = tax.year_start(company_id, end.year, settings, accounts_, wallets, txs, fx_table, loan_entries, affiliate)
-    prof = tax.profit(assets.net + ic_sent, begin.net if begin else None, settings, end)
+    prof = tax.profit(assets.net, begin.net if begin else None, settings, end)
     if prof is not None:
         due = tax.structure_tax(prof.ytd, settings, settings.fdii_share or Decimal("0"))
         out.append((f"Tahmini {end.year} ABD vergisi ({tax.STRUCTURE_LABEL[settings.structure]})", due))
