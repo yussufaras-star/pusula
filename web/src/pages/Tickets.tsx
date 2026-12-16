@@ -18,7 +18,9 @@ interface Ticket {
   page: string | null;
   title: string;
   body: string;
+  // Eski talepte tek görsel (/image); yeniler panel_ticket_images'ta.
   has_image: boolean;
+  image_count: number;
   created_at: string;
   updated_at: string;
   closed_at: string | null;
@@ -37,8 +39,15 @@ interface HistoryRow {
   created_at: string;
 }
 
+interface TicketImage {
+  id: number;
+  // Boşsa talep açılırken eklendi; doluysa o nota ait.
+  note_id: number | null;
+}
+
 interface TicketDetail extends Ticket {
   history: HistoryRow[];
+  images: TicketImage[];
 }
 
 interface TicketList {
@@ -72,6 +81,8 @@ const STATUS_BADGE: Record<Status, string> = {
 const STAGES: Status[] = ["yeni", "inceleniyor", "calisiliyor", "cozuldu"];
 const OPEN: Status[] = ["yeni", "inceleniyor", "calisiliyor"];
 const MAX_IMAGE = 3 * 1024 * 1024;
+// pusula/tickets.py MAX_IMAGES: talep başına toplam görsel.
+const MAX_IMAGES = 10;
 
 type Filter = "acik" | "kapali" | "hepsi";
 const FILTERS: { key: Filter; label: string }[] = [
@@ -106,36 +117,97 @@ function readShot(file: File): Promise<Shot> {
   });
 }
 
+function imageFiles(list: FileList | null | undefined): File[] {
+  return Array.from(list ?? []).filter((f) => f.type.startsWith("image/"));
+}
+
+/** Seçilen ya da yapıştırılan görselleri okur; sınırı aşanı ve okunamayanı hata olarak döner. */
+async function readShots(files: File[], room: number): Promise<{ shots: Shot[]; problem: string | null }> {
+  const shots: Shot[] = [];
+  let problem: string | null = files.length > room ? `Bir talebe en çok ${MAX_IMAGES} görsel eklenebilir` : null;
+  for (const file of files.slice(0, Math.max(room, 0))) {
+    try {
+      shots.push(await readShot(file));
+    } catch (e) {
+      problem = (e as Error).message;
+    }
+  }
+  return { shots, problem };
+}
+
+/** Görseller tek tek yüklenir (Vercel istek gövdesi sınırı); yüklenemeyen sayısı döner. */
+async function uploadShots(ticketId: number, shots: Shot[], noteId: number | null = null): Promise<number> {
+  let failed = 0;
+  for (const s of shots) {
+    try {
+      await api(`/api/tickets/${ticketId}/images`, {
+        method: "POST",
+        body: JSON.stringify({ image: { type: s.type, data: s.data }, note_id: noteId }),
+      });
+    } catch {
+      failed += 1;
+    }
+  }
+  return failed;
+}
+
+/** Eklenecek görsellerin önizlemesi; her birinin kaldırma düğmesi var. */
+function ShotPicker({ shots, onRemove }: { shots: Shot[]; onRemove: (i: number) => void }) {
+  if (!shots.length) return null;
+  return (
+    <div className="ticket-shots">
+      {shots.map((s, i) => (
+        <figure key={s.url}>
+          <img src={s.url} alt={`Eklenen görsel ${i + 1}`} />
+          <button type="button" aria-label="Görseli kaldır" onClick={() => onRemove(i)}>
+            ×
+          </button>
+        </figure>
+      ))}
+    </div>
+  );
+}
+
+function ImageLinks({ ticketId, images }: { ticketId: number; images: TicketImage[] }) {
+  if (!images.length) return null;
+  return (
+    <div className="ticket-shots">
+      {images.map((img) => (
+        <a key={img.id} href={`/api/tickets/${ticketId}/images/${img.id}`} target="_blank" rel="noreferrer">
+          <img src={`/api/tickets/${ticketId}/images/${img.id}`} alt="Ekran görüntüsü" loading="lazy" />
+        </a>
+      ))}
+    </div>
+  );
+}
+
 function StatusBadge({ s }: { s: Status }) {
   return <span className={`badge ${STATUS_BADGE[s]}`}>{STATUS_LABEL[s]}</span>;
 }
 
-/** Yeni talep formu. Ekran görüntüsü yapıştırılabilir (Ctrl+V) ya da seçilebilir. */
+/** Yeni talep formu. Ekran görüntüleri yapıştırılabilir (Ctrl+V) ya da seçilebilir. */
 function NewTicket({ pages, onDone }: { pages: string[]; onDone: (t: Ticket) => void }) {
   const [kind, setKind] = useState<Kind>("hata");
   const [priority, setPriority] = useState<Priority>("normal");
   const [page, setPage] = useState("");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const [shot, setShot] = useState<Shot | null>(null);
+  const [shots, setShots] = useState<Shot[]>([]);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
-  function attach(file: File | undefined | null) {
-    if (!file) return;
-    readShot(file)
-      .then((s) => {
-        setShot(s);
-        setFailure(null);
-      })
-      .catch((e: Error) => setFailure(e.message));
+  async function attach(files: File[]) {
+    if (!files.length) return;
+    const { shots: added, problem } = await readShots(files, MAX_IMAGES - shots.length);
+    setShots((prev) => [...prev, ...added]);
+    setFailure(problem);
   }
 
   function onPaste(e: ClipboardEvent) {
-    const file = Array.from(e.clipboardData.files).find((f) => f.type.startsWith("image/"));
-    if (file) {
+    const files = imageFiles(e.clipboardData.files);
+    if (files.length) {
       e.preventDefault();
-      attach(file);
+      void attach(files);
     }
   }
 
@@ -145,13 +217,15 @@ function NewTicket({ pages, onDone }: { pages: string[]; onDone: (t: Ticket) => 
     try {
       const out = await api<Ticket>("/api/tickets", {
         method: "POST",
-        body: JSON.stringify({ kind, priority, page: page || null, title, body, image: shot ? { type: shot.type, data: shot.data } : null }),
+        body: JSON.stringify({ kind, priority, page: page || null, title, body }),
       });
+      const failed = await uploadShots(out.id, shots);
       setTitle("");
       setBody("");
       setPage("");
-      setShot(null);
+      setShots([]);
       onDone(out);
+      if (failed) setFailure(`Talep açıldı ama ${failed} görsel yüklenemedi; talebe yanıt olarak yeniden ekleyebilirsiniz.`);
     } catch (err) {
       setFailure(err instanceof ApiError ? err.message : "Bağlantı hatası");
     } finally {
@@ -164,7 +238,7 @@ function NewTicket({ pages, onDone }: { pages: string[]; onDone: (t: Ticket) => 
     <div className="card">
       <div className="card-head">
         <h2>Yeni talep</h2>
-        <span className="hint">Ekran görüntüsünü açıklama kutusuna yapıştırabilirsiniz (Ctrl+V)</span>
+        <span className="hint">Ekran görüntülerini açıklama kutusuna yapıştırabilirsiniz (Ctrl+V), en çok {MAX_IMAGES} görsel</span>
       </div>
       <div className="card-body ticket-form" onPaste={onPaste}>
         <div className="ticket-row">
@@ -216,19 +290,21 @@ function NewTicket({ pages, onDone }: { pages: string[]; onDone: (t: Ticket) => 
           value={body}
           onChange={(e) => setBody(e.target.value)}
         />
-        {shot ? (
-          <div className="ticket-shot">
-            <img src={shot.url} alt="Eklenen ekran görüntüsü" />
-            <button className="btn" onClick={() => setShot(null)}>
-              Görüntüyü kaldır
-            </button>
-          </div>
-        ) : null}
+        <ShotPicker shots={shots} onRemove={(i) => setShots((prev) => prev.filter((_, j) => j !== i))} />
         {failure ? <div className="banner error">{failure}</div> : null}
         <div className="ticket-row">
           <label className="btn">
             Ekran görüntüsü ekle
-            <input type="file" accept="image/*" hidden onChange={(e) => attach(e.target.files?.[0])} />
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              onChange={(e) => {
+                void attach(imageFiles(e.target.files));
+                e.target.value = "";
+              }}
+            />
           </label>
           <button className="btn primary" disabled={!ready || busy} onClick={submit}>
             {busy ? "Gönderiliyor…" : "Talebi gönder"}
@@ -282,19 +358,39 @@ const NEXT: Partial<Record<Status, { to: Status; label: string }>> = {
 function TicketView({ id, staff, mine, onChanged }: { id: number; staff: boolean; mine: boolean; onChanged: () => void }) {
   const { data, error, refresh } = usePolling<TicketDetail>(`/api/tickets/${id}`, 0);
   const [text, setText] = useState("");
+  const [shots, setShots] = useState<Shot[]>([]);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+
+  async function attach(files: File[]) {
+    if (!files.length) return;
+    const used = (data?.images.length ?? 0) + shots.length;
+    const { shots: added, problem } = await readShots(files, MAX_IMAGES - used);
+    setShots((prev) => [...prev, ...added]);
+    setFailure(problem);
+  }
+
+  function onPaste(e: ClipboardEvent) {
+    const files = imageFiles(e.clipboardData.files);
+    if (files.length) {
+      e.preventDefault();
+      void attach(files);
+    }
+  }
 
   async function send(extra: { status?: Status; priority?: Priority } = {}, confirmText?: string) {
     if (confirmText && !window.confirm(confirmText)) return;
     setBusy(true);
     setFailure(null);
     try {
-      await api(`/api/tickets/${id}/notes`, {
+      const out = await api<{ note_id: number | null }>(`/api/tickets/${id}/notes`, {
         method: "POST",
-        body: JSON.stringify({ body: text.trim() || null, ...extra }),
+        body: JSON.stringify({ body: text.trim() || null, images: shots.length, ...extra }),
       });
+      const failed = out.note_id && shots.length ? await uploadShots(id, shots, out.note_id) : 0;
       setText("");
+      setShots([]);
+      if (failed) setFailure(`${failed} görsel yüklenemedi; yeniden deneyin.`);
       refresh();
       onChanged();
     } catch (err) {
@@ -321,6 +417,7 @@ function TicketView({ id, staff, mine, onChanged }: { id: number; staff: boolean
           <img src={`/api/tickets/${id}/image`} alt="Ekran görüntüsü" />
         </a>
       ) : null}
+      <ImageLinks ticketId={id} images={data.images.filter((img) => img.note_id === null)} />
       {data.history.length ? (
         <ol className="ticket-history">
           {data.history.map((h) => (
@@ -336,6 +433,7 @@ function TicketView({ id, staff, mine, onChanged }: { id: number; staff: boolean
                 ) : null}
               </div>
               {h.body ? <p className="ticket-text">{h.body}</p> : null}
+              <ImageLinks ticketId={id} images={data.images.filter((img) => img.note_id === h.id)} />
             </li>
           ))}
         </ol>
@@ -354,7 +452,9 @@ function TicketView({ id, staff, mine, onChanged }: { id: number; staff: boolean
         }
         value={text}
         onChange={(e) => setText(e.target.value)}
+        onPaste={onPaste}
       />
+      <ShotPicker shots={shots} onRemove={(i) => setShots((prev) => prev.filter((_, j) => j !== i))} />
       <div className="ticket-row">
         {staff ? (
           <label className="field">
@@ -369,7 +469,22 @@ function TicketView({ id, staff, mine, onChanged }: { id: number; staff: boolean
           </label>
         ) : null}
         <div className="ticket-actions">
-          <button className="btn" disabled={busy || !text.trim()} onClick={() => send()}>
+          {data.images.length + shots.length < MAX_IMAGES ? (
+            <label className="btn">
+              Görsel ekle
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                onChange={(e) => {
+                  void attach(imageFiles(e.target.files));
+                  e.target.value = "";
+                }}
+              />
+            </label>
+          ) : null}
+          <button className="btn" disabled={busy || (!text.trim() && !shots.length)} onClick={() => send()}>
             {staff ? "Yalnız not ekle" : "Yanıtla"}
           </button>
           {staff && !closed ? (

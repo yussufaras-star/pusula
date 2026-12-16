@@ -66,6 +66,15 @@ class Remote:
             path = image_dir / f"talep-{ticket['id']}.{ticket_agent.IMAGE_EXT.get(media.split(';')[0], 'bin')}"
             path.write_bytes(data)
             ticket["image_path"] = str(path)
+        if image_dir is not None:
+            ticket["image_paths"] = []
+            for img in ticket.get("images") or []:
+                data, media = self._call("GET", f"/{ticket['id']}/gorsel/{img['id']}")
+                image_dir.mkdir(parents=True, exist_ok=True)
+                ext = ticket_agent.IMAGE_EXT.get(media.split(";")[0], "bin")
+                path = image_dir / f"talep-{ticket['id']}-{img['id']}.{ext}"
+                path.write_bytes(data)
+                ticket["image_paths"].append(str(path))
         return ticket
 
     def pending_details(self, image_dir: Path | None) -> list[dict[str, Any]]:

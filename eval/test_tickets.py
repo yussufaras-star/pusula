@@ -24,6 +24,7 @@ class FakeStore:
     def __init__(self):
         self.rows: dict[int, dict] = {}
         self.images: dict[int, tuple[bytes, str]] = {}
+        self.extra: dict[int, tuple[int, bytes, str]] = {}
         self.sent: list[tuple[str, str]] = []
 
     def create_ticket(self, *, email, name, kind, priority, page, title, body, image=None, image_type=None):
@@ -49,9 +50,29 @@ class FakeStore:
     def add_note(self, tid, *, email, name, staff, body, status=None, priority=None):
         row = self.rows[tid]
         changed = status if status and status != row["status"] else None
-        row["history"].append({"author": email, "staff": staff, "body": body, "status": changed})
+        note_id = sum(len(r["history"]) for r in self.rows.values()) + 1
+        row["history"].append({"id": note_id, "author": email, "staff": staff, "body": body, "status": changed})
         row["status"] = changed or row["status"]
         row["priority"] = priority or row["priority"]
+        return note_id
+
+    def add_image(self, tid, data, image_type, *, email, note_id=None):
+        if tid not in self.rows:
+            raise LookupError(tid)
+        if note_id is not None and not any(
+            h["id"] == note_id and h["author"] == email for h in self.rows[tid]["history"]
+        ):
+            raise PermissionError(note_id)
+        if len(self.rows[tid].setdefault("images", [])) >= tickets.MAX_IMAGES:
+            raise ValueError("sınır")
+        image_id = len(self.extra) + 1
+        self.extra[image_id] = (tid, data, image_type)
+        self.rows[tid]["images"].append({"id": image_id, "note_id": note_id})
+        return image_id
+
+    def get_ticket_image(self, tid, image_id):
+        found = self.extra.get(image_id)
+        return (found[1], found[2]) if found and found[0] == tid else None
 
     def notify(self, ticket, event, to, *, by=None, note=None):
         self.sent.append((event, to))
@@ -64,7 +85,7 @@ def _setup(monkeypatch, store_users=None):
     users = store_users or {}
     monkeypatch.setattr(pp, "lookup", lambda e: users.get(e))
     fake = FakeStore()
-    for name in ("create_ticket", "get_ticket", "list_tickets", "get_image", "add_note", "notify"):
+    for name in ("create_ticket", "get_ticket", "list_tickets", "get_image", "add_note", "notify", "add_image", "get_ticket_image"):
         monkeypatch.setattr(tickets, name, getattr(fake, name))
     return fake
 
@@ -110,6 +131,32 @@ def test_yonetici_durum_degistirir_sahibine_bildirim_gider(monkeypatch):
     # Sahibin yanıtı yöneticiye gider.
     _client(REP, "rep", "r1").post(f"/api/tickets/{tid}/notes", json={"body": "Teşekkürler"})
     assert fake.sent[-1] == ("yanit", MAIN)
+
+
+def test_talebe_ve_nota_birden_fazla_gorsel(monkeypatch):
+    # Destek #18 (16 Aralık 2026): talebe birden fazla, notlara da görsel.
+    fake = _setup(monkeypatch)
+    rep = _client(REP, "rep", "r1")
+    tid = rep.post("/api/tickets", json={"title": "Görsel", "body": "Birkaç ekran"}).json()["id"]
+    png = {"type": "image/png", "data": base64.b64encode(b"\x89PNG bir").decode()}
+    first = rep.post(f"/api/tickets/{tid}/images", json={"image": png}).json()["id"]
+    rep.post(f"/api/tickets/{tid}/images", json={"image": png})
+    assert rep.get(f"/api/tickets/{tid}/images/{first}").content == b"\x89PNG bir"
+    # Yazısız not yalnız görselle gönderilebilir; görsel o nota bağlanır.
+    out = rep.post(f"/api/tickets/{tid}/notes", json={"images": 1}).json()
+    assert out["note_id"] and out["history"][-1]["body"] == "📎 Görsel ekledi"
+    assert rep.post(f"/api/tickets/{tid}/images", json={"image": png, "note_id": out["note_id"]}).status_code == 200
+    assert [i["note_id"] for i in fake.rows[tid]["images"]] == [None, None, out["note_id"]]
+    # Başkasının notuna ve başkasının talebine görsel eklenmez.
+    note = _client(MAIN).post(f"/api/tickets/{tid}/notes", json={"body": "Bakıyorum"}).json()["note_id"]
+    assert rep.post(f"/api/tickets/{tid}/images", json={"image": png, "note_id": note}).status_code == 403
+    other = fake.create_ticket(email=OTHER, name="B", kind="hata", priority="normal", page=None, title="Başka", body="x")
+    assert rep.post(f"/api/tickets/{other}/images", json={"image": png}).status_code == 404
+    assert rep.get(f"/api/tickets/{other}/images/{first}").status_code == 404
+    # Sınır dolunca 400.
+    for _ in range(tickets.MAX_IMAGES - 3):
+        rep.post(f"/api/tickets/{tid}/images", json={"image": png})
+    assert rep.post(f"/api/tickets/{tid}/images", json={"image": png}).status_code == 400
 
 
 def test_gecersiz_girdi_reddedilir(monkeypatch):

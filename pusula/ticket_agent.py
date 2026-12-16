@@ -60,7 +60,8 @@ def pending() -> list[int]:
 
 
 def detail(ticket_id: int, image_dir: Path | None = None) -> dict[str, Any] | None:
-    """Talep + geçmiş; görüntü varsa image_dir'e yazar ve yolunu `image_path`e koyar."""
+    """Talep + geçmiş; görüntü varsa image_dir'e yazar ve yolunu `image_path`e (eski tek görsel),
+    talep ve notlara eklenen görselleri `image_paths`e koyar."""
     ticket = tickets.get_ticket(ticket_id)
     if ticket is None:
         return None
@@ -76,6 +77,16 @@ def detail(ticket_id: int, image_dir: Path | None = None) -> dict[str, Any] | No
             path = image_dir / f"talep-{ticket_id}.{IMAGE_EXT.get(media, 'bin')}"
             path.write_bytes(data)
             ticket["image_path"] = str(path)
+    if image_dir is not None:
+        ticket["image_paths"] = []
+        for img in ticket.get("images") or []:
+            found = tickets.get_ticket_image(ticket_id, img["id"])
+            if found:
+                data, media = found
+                image_dir.mkdir(parents=True, exist_ok=True)
+                path = image_dir / f"talep-{ticket_id}-{img['id']}.{IMAGE_EXT.get(media, 'bin')}"
+                path.write_bytes(data)
+                ticket["image_paths"].append(str(path))
     return ticket
 
 
