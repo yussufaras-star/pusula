@@ -438,13 +438,13 @@ def _snapshot_data(conn: Any) -> tuple[list[FinCompany], list[FinSnapshot], list
 
 
 def _fixed_costs(conn: Any, scope: list[str], on: date) -> tuple[reserve.FixedCosts, dict[str, str]]:
-    """Fazla nakit için önümüzdeki ayların sabit gideri (personel listesi + biten ay)."""
+    """Fazla nakit için önümüzdeki ayların sabit gideri (bankadan personel yıl ortalaması + biten ay)."""
     start, end = reserve.load_start(on), reserve.window(on)[1]
     # Yalnız sabit gider ve personel kategorileri okunur; cüzdan yüklemeleri gibi binlerce satır gelmesin
     txs = store.load_transactions(conn, start, end, categories=(*reserve.FIXED_CATEGORIES, *reserve.PAYROLL_CATEGORIES))
     fixed = reserve.forward_costs(txs, load_fx(conn, start), scope, on, reserve.payroll_forecast(conn, scope, on))
     names = {c.id: c.name for c in store.load_categories(conn)}
-    return fixed, {**names, reserve.PAYROLL_KEY: "Personel (maaş, yüklenici, ortak, yan hak)"}
+    return fixed, {**names, reserve.PAYROLL_KEY: "Personel (maaş, SGK, stopaj, yüklenici, ortak, yan hak)"}
 
 
 @router.get("/snapshots")

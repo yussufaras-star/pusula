@@ -6,11 +6,11 @@ borçları zaten bu bölümdedir.
 
 Yedek ileriye dönüktür: önümüzdeki RESERVE_MONTHS ayın (gelecek aydan
 başlar; bu ayın maaşı birikmiş maaş olarak borçta) her biri ayrı hesaplanır.
-- Personel (maaş, yüklenici, ortak, yan hak): Personel listesinin bugünkü
-  işveren maliyeti. Yeni giren eklendiği an, çıkan pasif yapıldığı an yansır.
-  Maaş pusulasının planı onaylıysa plan yılının aylarında o yılın maliyeti
-  kullanılır (yalnız plan yılı henüz gelmemişken; yıl başlayınca liste yeni
-  maaşları göstermelidir, banka kontrolü tutmazsa uyarır).
+- Personel (maaş, SGK, stopaj, yüklenici, ortak, yan hak): bankadan ödenenin
+  yılın tam aylarındaki aylık ortalaması (Ocak'ta geçen yılın 12 ayı); banka
+  kaydı yoksa Personel listesinin işveren maliyeti. Maaş pusulasının planı
+  onaylıysa plan yılının aylarında ortalama planın artış oranıyla büyür (yalnız
+  plan yılı henüz gelmemişken). Liste bankadan çok saparsa uyarı verilir.
 - Diğer sabit giderler: son biten ayın gerçekleşeni, karşı taraf bazında.
   Yılda / üç ayda bir ödenenler son 12 aya yayılır (toplam / 12); düzenli
   ödenip son 3 ayda hiç ödenmeyen iptal sayılır. Danışmanlıkta yalnız düzenli
@@ -53,10 +53,10 @@ FIXED_CATEGORIES = (
     "mutfak",
     "reklam",
 )
-# Personel listesinden (bankadan değil) gelen kategoriler; banka yalnız kontrol
+# Personel kategorileri: bankadan yılın aylık ortalaması
 PAYROLL_CATEGORIES = frozenset({"maas", "sgk", "stopaj", "ortak", "yuklenici", "personel_yan"})
 PAYROLL_KEY = "personel"
-# Banka personel ödemesi listeden bu oranda saparsa uyarı
+# Personel listesi banka ortalamasından bu oranda saparsa uyarı
 PAYROLL_TOLERANCE = Decimal("0.15")
 # Yedeğe girmeyen çıkış kategorileri. Her 'out' kategorisi ya FIXED_CATEGORIES'te
 # ya burada olmalı (test denetler): yeni kategori eklenince karar verilir.
@@ -111,7 +111,8 @@ class FixedCosts:
     basis_start: date | None = None  # diğer giderlerin baz ayı (son biten ay)
     basis_end: date | None = None
     payroll: Payroll | None = None
-    payroll_bank: Decimal | None = None  # son biten ay bankadan personel ödemesi
+    payroll_bank: Decimal | None = None  # bankadan personel ödemesi, yılın tam aylarının aylık ortalaması
+    payroll_months: int = 0  # ortalamanın ay sayısı
     plan_applied: bool = False
 
     @property
@@ -250,10 +251,11 @@ def payroll_forecast(conn: Any, scope: Sequence[str], on: date) -> Payroll:
     )
 
 
-def payroll_bank(txs: Iterable[FinTransaction], fx: FxTable, scope: Sequence[str], on: date) -> Decimal:
-    """Son biten ay bankadan ödenen maaş, yüklenici, ortak ve yan hak (USD)."""
-    a, b = window(on)
-    return -sum(
+def payroll_bank(txs: Iterable[FinTransaction], fx: FxTable, scope: Sequence[str], on: date) -> tuple[Decimal, int]:
+    """Bankadan ödenen maaş, SGK, stopaj, yüklenici, ortak ve yan hak (USD): yılın tam aylarının
+    aylık ortalaması ve ay sayısı."""
+    a, b = year_window(on)
+    total = -sum(
         (
             fx.to_usd(t.amount, t.currency, t.booked_at)
             for t in txs
@@ -264,6 +266,7 @@ def payroll_bank(txs: Iterable[FinTransaction], fx: FxTable, scope: Sequence[str
         ),
         ZERO,
     )
+    return total / b.month, b.month
 
 
 def forward_costs(
@@ -274,12 +277,15 @@ def forward_costs(
     others = other_costs(txs, fx, scope, on)
     other_total = sum((v for _, v, _ in others), ZERO)
     months = next_months(on)
-    # Plan yalnız henüz başlamamış yıl için; yıl başlayınca liste yeni maaşları gösterir
+    bank, n = payroll_bank(txs, fx, scope, on)
+    base = bank if bank > 0 else payroll.now
+    # Plan yalnız henüz başlamamış yıl için: ortalama planın artış oranıyla büyür
     applied = payroll.approved and on < payroll.plan_from
-    pay = [payroll.planned if applied and m >= payroll.plan_from else payroll.now for m in months]
+    planned = base * payroll.planned / payroll.now if payroll.now > 0 else base
+    pay = [planned if applied and m >= payroll.plan_from else base for m in months]
     detail = tuple((m, p + other_total) for m, p in zip(months, pay))
     pay_avg = sum(pay, ZERO) / len(months)
-    note = "Personel listesi"
+    note = f"bankadan ödenen, {year_window(on)[1].year} aylık ortalaması ({n} ay)" if bank > 0 else "Personel listesi"
     if any(m >= payroll.plan_from for m in months):
         if applied:
             note += f" · {payroll.plan_from.year} onaylı zamlarla"
@@ -298,13 +304,14 @@ def forward_costs(
         basis_start=last_a,
         basis_end=last_b,
         payroll=payroll,
-        payroll_bank=payroll_bank(txs, fx, scope, on),
+        payroll_bank=bank if bank > 0 else None,
+        payroll_months=n,
         plan_applied=applied,
     )
 
 
 def payroll_gap(fixed: FixedCosts) -> Decimal | None:
-    """Banka personel ödemesinin listeden sapması (oran); tolerans içindeyse None."""
+    """Banka ortalamasının Personel listesinden sapması (oran); tolerans içindeyse None."""
     if fixed.payroll is None or fixed.payroll_bank is None or fixed.payroll.now <= 0:
         return None
     gap = fixed.payroll_bank / fixed.payroll.now - 1

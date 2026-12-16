@@ -88,11 +88,14 @@ def test_other_costs_last_month_annual_spread_cancelled_and_new():
 
 def test_forward_costs_applies_approved_plan_only_to_future_plan_year():
     rows = [who(tx(1, "-500", "kira", date(2026, m, 1)), "Ofis") for m in (9, 10, 11)]
-    rows.append(tx(2, "-9800", "maas", date(2026, 11, 30)))
+    # personel: bankadan maaş + SGK + stopaj, yılın tam aylarının ortalaması (Oca–Kas, ayda 10.000)
+    for m in range(1, 12):
+        rows += [tx(100 + m, "-8000", "maas", date(2026, m, 28)), tx(200 + m, "-1500", "sgk", date(2026, m, 20)), tx(300 + m, "-500", "stopaj", date(2026, m, 20))]
     pending = reserve.forward_costs(rows, FX, ["llc"], ON, PAY)
     assert pending.monthly == D("10500") and pending.total == D("63000")
-    assert not pending.plan_applied and pending.payroll_bank == D("9800")
-    assert reserve.payroll_gap(pending) is None  # %2 sapma tolerans içinde
+    assert not pending.plan_applied and pending.payroll_bank == D("10000") and pending.payroll_months == 11
+    assert pending.rows[0][2].startswith("bankadan ödenen, 2026 aylık ortalaması (11 ay)")
+    assert reserve.payroll_gap(pending) is None  # listeyle aynı
 
     approved = reserve.forward_costs(rows, FX, ["llc"], ON, PAY.__class__(**{**PAY.__dict__, "approved": True}))
     assert approved.plan_applied and approved.monthly == D("12500")
@@ -102,14 +105,14 @@ def test_forward_costs_applies_approved_plan_only_to_future_plan_year():
     sept = reserve.forward_costs(rows, FX, ["llc"], date(2026, 9, 10), PAY.__class__(**{**PAY.__dict__, "approved": True}))
     assert [v for _, v in sept.months] == [D("10000")] * 3 + [D("12000")] * 3
 
-    # Plan yılı başladıysa plan uygulanmaz (liste yeni maaşları göstermeli)
+    # Plan yılı başladıysa plan uygulanmaz; yılın bankada personel kaydı yoksa liste
     started = reserve.forward_costs(rows, FX, ["llc"], date(2027, 2, 3), PAY.__class__(**{**PAY.__dict__, "approved": True}))
     # kira Kasım'dan beri ödenmedi ama iptal eşiğine (3 ay) gelmedi: son 12 ay yayılır
     assert not started.plan_applied and started.monthly == D("10000") + D("1500") / 12
 
 
 def test_payroll_gap_flags_stale_list():
-    rows = [tx(1, "-13000", "maas", date(2026, 11, 30))]
+    rows = [tx(m, "-13000", "maas", date(2026, m, 28)) for m in range(1, 12)]
     fixed = reserve.forward_costs(rows, FX, ["llc"], ON, PAY)
     assert reserve.payroll_gap(fixed) == D("0.3")
 

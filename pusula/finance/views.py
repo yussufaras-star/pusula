@@ -488,7 +488,10 @@ def _payroll_out(fixed: FixedCosts) -> dict[str, Any] | None:
         "applied": fixed.plan_applied,
         # plan yılının ayları öngörüde ama plan uygulanmıyor (onaysız)
         "pending": not fixed.plan_applied and any(m >= p.plan_from for m, _ in fixed.months),
-        "bank_usd": money(fixed.payroll_bank),
+        "bank_usd": money(fixed.payroll_bank or Decimal("0")),
+        "bank_months": fixed.payroll_months,
+        # onaylanırsa personel maliyetinin aylık artışı (bankadan ortalamaya planın oranı)
+        "plan_diff_usd": money(fixed.payroll_bank * (p.planned / p.now - 1)) if fixed.payroll_bank and p.now > 0 else money(p.planned - p.now),
         "bank_gap": None if gap is None else float(gap.quantize(Decimal("0.001"))),
     }
 
@@ -684,10 +687,8 @@ def tax_view(
     estimate = tax.foreign_share_estimate(dep)
     foreign = settings.fdii_share if settings.fdii_share is not None else (estimate or Decimal("0"))
     begin = tax.year_start(company_id, today.year, settings, bundle.accounts, wallets, own, fx, loans, affiliate)
-    ic_sent = tax.intercompany_sent(
-        ((t.amount, t.currency, t.booked_at) for t in own if t.counterparty_company_id and t.booked_at >= year_start), fx
-    )
-    prof = tax.profit(assets.net + ic_sent, begin.net if begin else None, settings, today)
+    # TR ve GmbH ayrı şirketler (tek çatıya bağlı değil): onlara giden para LLC'nin gideri, kâra eklenmez
+    prof = tax.profit(assets.net, begin.net if begin else None, settings, today)
     scenarios = tax.scenarios(prof.projected, settings, foreign) if prof else []
     ytd_tax = {s.key: s.tax for s in tax.scenarios(prof.ytd, settings, foreign)} if prof else {}
     current_wallets = {id(w) for w in tax.wallets_on(wallets, company_id)}

@@ -261,6 +261,8 @@ export interface Reserve {
     applied: boolean;
     pending: boolean;
     bank_usd: number;
+    bank_months: number;
+    plan_diff_usd: number;
     bank_gap: number | null;
   } | null;
   fixed: { id: string; name: string; usd: number; note: string }[];

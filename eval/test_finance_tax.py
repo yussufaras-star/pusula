@@ -362,15 +362,3 @@ def test_structure_advice_no_profit() -> None:
     settings = FinTaxSettings(company_id="llc", structure="partnership", partners=[TaxPartner(name="ortak", share=D("1"))])
     out = tax.structure_advice(D("-1000"), settings, D("0.4"), D("0"), D("0"), date(2026, 12, 2))
     assert out[0].title == "2026: LLC'de kalın" and "vergi doğmuyor" in out[0].text
-
-
-def test_intercompany_sent_adds_back_net_outflow():
-    # Kardeş şirkete gönderilen para LLC'nin kârını azaltmaz; vergi tabanına geri eklenir
-    fx = FxTable([FinFxRate(date=date(2026, 11, 1), currency="EUR", usd_rate=Decimal("1.1"))])
-    rows = [
-        (Decimal("-65000"), "USD", date(2026, 11, 3)),
-        (Decimal("-50000"), "USD", date(2026, 11, 20)),
-        (Decimal("1000"), "EUR", date(2026, 11, 25)),
-    ]
-    assert tax.intercompany_sent(rows, fx) == Decimal("113900")
-    assert tax.intercompany_sent([], fx) == 0

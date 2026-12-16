@@ -592,13 +592,18 @@ def expense_groups(paid: dict[str, Decimal], accrual: dict[str, Decimal], names:
 
 
 def expected_costs(conn: psycopg.Connection, first: date, companies: list[str]) -> dict[str, dict[str, Decimal]]:
-    """Ayın beklenen aylık sabit gideri (USD), şirket başına: personel listesi + biten ayın düzenli ödemeleri."""
+    """Ayın beklenen aylık sabit gideri (USD), şirket başına: bankadan personel ödemesinin yıl ortalaması
+    (kayıt yoksa personel listesi) + biten ayın düzenli ödemeleri."""
     start = reserve.load_start(first)
     txs = store.load_transactions(conn, start, reserve.window(first)[1], categories=reserve.FIXED_CATEGORIES)
     fx = load_fx(conn, start)
     out = {c: {cat: v for cat, v, _ in reserve.other_costs(txs, fx, [c], first)} for c in companies}
-    for c, v in reserve.payroll_by_company(conn, companies, first).items():
-        out.setdefault(c, {})[PERSONNEL] = v
+    listed = reserve.payroll_by_company(conn, companies, first)
+    for c in companies:
+        bank, _ = reserve.payroll_bank(txs, fx, [c], first)
+        v = bank if bank > 0 else listed.get(c, ZERO)
+        if v:
+            out[c][PERSONNEL] = v
     return out
 
 
