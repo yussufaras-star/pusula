@@ -436,8 +436,13 @@ def card_signs(parsed: Parsed) -> Parsed:
     return Parsed(txs=txs, skipped=parsed.skipped)
 
 
+# Ekstrenin özet satırları hareket değildir: Garanti kart ekstresindeki "Açık Provizyon İşlemler"
+# bekleyen harcamaların toplamıdır (ileri tarihli, artı); tek tek satırları zaten ekstrede.
+_SUMMARY = re.compile(r"acik provizyon|donem borcu|asgari odeme tutari|onceki donem (?:borcu|bakiye)")
+
+
 def apply_mapping(sheet: Sheet, mapping: StatementMapping, invert: bool = False) -> Parsed:
-    """Tarihi veya tutarı olmayan (ya da sıfır) satırlar atlanır: devir, ara toplam."""
+    """Tarihi veya tutarı olmayan (ya da sıfır) satırlar ve özet satırları atlanır: devir, ara toplam."""
     txs: list[ParsedTx] = []
     skipped = 0
     seen: dict[str, int] = {}
@@ -457,6 +462,9 @@ def apply_mapping(sheet: Sheet, mapping: StatementMapping, invert: bool = False)
         amount = amount.quantize(Decimal("0.01"))
         raw_desc = _cell(row, mapping.description)
         description = " ".join(str(raw_desc).split()) if raw_desc is not None else ""
+        if _SUMMARY.search(_fold(description)):
+            skipped += 1
+            continue
         key = f"{booked_at}|{amount}|{_fold(description)}"
         seen[key] = seen.get(key, 0) + 1
         balance = parse_number(_cell(row, mapping.balance))

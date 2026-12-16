@@ -7,6 +7,7 @@ from decimal import Decimal
 import pytest
 
 from pusula.finance.statement import (
+    Sheet,
     StatementError,
     StatementMapping,
     apply_mapping,
@@ -342,3 +343,15 @@ def test_garanti_card_header_islem_is_description() -> None:
     assert m is not None and (m.date, m.description, m.amount) == (0, 1, 4)
     m = guess_mapping(["İşlem Tarihi", "İşlem Tutarı", "Bakiye"])
     assert m is not None and m.description is None and m.amount == 1
+
+
+def test_card_summary_rows_skipped():
+    # Garanti kart ekstresinin "Açık Provizyon İşlemler" satırı bekleyen harcamaların toplamı, hareket değil
+    sheet = Sheet(header=["Tarih", "Açıklama", "Tutar"], header_index=0, rows=[
+        ["11.12.2026", "ZIRAAT FIN/DEDEMAN TURI ISTANBUL", "-87.000,00"],
+        ["17.12.2026", "BONUS BUSINESS 5400 **** **** 5012 Açık Provizyon İşlemler", "185.206,10"],
+        ["04.11.2026", "Kredi Kartı Borç Ödeme", "327.306,01"],
+    ])
+    parsed = apply_mapping(sheet, StatementMapping(date=0, description=1, amount=2))
+    assert [t.amount for t in parsed.txs] == [D("-87000.00"), D("327306.01")]
+    assert parsed.skipped == 1
