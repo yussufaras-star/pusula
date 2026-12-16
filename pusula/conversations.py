@@ -888,6 +888,10 @@ müşteriye daha önce yazılmış notlar verilir. Transkript konuşma-tanımada
 hataları ve yanlış konuşmacı ayrımı olabilir ("Reksan", "Rexmen", "Rexvan", "Rex'ten" = Rexven);
 anlamdan çıkar.
 
+Görüşmeyi bütün olarak oku: önce transkriptin tamamını oku, sonra puanla. Bir davranışı tek bir
+konuşma sırasına bakarak değil, görüşmenin akışına göre değerlendir; görüşmenin başında konuşulan
+bir konu sonra yeniden açıldıysa ikisini birlikte ele al.
+
 SONAR-41 davranışları (kod · ad: tanım):
 {sonar41.rubric_text()}
 
@@ -981,6 +985,18 @@ Puanlama ("sonar"):
     B19'u düşük puanla.
   Aynı anı başka davranışlarda yeniden cezalandırma: kök hata bütçeyi erken öğrenmemekse bunu
   B06'da puanla.
+- Kaçırıldı (1) demeden önce görüşmenin tamamına bak: temsilci aynı fırsatı daha önce
+  karşılamışsa ya da konuya daha sonra döndüyse o davranış kaçırılmış değildir; o dönüşü puanla.
+- Bağlantı kopması: görüşme hat kopmasıyla bittiyse ("alo", "sesiniz gitti", "ses gelmiyor",
+  temsilcinin cümlesi yarıda kalıp görüşme bitiyor) kopmadan sonra gelecek davranışları (Kapama ve
+  Karar boyutu K4, B34 sonraki adım ve tarih) puanlama. Müşterinin kopmadan hemen önceki son
+  sözlerine yanıt verilmedi diye puan düşürme; "sonraki adım konuşulmadan bitti" diye gelişim
+  maddesi yazma. Kopmaya kadar olanı her zamanki gibi puanla, özette kopmayı tek cümleyle belirt.
+  B39 (CRM notu) her zamanki gibi beklenir.
+- Konuşmacı karışması: bir cümle içeriğine göre açıkça öbür tarafa aitse (müşteri etiketiyle
+  Rexven'in hizmetini "biz" diye anlatan, temsilci etiketiyle kendi bütçesini, işini anlatan
+  cümle) etiketi değil anlamı esas al. Kime ait olduğundan emin olmadığın cümleyi temsilci hatası
+  ya da müşteri tepkisi diye alıntılama, ona dayanarak puan verme.
 - Konuşma tanıma özel adları bozar: başlıktaki müşteri adına sesçe yakın farklı yazımlar ("Aysel"
   → "Aslı", "Asya") temsilcinin hatası değildir; B02'yi ve başka davranışları bu yazımlarla
   düşürme. Anlamı bozuk ya da yarım kalmış bir cümleyi kesin bilgi diye risk sayma, alıntı yapma.
