@@ -1,9 +1,10 @@
 """Ciro köprüsü: hizalama, ayrıştırma kimliği ve başlık (saf)."""
 
 import math
-from datetime import date
+from datetime import date, datetime
 
-from pusula.sales_bridge import aligned_ranges, build_bridge, decompose, factors, period_label
+from pusula.metrics import TZ
+from pusula.sales_bridge import aligned_ranges, build_bridge, clock_cuts, decompose, factors, period_label
 
 
 def row(days: int, payda: int, pay: int, satis: int, ciro: float) -> dict:
@@ -23,6 +24,23 @@ def test_no_align_keeps_full_past_month_and_single_today_stays() -> None:
     assert b == (date(2026, 10, 1), date(2026, 10, 31))
     a, _ = aligned_ranges((today, today), (date(2026, 11, 16), date(2026, 11, 16)), today)
     assert a == (today, today)
+
+
+def test_today_cut_at_data_edge_and_last_week_same_clock() -> None:
+    today = date(2026, 12, 16)
+    edge = datetime(2026, 12, 16, 9, 7, tzinfo=TZ)
+    a, b = (today, today), (date(2026, 12, 9), date(2026, 12, 9))
+    ca, cb = clock_cuts(a, b, today, edge)
+    assert ca == edge
+    assert cb == datetime(2026, 12, 9, 9, 7, tzinfo=TZ)
+    assert clock_cuts(a, b, today, edge, align=False) == (edge, None)
+
+
+def test_completed_days_have_no_clock_cut() -> None:
+    today = date(2026, 12, 16)
+    edge = datetime(2026, 12, 16, 9, 7, tzinfo=TZ)
+    a, b = aligned_ranges((date(2026, 12, 14), today), (date(2026, 12, 7), date(2026, 12, 13)), today)
+    assert clock_cuts(a, b, today, edge) == (None, None)
 
 
 def test_factors_multiply_to_ciro() -> None:

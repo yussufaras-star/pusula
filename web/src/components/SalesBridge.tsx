@@ -67,6 +67,8 @@ interface Bridge {
   paketler: Mix[];
   kalite: Quality[];
   pazarlama: Marketing | null;
+  /** Bugün kıyasında iki tarafın kesildiği an; null = tam günler. */
+  kesim: string | null;
 }
 
 type MarketingGroup = "fiyat" | "kanal" | "veri";
@@ -193,7 +195,10 @@ export function SalesBridge({
           <div>
             <h2>Ciro farkının kaynağı</h2>
             <span className="hint">
-              {b.label} → {a.label} · tamamlanmış günler
+              {b.label} → {a.label} ·{" "}
+              {data.kesim
+                ? `ikisi de saat ${new Date(data.kesim).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" })} itibarıyla`
+                : "tamamlanmış günler"}
             </span>
           </div>
           {isAdmin ? (

@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from pusula.ciro_trend import change, week_start
@@ -79,6 +79,7 @@ class Lead:
     source: str | None
     status: str | None
     sold: bool
+    at: datetime | None = None  # Zoho'da oluşturulma anı (gün içi kesim için)
 
 
 def channel(utm_source: str | None) -> str:
@@ -232,7 +233,7 @@ def load_leads(first: date) -> list[Lead] | None:
         rows = conn.execute(
             """
             WITH base AS (
-                SELECT a.lead_id, (a.zoho_created_at AT TIME ZONE 'Europe/Istanbul')::date AS gun,
+                SELECT a.lead_id, a.zoho_created_at, (a.zoho_created_at AT TIME ZONE 'Europe/Istanbul')::date AS gun,
                        a.utm_source, a.utm_campaign, l.source, l.status, l.thread_id
                 FROM lead_attribution a
                 LEFT JOIN leads l ON l.org_id = a.org_id AND l.lead_id = a.lead_id
@@ -245,7 +246,8 @@ def load_leads(first: date) -> list[Lead] | None:
                        WHERE ct.org_id = %s AND (ct.lead_id = b.lead_id OR ct.thread_id = b.thread_id)
                          AND d.stage = %s
                          AND coalesce(d.closing_date, (d.created_at AT TIME ZONE 'Europe/Istanbul')::date) >= b.gun
-                   )
+                   ),
+                   b.zoho_created_at
             FROM base b
             """,
             (org_id, first, org_id, WON_STAGE),

@@ -1,8 +1,9 @@
 """Pazarlama önerileri: kanal tablosu, tespit eşikleri ve fiyat artışı penceresi (saf)."""
 
-from datetime import date
+from datetime import date, datetime
 
 from pusula.lead_channels import Lead
+from pusula.metrics import TZ
 from pusula.marketing import build_marketing, channel_rows, side_stats
 
 A = (date(2026, 11, 1), date(2026, 11, 25))
@@ -74,3 +75,13 @@ def test_data_quality_shares() -> None:
     # 450 / 1.303 UTM'siz, 60 / 1.303 hatalı.
     assert "Kaynağı (UTM) olmayan lead payı %35: bu lead'lerin hangi kanaldan geldiği bilinmiyor." in texts
     assert not any(t.startswith("Hatalı") for t in texts)
+
+
+def test_side_stats_clock_cut_drops_later_leads_on_cut_day() -> None:
+    day = date(2026, 12, 9)
+    data = [
+        Lead(day, "meta", None, None, None, False, datetime(2026, 12, 9, 8, 30, tzinfo=TZ)),
+        Lead(day, "meta", None, None, None, False, datetime(2026, 12, 9, 14, 0, tzinfo=TZ)),
+    ]
+    assert side_stats(data, day, day)["lead"] == 2
+    assert side_stats(data, day, day, datetime(2026, 12, 9, 9, 7, tzinfo=TZ))["lead"] == 1
