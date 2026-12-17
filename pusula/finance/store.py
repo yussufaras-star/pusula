@@ -754,20 +754,23 @@ def load_uncategorized(conn: psycopg.Connection, since: date | None = None) -> l
 def apply_category_rules(conn: psycopg.Connection, since: date | None = None) -> int:
     """Kuralları kategorisiz hareketlere uygular; güncellenen sayı.
 
-    Kurala uymayan LLC yıllık üyelik girişi satış olur (memberships); kalan satıcı parası
-    Rexven'in görmediği cüzdan yüklemesidir (deposits.is_unseen).
+    Kurala uymayan LLC yıllık üyelik girişi satış olur (memberships), referansında ay adı olan
+    satıcı ödemesi aylık borç (diğer giriş); kalan satıcı parası Rexven'in görmediği cüzdan
+    yüklemesidir (deposits.is_unseen).
     """
     txs = load_uncategorized(conn, since)
     matches = categorize(txs, load_rules(conn))
     accounts = load_accounts(conn)
     member_accounts = memberships.accounts(accounts)
     providers = deposits.bank_accounts(accounts)
-    fallback: dict[str, list[int]] = {memberships.CATEGORY: [], WALLET_CATEGORY: []}
+    fallback: dict[str, list[int]] = {memberships.CATEGORY: [], deposits.MONTHLY_DEBT_CATEGORY: [], WALLET_CATEGORY: []}
     for t in txs:
         if not t.id or t.id in matches:
             continue
         if memberships.is_membership(t, member_accounts):
             fallback[memberships.CATEGORY].append(t.id)
+        elif deposits.is_monthly_debt(t, providers):
+            fallback[deposits.MONTHLY_DEBT_CATEGORY].append(t.id)
         elif deposits.is_unseen(t, providers):
             fallback[WALLET_CATEGORY].append(t.id)
     added = sum(len(conn.execute(

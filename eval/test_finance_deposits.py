@@ -84,7 +84,12 @@ def test_unseen_deposit_skips_returns_own_and_consulting() -> None:
     assert not deposits.is_unseen(t("Topped up account", "5000", account_id=2), PROVIDERS)
     assert not deposits.is_unseen(t("Received money from USD bank account with reference MercuryACH", "45000", account_id=2), PROVIDERS)
     assert not deposits.is_unseen(t("JPMorgan Chase; ACCTVERIFY; Auth", "0.19"), PROVIDERS)
-    assert not deposits.is_unseen(t("Received money from X LLC with reference Consulting", account_id=2), PROVIDERS)
+    assert deposits.is_unseen(t("Received money from ANVENTURE LLC with reference Consulting", account_id=2), PROVIDERS)
+    # Ay adlı referans aylık borç ödemesi, cüzdan değil
+    for ref in ("Ekim Neshely", "Eylül Neshely", "Temmuz-Agustos", "Mayis"):
+        assert not deposits.is_unseen(t(f"Received money from Neshelly Limited with reference {ref}", account_id=2), PROVIDERS)
+        assert deposits.is_monthly_debt(t(f"Received money from Neshelly Limited with reference {ref}", account_id=2), PROVIDERS)
+    assert not deposits.is_monthly_debt(t("Received money from Smart Shop LLC with reference Rex-176316", account_id=2), PROVIDERS)
     # Kart / başka hesap ve dolar dışı değil
     assert not deposits.is_unseen(t("ESOPIA LLC", account_id=3), PROVIDERS)
     assert not deposits.is_unseen(t("ESOPIA LLC", currency="EUR"), PROVIDERS)
