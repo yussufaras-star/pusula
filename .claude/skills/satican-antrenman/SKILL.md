@@ -33,3 +33,6 @@ Kurallar:
 - SONAR-41 kuralı değişirse SatıCan'ın puanlaması da aynı talimatı kullanır (`conversations.ANALYSIS_SYSTEM`); ayrı kural yazma.
 - Hakem cömert olmasın: SatıCan temsilcilerle aynı ölçütle ölçülür.
 - Telefon/ses adımlarına Yusuf başlat demeden geçme.
+- Yusuf'un her üslup düzeltmesi (sohbette, ses metninde, görüşmede) beyne kalıcı girer: "Üslup ve dil"
+  bölümündeki (section "uslup") onaylı bilgiye "yanlış → doğrusu" satırı olarak eklenir. Yusuf'un kendi
+  düzeltmesi onaylı sayılır; ayrı onay bekletme. Antrenmanda hakem bu listedeki kalıbı görürse hata sayar.
