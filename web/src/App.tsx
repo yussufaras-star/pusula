@@ -66,7 +66,7 @@ function readCollapsed(): boolean {
 }
 
 // Menüdeki alt başlıklar (edinme, elde, tablolar…) açılır kapanır; kişinin seçimi tarayıcıda kalır.
-// Seçim yapılmamış grup yalnız açık sayfayı içeriyorsa açık gelir.
+// Seçim yapılmamış grup yalnız açık sayfayı içeriyorsa açık gelir. Bir grup açılınca diğerleri kapanır.
 function readOpenGroups(): Record<string, boolean> {
   try {
     return JSON.parse(window.localStorage.getItem("pusula.menu.gruplar") ?? "{}") as Record<string, boolean>;
@@ -89,9 +89,9 @@ export function App() {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [theme, setTheme] = useState<Theme>(readTheme);
   const [openGroups, setOpenGroups] = useState(readOpenGroups);
-  const setGroupOpen = (id: string, open: boolean) =>
+  const setGroupOpen = (id: string, open: boolean, all: string[]) =>
     setOpenGroups((o) => {
-      const next = { ...o, [id]: open };
+      const next = open ? Object.fromEntries(all.map((g) => [g, g === id])) : { ...o, [id]: false };
       try {
         window.localStorage.setItem("pusula.menu.gruplar", JSON.stringify(next));
       } catch {
@@ -242,6 +242,7 @@ export function App() {
     .map((s) => ({ ...s, parts: s.parts.filter((p) => p.tabs.length) }))
     .filter((s) => s.parts.length);
   const groups = sections.flatMap((s) => s.parts);
+  const groupIds = groups.filter((g) => g.title).map((g) => g.id);
 
   return (
     <div className="shell">
@@ -298,7 +299,7 @@ export function App() {
                   return (
                     <div key={g.id} className={`side-group${g.title ? " sub" : ""}${open ? "" : " shut"}`}>
                       {g.title ? (
-                        <button className={`side-title${holdsActive && !open ? " holds" : ""}`} onClick={() => setGroupOpen(g.id, !open)} aria-expanded={open}>
+                        <button className={`side-title${holdsActive && !open ? " holds" : ""}`} onClick={() => setGroupOpen(g.id, !open, groupIds)} aria-expanded={open}>
                           <span className="chev" aria-hidden>
                             ›
                           </span>
