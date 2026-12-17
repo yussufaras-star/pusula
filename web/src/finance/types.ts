@@ -1055,6 +1055,7 @@ export interface MonthlyResult {
     toplam: number;
     tr_tahsilat: number;
     cuzdan: number;
+    uyelik: number;
   };
   platform: {
     urun: number;

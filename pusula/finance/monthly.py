@@ -43,7 +43,7 @@ from typing import Any
 
 import psycopg
 
-from pusula.finance import analytics, clemta, platforms, reserve, store, tax, wallet_services
+from pusula.finance import analytics, clemta, memberships, platforms, reserve, store, tax, wallet_services
 from pusula.finance.fx import FxTable, load_fx
 from pusula.finance.payroll import month_days
 
@@ -245,6 +245,7 @@ def statement(
         add(r["ad"], {SERVICE_COMPANY: r["usd"]}, note=f"{r['adet']} satış · {r['tl_txt']}", level=1)
     add("Cüzdandan ödenen hizmet", p["cuzdan_hizmet"], note=notes.get("cuzdan_hizmet", ""), level=1)
     add("Yurt dışı hizmet satışı (banka)", p["yurtdisi"], level=1, git="akis:satis:in")
+    add("Yıllık üyelik ve LLC hizmetleri", p.get("uyelik", {}), note="girişimci LLC'lerinin annual report, vergi beyanı, kuruluş ücreti", level=1, git="akis:satis:in")
     add("Hizmet satış iadesi", p["hizmet_iade"], level=1, git="akis:hizmet_iade:out", sign=-1)
     add("Platform ürün satışları", p["urun_satis"], note="satıcıdan alınan ürün, tasarım, hediye paketi", git="karlilik")
     add("Rexven mağazaları satışları", p["magaza"], note="Trendyol ve Amazon hakedişi", git="karlilik")
@@ -364,6 +365,7 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
     names = {c.id: c.name for c in store.load_categories(conn)}
     live = [t for t in txs if not analytics.is_transfer(t, kinds)]
     book = clemta.load_book(conn)
+    member_accounts = memberships.accounts(store.load_accounts(conn))
     tr_cash = ZERO
     for t in live:
         if t.amount <= 0 and t.category_id != SERVICE_REFUND:
@@ -373,6 +375,8 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
             if t.currency == "TRY":
                 tr_cash += v
             # Kendi mağazanın platform hakedişi (Amazon → GmbH) hizmet satışı değil, mağaza satışında
+            elif memberships.is_membership(t, member_accounts):
+                p["uyelik"][t.company_id] += v
             elif not platforms.is_own_store_payout(t.company_id, t.amount, t.description, t.counterparty):
                 p["yurtdisi"][t.company_id] += v
         elif t.category_id == SERVICE_REFUND:
@@ -397,7 +401,7 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
         p["hizmet"][MAIN] += wallet_usd
         p["hizmet"][SERVICE_COMPANY] -= wallet_usd
     for c in cos:
-        p["hizmet"][c] += p["yurtdisi"][c] - p["hizmet_iade"][c]
+        p["hizmet"][c] += p["yurtdisi"][c] + p["uyelik"][c] - p["hizmet_iade"][c]
 
     # --- platform (Rexven cüzdanları): ürün, mağaza ve kargo brüt; maliyetleri satışların maliyetinde ---
     scr = platforms.screen(conn, fx, a, b, platforms.PLATFORMS, today, light=True)
@@ -542,6 +546,7 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
             "satirlar": [{"ad": r["ad"], "adet": r["adet"], "tl": q(r["tl"]), "usd": q(r["usd"])} for r in services],
             "yurtdisi": q(tot("yurtdisi")), "iade": q(tot("hizmet_iade")), "toplam": q(service_total), "tr_tahsilat": q(tr_cash),
             "cuzdan": q(wallet_usd),
+            "uyelik": q(tot("uyelik")),
         },
         "platform": {
             "urun": q(tot("urun_satis") - tot("uretici_maliyet")), "magaza": q(tot("magaza") - tot("magaza_maliyet") - tot("magaza_kargo")),

@@ -32,7 +32,7 @@ from pusula.db.models import (
     FinTransaction,
     FinWallet,
 )
-from pusula.finance import deposits, payroll
+from pusula.finance import deposits, memberships, payroll
 from pusula.finance.analytics import OWN_CATEGORY, OWN_MATCH_DAYS, auto_intercompany, categorize, own_transfers
 from pusula.finance.providers.rexven import WalletTotal
 from pusula.finance.statement import Parsed, bank_counterparty
@@ -752,10 +752,22 @@ def load_uncategorized(conn: psycopg.Connection, since: date | None = None) -> l
 
 
 def apply_category_rules(conn: psycopg.Connection, since: date | None = None) -> int:
-    """Kuralları kategorisiz hareketlere uygular; güncellenen sayı."""
-    matches = categorize(load_uncategorized(conn, since), load_rules(conn))
+    """Kuralları kategorisiz hareketlere uygular; güncellenen sayı.
+
+    Kurala uymayan LLC yıllık üyelik girişi satış olur (memberships).
+    """
+    txs = load_uncategorized(conn, since)
+    matches = categorize(txs, load_rules(conn))
+    member_accounts = memberships.accounts(load_accounts(conn))
+    members = sorted(t.id for t in txs if t.id and t.id not in matches and memberships.is_membership(t, member_accounts))
+    added = len(conn.execute(
+        "UPDATE fin_transactions SET category_id = %s, category_rule_id = NULL"
+        " WHERE id = ANY(%s) AND category_id IS NULL AND user_edited_at IS NULL"
+        " AND counterparty_company_id IS NULL RETURNING id",
+        (memberships.CATEGORY, members),
+    ).fetchall()) if members else 0
     if not matches:
-        return 0
+        return added
     ids = sorted(matches)
     rows = conn.execute(
         """
@@ -767,4 +779,4 @@ def apply_category_rules(conn: psycopg.Connection, since: date | None = None) ->
         """,
         (ids, [matches[i].category_id for i in ids], [matches[i].id for i in ids]),
     ).fetchall()
-    return len(rows)
+    return len(rows) + added
