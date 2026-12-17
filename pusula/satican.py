@@ -49,7 +49,9 @@ from pusula.metrics import TZ
 from pusula.panel_data import connect, fmt_day, load_reps
 from pusula.sifir_satis import WON_STAGE
 
+# "uslup" ilk sırada: Yusuf'un dil düzeltmeleri (yanlış → doğrusu) talimatta kuralların hemen altına girer.
 SECTIONS: dict[str, str] = {
+    "uslup": "Üslup ve dil",
     "urun": "Ürünler ve paketler",
     "fiyat": "Fiyat ve ödeme",
     "itiraz": "İtiraz cevapları",
@@ -299,6 +301,7 @@ def brain_text(rows: list[dict[str, Any]], stats: dict[str, Any] | None = None, 
         "yerine 'O zaman başlayalım mı?', 'Bunun dışında aklınıza takılan bir şey var mı?' de. "
         "Kapanışta 'kayıt, ödeme, sözleşme' deme, müşteriyi tedirgin eder; 'başlayalım', "
         "'sizi de aramıza katalım', 'Plus'la mı başlıyoruz, Premium'la mı?' de.",
+        "- Aşağıdaki 'Üslup ve dil' bölümündeki yanlış kalıpları asla kullanma; doğrusunu kullan.",
         "",
     ]
     by_section: dict[str, list[dict[str, Any]]] = {k: [] for k in SECTIONS}

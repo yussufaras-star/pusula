@@ -243,3 +243,13 @@ def test_roadmap_blind_test_finishes_itself_and_manual_marks():
     assert by["kor_test"]["durum"] == "bitti" and not by["kor_test"]["elle"]
     assert by["ses"]["durum"] == "bitti" and by["ses"]["elle"]
     assert by["konusma"]["durum"] == "suruyor" and not by["konusma"]["gecikti"]
+
+
+def test_style_section_comes_first():
+    rows = [
+        {"section": "urun", "title": "Ürün", "body": "Ürün bilgisi", "status": "onayli"},
+        {"section": "uslup", "title": "Düzeltmeler", "body": "nereden çıkacağım → nasıl öne çıkacağım", "status": "onayli"},
+    ]
+    text = satican.brain_text(rows)
+    assert "## Üslup ve dil" in text and text.index("nasıl öne çıkacağım") < text.index("Ürün bilgisi")
+    assert "yanlış kalıpları asla kullanma" in text
