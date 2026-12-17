@@ -65,6 +65,16 @@ function readCollapsed(): boolean {
   }
 }
 
+// Menüdeki alt başlıklar (edinme, elde, tablolar…) açılır kapanır; kişinin seçimi tarayıcıda kalır.
+// Seçim yapılmamış grup yalnız açık sayfayı içeriyorsa açık gelir.
+function readOpenGroups(): Record<string, boolean> {
+  try {
+    return JSON.parse(window.localStorage.getItem("pusula.menu.gruplar") ?? "{}") as Record<string, boolean>;
+  } catch {
+    return {};
+  }
+}
+
 function permsOf(me: Me): Set<string> {
   if (me.perms) return new Set(me.perms);
   const sales = TABS.satis.filter((t) => me.role === "admin" || (t.key !== "satis/ceo" && t.key !== "satis/genel" && t.part !== "elde" && t.part !== "satican")).map((t) => t.key);
@@ -78,6 +88,17 @@ export function App() {
   const [pwOpen, setPwOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [theme, setTheme] = useState<Theme>(readTheme);
+  const [openGroups, setOpenGroups] = useState(readOpenGroups);
+  const setGroupOpen = (id: string, open: boolean) =>
+    setOpenGroups((o) => {
+      const next = { ...o, [id]: open };
+      try {
+        window.localStorage.setItem("pusula.menu.gruplar", JSON.stringify(next));
+      } catch {
+        /* gizli pencere vb. */
+      }
+      return next;
+    });
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
@@ -271,17 +292,28 @@ export function App() {
             {sections.map((s) => (
               <div key={s.area} className={`side-section ${s.area}`}>
                 <div className="side-head">{AREA_LABEL[s.area]}</div>
-                {s.parts.map((g) => (
-                  <div key={g.id} className={`side-group${g.title ? " sub" : ""}`}>
-                    {g.title ? <div className="side-title">{g.title}</div> : null}
+                {s.parts.map((g) => {
+                  const holdsActive = g.tabs.some((t) => t.route === activeRoute);
+                  const open = !g.title || (openGroups[g.id] ?? holdsActive);
+                  return (
+                    <div key={g.id} className={`side-group${g.title ? " sub" : ""}${open ? "" : " shut"}`}>
+                      {g.title ? (
+                        <button className={`side-title${holdsActive && !open ? " holds" : ""}`} onClick={() => setGroupOpen(g.id, !open)} aria-expanded={open}>
+                          <span className="chev" aria-hidden>
+                            ›
+                          </span>
+                          {g.title}
+                        </button>
+                      ) : null}
                     {g.tabs.map((t) => (
                       <a key={t.key} href={`#/${t.route}`} title={t.nav ?? t.label} aria-current={activeRoute === t.route ? "page" : undefined}>
                         <NavIcon name={t.route} />
                         <span className="lbl">{t.nav ?? t.label}</span>
                       </a>
                     ))}
-                  </div>
-                ))}
+                    </div>
+                  );
+                })}
               </div>
             ))}
             {perms.has(USERS_KEY) || adminTabs.length ? (

@@ -345,12 +345,52 @@ select {
 }
 
 .side-title {
-  padding: 2px 10px 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  font: inherit;
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  text-align: left;
   color: var(--muted);
+  cursor: pointer;
+}
+
+.side-title:hover {
+  color: var(--ink);
+}
+
+.side-title .chev {
+  display: inline-block;
+  width: 8px;
+  font-size: 13px;
+  line-height: 1;
+  transition: transform 0.12s ease;
+}
+
+.side-group.sub:not(.shut) .side-title .chev {
+  transform: rotate(90deg);
+}
+
+/* Kapalı grup açık sayfayı içeriyorsa başlık vurgulanır. */
+.side-title.holds {
+  color: var(--accent);
+}
+
+/* Kapalı grubun sekmeleri gizli; dar menüde (yalnız ikon) ve mobilde hepsi görünür. */
+.side-group.shut a {
+  display: none;
+}
+
+.frame.collapsed .side-group.shut a {
+  display: flex;
 }
 
 .side-nav a {
@@ -505,6 +545,9 @@ select {
   }
   .side-group.sub + .side-group.sub {
     margin-top: 0;
+  }
+  .side-group.shut a {
+    display: flex;
   }
   .side-nav a[aria-current="page"]::before {
     display: none;
