@@ -25,7 +25,7 @@ from decimal import Decimal
 import psycopg
 
 from pusula.db.models import FinAccount, FinReceivable, FinSnapshotLine, FinTaxSettings, FinTransaction, FinWallet
-from pusula.finance import clemta, loans, payroll, store, tax
+from pusula.finance import clemta, loans, payroll, store, tax, wallet_services
 from pusula.finance.fx import FxTable, load_fx
 from pusula.finance.snapshot import DraftLine, build_week_lines, intercompany_balances, previous_snapshot, section_of, week_end
 
@@ -51,7 +51,8 @@ def wallet_flows(conn: psycopg.Connection, fx: FxTable, company_id: str, currenc
     """(a, b] aralığında cüzdan bakiyesini değiştiren hareketler, cüzdanın para biriminde.
 
     Üretici borcu: + üreticiye yazılan (ürün, tasarım, hediye), − üreticiye ödeme (banka 'uretici', eksi).
-    Satıcı cüzdanı: + yükleme (banka 'cuzdan'), − ürün, tasarım, hediye ve kargo ödemesi."""
+    Satıcı cüzdanı: + yükleme (banka 'cuzdan'), − ürün, tasarım, hediye ve kargo ödemesi, − cüzdandan kesilen
+    hizmet bedeli (Re-Co, Premium, kamp)."""
     totals = dict(conn.execute(
         """SELECT metric, coalesce(sum(amount), 0) FROM fin_platform_days
            WHERE day > %s AND day <= %s AND currency = %s GROUP BY metric""",
@@ -70,6 +71,7 @@ def wallet_flows(conn: psycopg.Connection, fx: FxTable, company_id: str, currenc
         else:
             deposits += value
     spend = sum((totals.get(m, Decimal("0")) for m in SELLER_SPEND), Decimal("0"))
+    spend += sum((v for _, v, _ in wallet_services.total(conn, a + timedelta(days=1), b, currency)), Decimal("0"))
     earn = sum((totals.get(m, Decimal("0")) for m in PRODUCER_EARN), Decimal("0"))
     return {"producer": earn + paid, "seller": deposits - spend}
 
