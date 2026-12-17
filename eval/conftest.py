@@ -69,6 +69,9 @@ def _guard_prod_connections() -> None:
         text = str(target or "")
         if any(m in text for m in _PROD_HOST_MARKERS):
             raise RuntimeError("test canlı veritabanına bağlanmaya çalıştı; TEST_DATABASE_URL kullanın")
+        # Kapalı adrese ağa çıkmadan düş (Windows reddedilen bağlantıyı uzun süre yeniden dener).
+        if text == _BLOCKED_DB:
+            raise psycopg.OperationalError("testte veritabanı kapalı; TEST_DATABASE_URL verin")
 
     real_connect = psycopg.Connection.connect.__func__  # type: ignore[attr-defined]
 
