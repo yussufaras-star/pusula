@@ -1170,6 +1170,20 @@ INSERT INTO fin_categories (id, name, kind, sort) VALUES
     ('hizmet_iade', 'Hizmet satış iadesi',    'out', 5)
 ON CONFLICT (id) DO NOTHING;
 
+-- Girişimcinin dolar cüzdanından elle kesilen hizmet bedeli (Re-Co, Premium, kamp):
+-- CRM'de TR satışı, gelir tablosunda LLC'ye taşınır. Bkz. pusula/finance/wallet_services.py
+CREATE TABLE IF NOT EXISTS fin_wallet_services (
+    log_id     bigint PRIMARY KEY,
+    seller_id  bigint,
+    name       text NOT NULL,
+    amount     numeric(14, 2) NOT NULL,
+    currency   text NOT NULL,
+    day        date NOT NULL,
+    note       text NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS fin_wallet_services_day ON fin_wallet_services (day);
+ALTER TABLE fin_wallet_services ENABLE ROW LEVEL SECURITY;
+
 -- Rexven'in Mercury / Wise'tan algılayıp satıcı cüzdanına yazdığı yüklemeler
 -- (sellerCredit · mercury_deposit / wise_deposit). Banka hareketiyle tutar ve
 -- gün üzerinden birebir eşleşir, eşleşen hareket cüzdan yüklemesi olur.

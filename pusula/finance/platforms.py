@@ -41,7 +41,7 @@ from typing import Any
 import psycopg
 
 from pusula.config import panel_url
-from pusula.finance import deposits, loans
+from pusula.finance import deposits, loans, wallet_services
 from pusula.finance.fx import FxTable
 from pusula.metrics import TZ
 
@@ -504,6 +504,7 @@ def scan(
         with connect() as conn:
             written += save_days(conn, agg, a, b)
             loans.save_rexven(conn, loans.from_logs(logs, own))
+            wallet_services.save(conn, wallet_services.from_logs(logs, own))
             # Mercury / Wise yüklemeleri: banka hareketi cüzdan yüklemesi olur
             deposits.save(conn, deposits.from_logs(logs))
             deposits.apply(conn, a)

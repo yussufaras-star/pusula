@@ -7,6 +7,8 @@ FAVÖK bilgi satırıdır (faaliyet kârı + amortisman).
 Hasılat
 - Hizmet satışları: CRM'de kazanılan satışlar (Premium, Plus, Re-Co, Kamp, danışmanlık) TR'nin,
   satış gününe göre, TL → USD o günün kuruyla. Yurt dışı hizmet satışı bankadaki "Satış" girişinden, girişin şirketinde.
+  Girişimcinin dolar cüzdanından kesilen hizmet bedeli (Re-Co çoğunlukla böyle ödenir) CRM'de TR satışıdır ama
+  parası LLC'de: TR'den LLC'ye taşınır (wallet_services.py).
 - Platform ürün satışları (brüt, kargo gibi): Rexven cüzdanlarından satıcıdan alınan ürün, tasarım ve hediye
   paketi bedeli; üretici cüzdanına yazılan (üreticiye borcumuz) satışların maliyetinde. Trendyol (TL cüzdanlar)
   TR'nin, kalanı LLC'nin.
@@ -41,7 +43,7 @@ from typing import Any
 
 import psycopg
 
-from pusula.finance import analytics, clemta, platforms, reserve, store, tax
+from pusula.finance import analytics, clemta, platforms, reserve, store, tax, wallet_services
 from pusula.finance.fx import FxTable, load_fx
 from pusula.finance.payroll import month_days
 
@@ -241,6 +243,7 @@ def statement(
     add("Hizmet satışları", p["hizmet"], note="CRM'de kazanılan satış ve yurt dışı banka girişi")
     for r in services:
         add(r["ad"], {SERVICE_COMPANY: r["usd"]}, note=f"{r['adet']} satış · {r['tl_txt']}", level=1)
+    add("Cüzdandan ödenen hizmet", p["cuzdan_hizmet"], note=notes.get("cuzdan_hizmet", ""), level=1)
     add("Yurt dışı hizmet satışı (banka)", p["yurtdisi"], level=1, git="akis:satis:in")
     add("Hizmet satış iadesi", p["hizmet_iade"], level=1, git="akis:hizmet_iade:out", sign=-1)
     add("Platform ürün satışları", p["urun_satis"], note="satıcıdan alınan ürün, tasarım, hediye paketi", git="karlilik")
@@ -387,6 +390,12 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
     for c in {*p["affiliate_banka"], *p["clemta"]}:
         p["affiliate"][c] = p["affiliate_banka"][c] + p["clemta"][c]
     p["hizmet"][SERVICE_COMPANY] += sum((r["usd"] for r in services), ZERO)
+    wallet_n, wallet_usd = wallet_services.usd(conn, fx, a, b)
+    if wallet_usd:
+        p["cuzdan_hizmet"][MAIN] += wallet_usd
+        p["cuzdan_hizmet"][SERVICE_COMPANY] -= wallet_usd
+        p["hizmet"][MAIN] += wallet_usd
+        p["hizmet"][SERVICE_COMPANY] -= wallet_usd
     for c in cos:
         p["hizmet"][c] += p["yurtdisi"][c] - p["hizmet_iade"][c]
 
@@ -510,6 +519,7 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
             f"{label[c]} {tax.STRUCTURE_LABEL[settings.structure] + ' ' if c == MAIN else ''}{_rate(rates[c])}"
             for c in cos if rates[c]
         ) or "kâr yok",
+        "cuzdan_hizmet": f"{wallet_n} kesinti · CRM'de TR satışı, parası LLC'deki girişimci cüzdanından",
     }
     services_out = [{**r, "tl_txt": f"{round(r['tl']):,} TL".replace(",", ".")} for r in services]
     lines = statement(p, cos, services_out, deductions, groups, notes)
@@ -531,6 +541,7 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
         "hizmet": {
             "satirlar": [{"ad": r["ad"], "adet": r["adet"], "tl": q(r["tl"]), "usd": q(r["usd"])} for r in services],
             "yurtdisi": q(tot("yurtdisi")), "iade": q(tot("hizmet_iade")), "toplam": q(service_total), "tr_tahsilat": q(tr_cash),
+            "cuzdan": q(wallet_usd),
         },
         "platform": {
             "urun": q(tot("urun_satis") - tot("uretici_maliyet")), "magaza": q(tot("magaza") - tot("magaza_maliyet") - tot("magaza_kargo")),
