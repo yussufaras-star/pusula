@@ -23,6 +23,11 @@ Kör test (satican_blind): SatıCan ve temsilci görüşmelerinden isimleri ve a
 açıklaması silinmiş kesitler karışık gösterilir; yönetici "bu kişiden alır mıydım" puanı verir ve
 insan mı yapay zekâ mı tahmin eder. Hakem yapay zekâ değil, insandır.
 
+Yol haritası (ROADMAP): 1 Ocak 2027'de ilk canlı görüşmeye giden aşamalar. Biten aşama
+satican_roadmap'e yazılır; kör test kendi verisinden (blind_summary) kendiliğinden biter.
+Telefon Verimor bulut santralinden: görüşmeler bugün de oradan Zoho CRM'e ve Pusula'nın
+kayıt/analiz hattına akıyor (recordings.py), SatıCan'ın görüşmeleri de aynı yoldan geçer.
+
 Antrenmanı API anahtarı olmadan Claude Code oturumu yapar (scripts/satican_session.py,
 .claude/skills/satican-antrenman).
 """
@@ -147,6 +152,14 @@ CREATE TABLE IF NOT EXISTS satican_blind (
     created_at  timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE satican_blind ENABLE ROW LEVEL SECURITY;
+CREATE TABLE IF NOT EXISTS satican_roadmap (
+    org_id      text NOT NULL DEFAULT 'rexven',
+    key         text NOT NULL,
+    done_at     date NOT NULL,
+    done_by     text,
+    PRIMARY KEY (org_id, key)
+);
+ALTER TABLE satican_roadmap ENABLE ROW LEVEL SECURITY;
 """
 
 KNOWLEDGE_COLS = "id, section, title, body, source, status, origin_session, created_by, created_at, updated_at"
@@ -732,3 +745,86 @@ def rate(item_id: int, rating: int, guess: str, by: str) -> str:
             raise LookupError(item_id)
         conn.commit()
     return row[0]
+
+
+# --- yol haritası --------------------------------------------------------------------------
+
+# Sıra önemli: ilk bitmemiş aşama "sürüyor" sayılır. "bitti" kodda sabit olan, sayfa kurulmadan önce biten aşamadır.
+ROADMAP: list[dict[str, Any]] = [
+    {"key": "altyapi", "ad": "Altyapı", "sahip": "Claude", "hedef": date(2026, 12, 14), "bitti": date(2026, 12, 14),
+     "detay": "SatıCan sayfası, beyin, antrenman ve karne Pusula'da (#403)."},
+    {"key": "beyin", "ad": "Beyin", "sahip": "Yusuf + Claude", "hedef": date(2026, 12, 15), "bitti": date(2026, 12, 15),
+     "detay": "Ürün, fiyat, itiraz, rakip ve konumlandırma bilgisi onaylı; canlı rakamlar talimata girer."},
+    {"key": "antrenman", "ad": "Antrenman", "sahip": "Claude", "hedef": date(2026, 12, 16), "bitti": date(2026, 12, 16),
+     "detay": "Gerçek müşterilerle 3 tur; SONAR-41'de aynı müşteriyle konuşan temsilciyi geçti."},
+    {"key": "kor_test", "ad": "Kör test", "sahip": "Yusuf", "hedef": date(2026, 12, 19), "oto": True,
+     "detay": "En az 10 kesit puanlanır; 'bu kişiden alır mıydım' puanı temsilciden düşük değilse biter."},
+    {"key": "ses", "ad": "Ses", "sahip": "Yusuf + Claude", "hedef": date(2026, 12, 21),
+     "detay": "ElevenLabs'te Yusuf'un sesi klonlanır (temiz ortamda 2-3 dk kayıt); Türkçe telaffuz ve tonlama denenir."},
+    {"key": "konusma", "ad": "Sesli konuşma", "sahip": "Claude", "hedef": date(2026, 12, 23),
+     "detay": "ElevenLabs ses ajanı SatıCan'ın beyniyle kurulur; tarayıcıdan sesli deneme, cevap gecikmesi 1 sn altında."},
+    {"key": "verimor", "ad": "Verimor hattı", "sahip": "Yusuf + Claude", "hedef": date(2026, 12, 25),
+     "detay": "Verimor'da SatıCan'a dahili ve SIP hattı açılır, ses ajanına bağlanır; iç numaradan arama gelir ve gider."},
+    {"key": "aktarma", "ad": "CRM ve aktarma", "sahip": "Claude", "hedef": date(2026, 12, 28),
+     "detay": "Görüşme Zoho'ya düşer, kaydı SONAR-41'le puanlanır; satışa hazır müşteri seçtiği saatte ekibe aktarılır, özet Cliq'e gider."},
+    {"key": "prova", "ad": "Ekip provası", "sahip": "Ekip", "hedef": date(2026, 12, 30),
+     "detay": "Temsilciler müşteri rolünde 10 telefon görüşmesi yapar; SONAR-41 ortalaması temsilcilerden düşük değil."},
+    {"key": "onay", "ad": "Yasal ve onay", "sahip": "Yusuf", "hedef": date(2026, 12, 31),
+     "detay": "Açılışta 'yapay zekâyım' ve kayıt bilgisi, KVKK aydınlatma metni; Yusuf canlıya çıkış onayını verir."},
+    {"key": "canli", "ad": "İlk canlı görüşme", "sahip": "SatıCan", "hedef": date(2027, 1, 1),
+     "detay": "SatıCan gerçek bir müşteriyle telefonda konuşur; ilk gün her görüşme dinlenir."},
+]
+ROADMAP_KEYS = {s["key"] for s in ROADMAP}
+
+
+def blind_passed(summary: dict[str, Any]) -> bool:
+    """Kör test bitti mi (saf): 10+ kesit puanlandı ve SatıCan'ın puanı temsilciden düşük değil."""
+    s, t = summary["satican"]["avg"], summary["temsilci"]["avg"]
+    return summary["rated"] >= 10 and s is not None and t is not None and s >= t
+
+
+def roadmap(done: dict[str, date], blind: dict[str, Any], today: date) -> dict[str, Any]:
+    """Aşamaların durumu (saf): bitti / suruyor (ilk bitmemiş) / bekliyor; hedefi geçen bitmemiş aşama gecikmiş."""
+    stages, current = [], None
+    for s in ROADMAP:
+        when = done.get(s["key"]) or s.get("bitti")
+        if when is None and s.get("oto") and blind_passed(blind):
+            when = today
+        if when is not None:
+            status = "bitti"
+        elif current is None:
+            status = current = "suruyor"
+        else:
+            status = "bekliyor"
+        stages.append({
+            "key": s["key"], "ad": s["ad"], "detay": s["detay"], "sahip": s["sahip"], "hedef": s["hedef"].isoformat(),
+            "durum": status, "bitti": when.isoformat() if when else None, "oto": bool(s.get("oto")),
+            "elle": s["key"] in done, "gecikti": when is None and s["hedef"] < today,
+        })
+    n = sum(st["durum"] == "bitti" for st in stages)
+    return {"stages": stages, "done": n, "total": len(stages), "yuzde": round(100 * n / len(stages)),
+            "hedef": ROADMAP[-1]["hedef"].isoformat(), "kalan_gun": (ROADMAP[-1]["hedef"] - today).days}
+
+
+def load_roadmap() -> dict[str, Any]:
+    with connect() as conn:
+        _ensure(conn)
+        done = dict(conn.execute("SELECT key, done_at FROM satican_roadmap WHERE org_id = %s", (get_org_id(),)).fetchall())
+    return roadmap(done, blind_summary(load_blind()), datetime.now(TZ).date())
+
+
+def set_stage(key: str, done: bool, by: str) -> None:
+    """Aşamayı bitti işaretler ya da geri alır (bugünün tarihiyle)."""
+    if key not in ROADMAP_KEYS:
+        raise ValueError(f"Bilinmeyen aşama: {key}")
+    with connect() as conn:
+        _ensure(conn)
+        if done:
+            conn.execute(
+                """INSERT INTO satican_roadmap (org_id, key, done_at, done_by) VALUES (%s, %s, %s, %s)
+                   ON CONFLICT (org_id, key) DO NOTHING""",
+                (get_org_id(), key, datetime.now(TZ).date(), by),
+            )
+        else:
+            conn.execute("DELETE FROM satican_roadmap WHERE org_id = %s AND key = %s", (get_org_id(), key))
+        conn.commit()

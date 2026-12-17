@@ -218,3 +218,28 @@ def test_report_compares_same_customer():
     sessions = [{"id": 1, "persona": "gercek:7", "score": 3.5, "created_at": t, "ref_conv": 7, "benchmark": 2.5}]
     r = satican.report(sessions, [])
     assert r["real"] == [{"session": 1, "conv": 7, "temsilci": 2.5, "satican": 3.5}] and r["real_diff"] == 1.0
+
+
+def blind(rated=0, s=None, t=None):
+    return {"rated": rated, "satican": {"avg": s}, "temsilci": {"avg": t}}
+
+
+def test_roadmap_current_stage_and_late():
+    r = satican.roadmap({}, blind(3, 4.0, 3.0), date(2026, 12, 20))
+    by = {s["key"]: s for s in r["stages"]}
+    assert [by[k]["durum"] for k in ("altyapi", "beyin", "antrenman")] == ["bitti"] * 3
+    assert by["kor_test"]["durum"] == "suruyor" and by["kor_test"]["gecikti"]
+    assert by["ses"]["durum"] == "bekliyor"
+    assert r["done"] == 3 and r["total"] == len(satican.ROADMAP) and r["kalan_gun"] == 12
+    assert r["stages"][-1]["key"] == "canli" and r["hedef"] == "2027-01-01"
+
+
+def test_roadmap_blind_test_finishes_itself_and_manual_marks():
+    today = date(2026, 12, 18)
+    assert not satican.blind_passed(blind(9, 4.0, 3.0))
+    assert not satican.blind_passed(blind(10, 2.8, 3.0))
+    r = satican.roadmap({"ses": date(2026, 12, 18)}, blind(10, 3.5, 3.0), today)
+    by = {s["key"]: s for s in r["stages"]}
+    assert by["kor_test"]["durum"] == "bitti" and not by["kor_test"]["elle"]
+    assert by["ses"]["durum"] == "bitti" and by["ses"]["elle"]
+    assert by["konusma"]["durum"] == "suruyor" and not by["konusma"]["gecikti"]

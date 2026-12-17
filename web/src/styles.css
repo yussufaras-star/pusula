@@ -7049,3 +7049,21 @@ section.ct-card .ct-manage {
 .cp-advice-warning::marker {
   color: var(--warning);
 }
+
+/* SatıCan yol haritası: aşama başına bir dilim, biten yeşil, süren vurgulu */
+.sc-road { display: flex; gap: 4px; }
+.sc-step { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.sc-bar { height: 10px; border-radius: 5px; background: var(--border); }
+.sc-step.bitti .sc-bar { background: var(--good); }
+.sc-step.suruyor .sc-bar { background: repeating-linear-gradient(45deg, var(--accent), var(--accent) 6px, var(--accent-soft) 6px, var(--accent-soft) 12px); }
+.sc-step.suruyor.late .sc-bar { background: var(--critical); }
+.sc-name { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-step.bekliyor .sc-name { color: var(--muted); }
+.sc-step.bitti .sc-name { color: var(--good-ink); }
+.sc-date { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.sc-now { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.sc-now .muted { flex-basis: 100%; }
+@media (max-width: 720px) {
+  .sc-road { flex-wrap: wrap; }
+  .sc-step { flex: 1 1 calc(25% - 4px); }
+}

@@ -5,6 +5,7 @@ import { api, ApiError, usePolling } from "../api";
 // SatıCan: yapay zekâ satışçı. Bilgi (beyin), Antrenman (deneme görüşmeleri), Karne (SONAR-41).
 // Antrenman Claude Code oturumunda yapılır (scripts/satican_session.py); bu sayfa sonucu gösterir.
 // Kör test: SatıCan ve temsilci kesitleri karışık; hakem yönetici (yapay zekâ değil).
+// Yol haritası her sekmenin üstünde: 1 Ocak'taki ilk canlı görüşmeye kadar aşamalar, biten yeşil.
 
 type View = "bilgi" | "antrenman" | "karne" | "kor";
 const VIEW_LABEL: Record<View, string> = { bilgi: "Bilgi", antrenman: "Antrenman", karne: "Karne", kor: "Kör test" };
@@ -65,8 +66,31 @@ interface Live {
   tarih?: string;
 }
 
+interface Stage {
+  key: string;
+  ad: string;
+  detay: string;
+  sahip: string;
+  hedef: string;
+  durum: "bitti" | "suruyor" | "bekliyor";
+  bitti: string | null;
+  oto: boolean;
+  elle: boolean;
+  gecikti: boolean;
+}
+
+interface Roadmap {
+  stages: Stage[];
+  done: number;
+  total: number;
+  yuzde: number;
+  hedef: string;
+  kalan_gun: number;
+}
+
 interface Overview {
   live: Live;
+  roadmap: Roadmap;
   sections: Record<string, string>;
   personas: Record<string, Persona>;
   knowledge: Knowledge[];
@@ -134,6 +158,7 @@ export function SatiCanPage() {
         </div>
       </div>
       {error ? <div className="banner">{error.message}</div> : null}
+      {data ? <RoadmapCard roadmap={data.roadmap} refresh={refresh} /> : null}
       {!data ? (
         <div className="empty">Yükleniyor…</div>
       ) : view === "bilgi" ? (
@@ -146,6 +171,90 @@ export function SatiCanPage() {
         <BlindTest />
       )}
     </>
+  );
+}
+
+const dayLabel = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("tr-TR", { day: "numeric", month: "short" });
+
+function RoadmapCard({ roadmap, refresh }: { roadmap: Roadmap; refresh: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const current = roadmap.stages.find((s) => s.durum === "suruyor");
+
+  const toggle = async (s: Stage) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api(`/api/satican/roadmap/${s.key}`, { method: "POST", body: JSON.stringify({ done: s.durum !== "bitti" }) });
+      refresh();
+    } catch (err) {
+      setMsg(err instanceof ApiError ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Canlıya giden yol · {roadmap.done}/{roadmap.total}</h2>
+        <span className="hint">
+          ilk canlı görüşme {dayLabel(roadmap.hedef)} · {roadmap.kalan_gun > 0 ? `${roadmap.kalan_gun} gün kaldı` : "bugün"} · telefon Verimor'dan
+        </span>
+        <button className="btn sm" onClick={() => setOpen(!open)}>{open ? "Kapat" : "Ayrıntı"}</button>
+      </div>
+      <div className="card-body">
+        <div className="sc-road" role="list" aria-label={`Yol haritası, ${roadmap.done} / ${roadmap.total} aşama bitti`}>
+          {roadmap.stages.map((s) => (
+            <div key={s.key} role="listitem" className={`sc-step ${s.durum}${s.gecikti ? " late" : ""}`} title={`${s.ad} · ${s.detay}`}>
+              <span className="sc-bar" />
+              <span className="sc-name">{s.ad}</span>
+              <span className="sc-date">{s.bitti ? `✓ ${dayLabel(s.bitti)}` : dayLabel(s.hedef)}</span>
+            </div>
+          ))}
+        </div>
+        {current ? (
+          <div className="sc-now">
+            <strong>Şimdi: {current.ad}</strong> · {current.sahip}
+            {current.gecikti ? <span className="badge critical">hedef {dayLabel(current.hedef)} geçti</span> : null}
+            <div className="muted">{current.detay}</div>
+          </div>
+        ) : (
+          <div className="sc-now"><strong>Tüm aşamalar bitti. SatıCan canlıda.</strong></div>
+        )}
+        {open ? (
+          <table className="board">
+            <thead>
+              <tr><th>Aşama</th><th>Ne olacak</th><th>Kim</th><th>Hedef</th><th>Durum</th><th /></tr>
+            </thead>
+            <tbody>
+              {roadmap.stages.map((s) => (
+                <tr key={s.key}>
+                  <td><strong>{s.ad}</strong></td>
+                  <td>{s.detay}</td>
+                  <td>{s.sahip}</td>
+                  <td>{dayLabel(s.hedef)}</td>
+                  <td>
+                    {s.durum === "bitti" ? <span className="badge good">Bitti {s.bitti ? dayLabel(s.bitti) : ""}</span>
+                      : s.durum === "suruyor" ? <span className={`badge ${s.gecikti ? "critical" : "warning"}`}>Sürüyor</span>
+                      : <span className="badge neutral">Sırada</span>}
+                  </td>
+                  <td>
+                    {s.durum !== "bitti" || s.elle ? (
+                      <button className="btn sm" disabled={busy} onClick={() => toggle(s)}>
+                        {s.durum === "bitti" ? "Geri al" : "Bitti"}
+                      </button>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : null}
+        {msg ? <div className="muted">{msg}</div> : null}
+      </div>
+    </section>
   );
 }
 
