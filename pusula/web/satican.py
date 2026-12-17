@@ -32,6 +32,10 @@ class RoundBody(BaseModel):
     n: int = Field(default=10, ge=2, le=30)
 
 
+class StageBody(BaseModel):
+    done: bool
+
+
 class RateBody(BaseModel):
     rating: int = Field(ge=1, le=5)
     guess: str
@@ -48,7 +52,17 @@ def overview() -> Any:
         "sessions": sessions,
         "report": satican.report(sessions, knowledge),
         "live": satican.live_stats(),
+        "roadmap": satican.load_roadmap(),
     })
+
+
+@router.post("/roadmap/{key}")
+def stage(key: str, body: StageBody, user: AuthUser = Depends(need(SATICAN))) -> Any:
+    try:
+        satican.set_stage(key, body.done, user.email)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return satican.load_roadmap()
 
 
 @router.get("/brain")
