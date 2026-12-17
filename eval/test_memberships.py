@@ -22,6 +22,7 @@ def test_membership_by_account_or_text() -> None:
     assert memberships.is_membership(_tx("300", "SOVELLE LLC; annual rep; REXVEN LLC"), accts)
     assert memberships.is_membership(_tx("300", "Annual Registered Agent & State Filing Service Fee"), accts)
     # Diğer hesaba sıradan giriş, çıkış, TR ve başka para birimi değil
+    assert memberships.is_membership(_tx("906.37", "Received money from Ebru Elif Yavuz with reference Account opening"), accts)
     assert not memberships.is_membership(_tx("100", "ESOPIA LLC; PAYMENT; Rexven LLC"), accts)
     assert not memberships.is_membership(_tx("-310", "Annual Report", account_id=7), accts)
     assert not memberships.is_membership(_tx("50", "Transfer from another bank account to Mercury", account_id=7), accts)

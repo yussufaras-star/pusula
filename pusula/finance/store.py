@@ -754,18 +754,28 @@ def load_uncategorized(conn: psycopg.Connection, since: date | None = None) -> l
 def apply_category_rules(conn: psycopg.Connection, since: date | None = None) -> int:
     """Kuralları kategorisiz hareketlere uygular; güncellenen sayı.
 
-    Kurala uymayan LLC yıllık üyelik girişi satış olur (memberships).
+    Kurala uymayan LLC yıllık üyelik girişi satış olur (memberships); kalan satıcı parası
+    Rexven'in görmediği cüzdan yüklemesidir (deposits.is_unseen).
     """
     txs = load_uncategorized(conn, since)
     matches = categorize(txs, load_rules(conn))
-    member_accounts = memberships.accounts(load_accounts(conn))
-    members = sorted(t.id for t in txs if t.id and t.id not in matches and memberships.is_membership(t, member_accounts))
-    added = len(conn.execute(
+    accounts = load_accounts(conn)
+    member_accounts = memberships.accounts(accounts)
+    providers = deposits.bank_accounts(accounts)
+    fallback: dict[str, list[int]] = {memberships.CATEGORY: [], WALLET_CATEGORY: []}
+    for t in txs:
+        if not t.id or t.id in matches:
+            continue
+        if memberships.is_membership(t, member_accounts):
+            fallback[memberships.CATEGORY].append(t.id)
+        elif deposits.is_unseen(t, providers):
+            fallback[WALLET_CATEGORY].append(t.id)
+    added = sum(len(conn.execute(
         "UPDATE fin_transactions SET category_id = %s, category_rule_id = NULL"
         " WHERE id = ANY(%s) AND category_id IS NULL AND user_edited_at IS NULL"
         " AND counterparty_company_id IS NULL RETURNING id",
-        (memberships.CATEGORY, members),
-    ).fetchall()) if members else 0
+        (category, ids),
+    ).fetchall()) for category, ids in fallback.items() if ids)
     if not matches:
         return added
     ids = sorted(matches)

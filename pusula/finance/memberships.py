@@ -22,7 +22,7 @@ COMPANY = "llc"
 CATEGORY = "satis"
 # Üyelik tahsilatına ayrılmış Mercury hesabı (son dört hane)
 ACCOUNT_LAST4 = "6584"
-TEXT = re.compile(r"annual (rep|serv|member|fee|filing)|membership|registered agent")
+TEXT = re.compile(r"annual (rep|serv|member|fee|filing)|membership|registered agent|account opening|company formation")
 # Kendi hesabımızdan aktarım (hesap arası eşi bağlanmamış)
 OWN_TRANSFER = re.compile(r"transfer (from another bank account|between your)")
 
