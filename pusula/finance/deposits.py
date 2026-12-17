@@ -37,11 +37,17 @@ SOURCES = {"mercury_deposit": "mercury", "wise_deposit": "wise"}
 COMPANY = "llc"
 MATCH_DAYS = 2
 # Rexven'in görmediği (elle yüklediği) girişten sayılmayanlar: geri dönen gönderim, kendi
-# yüklememiz / aktarımımız, hesap doğrulama kuruşları; danışmanlık ve Neshelly elle incelenir
+# yüklememiz / aktarımımız, hesap doğrulama kuruşları. "Consulting" referansı da yüklemedir
+# (eskiden satıcılar cüzdan parasını böyle gönderiyordu).
 NOT_SELLER = re.compile(
     r"sent money to|topped up|acctverify|from usd bank account|transfer (from another bank account|between your)"
-    r"|consult|danisman|neshel"
 )
+# Referansında ay adı olan satıcı ödemesi ("Ekim Neshely", "Temmuz-Agustos") bize olan aylık
+# borcun ödemesidir, cüzdan yüklemesi değil: diğer giriş
+MONTHLY_DEBT = re.compile(
+    r"(?<![a-z])(ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik)(?![a-z])"
+)
+MONTHLY_DEBT_CATEGORY = "diger_gir"
 MIN_UNSEEN = Decimal("1")
 
 SCHEMA_SQL = """
@@ -148,7 +154,19 @@ def is_unseen(tx: FinTransaction, providers: Mapping[int, str]) -> bool:
         return False
     if tx.amount < MIN_UNSEEN or tx.currency != "USD":
         return False
-    return not NOT_SELLER.search(fold_text(f"{tx.description} {tx.counterparty or ''}"))
+    text = _ascii(fold_text(f"{tx.description} {tx.counterparty or ''}"))
+    return not NOT_SELLER.search(text) and not MONTHLY_DEBT.search(text)
+
+
+def is_monthly_debt(tx: FinTransaction, providers: Mapping[int, str]) -> bool:
+    """Satıcının bize olan aylık borcunu ödediği giriş (referansta ay adı)."""
+    if tx.company_id != COMPANY or tx.account_id not in providers or tx.amount <= 0:
+        return False
+    return bool(MONTHLY_DEBT.search(_ascii(fold_text(f"{tx.description} {tx.counterparty or ''}"))))
+
+
+def _ascii(text: str) -> str:
+    return text.translate(str.maketrans("çğöşü", "cgosu"))
 
 
 # --- veritabanı ---------------------------------------------------------------------------
