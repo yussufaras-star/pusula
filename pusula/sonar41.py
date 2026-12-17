@@ -64,7 +64,7 @@ BEHAVIORS: dict[str, dict[str, str]] = {
     "B10": {
         "dim": "K2",
         "name": "İhtiyaca bağlı paket önerme",
-        "def": "Duyduğu hedef ve duruma göre Plus, Premium ya da Pro'yu önerir; özellik listesi okumaz."
+        "def": "Teşhisten sonra duyduğu hedef ve duruma göre tek paketi (Plus, Premium ya da Pro) gerekçesiyle önerir; ihtiyaç netleşmeden paket ve fiyat saymaz, iki paketi yan yana dizip seçimi müşteriye bırakmaz (ikinci paketi yalnız müşteri sorarsa ya da bütçe engeli çıkarsa anlatır); özellik listesi okumaz."
     },
     "B11": {
         "dim": "K2",
@@ -293,7 +293,7 @@ _RETENTION: dict[str, tuple[str, str]] = {
     "B07": ("Karar vericiyi ve süreci belirleme", "Yenileme kararını kimin, nasıl ve kiminle vereceğini öğrenir."),
     "B08": ("Alternatif arayışını öğrenme", "Başka bir program, tedarikçi, eğitim ya da mentorluk arayışı olup olmadığını sorar."),
     "B09": ("Yenileme zamanını netleştirme", "Üyeliğin bitişini ve müşterinin karar vereceği tarihi netleştirir."),
-    "B10": ("İhtiyaca bağlı yenileme ya da üst paket önerme", "Duyduğu kullanım ve hedefe göre yenilemeyi, Re-Co'yu, Premium'a geçişi ya da Plus'ı önerir; özellik listesi okumaz."),
+    "B10": ("İhtiyaca bağlı yenileme ya da üst paket önerme", "Duyduğu kullanım ve hedefe göre yenilemeyi, Re-Co'yu, Premium'a geçişi ya da Plus'ı tek öneri olarak gerekçesiyle sunar; seçenekleri yan yana dizip seçimi müşteriye bırakmaz; özellik listesi okumaz."),
     "B11": ("Özelliği müşteri faydasına çevirme", "Her özelliği müşterinin kendi kullanımında söylediği bir ihtiyaca bağlar."),
     "B12": ("Aldığı değeri hatırlatma ve ürün hakimiyeti", "Müşterinin bu dönemde Rexven'den aldığı eğitim, destek, ürün ya da satış kazanımlarını onun kendi örnekleriyle hatırlatır; Rexven'in paket, yenileme, ödeme ve süreç bilgisini kesin ve doğru verir, bilmediğini tahmin etmez."),
     "B13": ("Devam etmenin getirisi argümanı", "Yenileme ücretini devam etmenin kazancı ve yarıda bırakmanın kaybı üzerinden anlatır; kazanç garantisi vermez."),
