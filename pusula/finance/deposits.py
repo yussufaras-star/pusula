@@ -11,10 +11,14 @@ MATCH_DAYS gün fark; en yakın gün önce, eşitlikte zaten cüzdan olan hareke
 Elle düzeltilmiş, şirketler arası, hesap arası ve elle kategorisi verilmiş
 hareket değişmez; kuralla verilmiş kategori değişebilir. Her Rexven kaydı ve
 her banka hareketi bir kez kullanılır (fin_rexven_deposits.bank_tx_id).
+
+Rexven'in görmediği yüklemeler (is_unseen): kategori kuralı ve üyelikten sonra kategorisiz
+kalan LLC girişi cüzdan yüklemesi sayılır; sonradan gelen Rexven kaydı yine eşleşebilir.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -24,6 +28,7 @@ from typing import Any
 import psycopg
 
 from pusula.db.models import FinAccount, FinTransaction
+from pusula.finance.analytics import fold_text
 from pusula.finance.tax import WALLET_CATEGORY
 
 CREDIT_TYPE = "sellerCredit"
@@ -31,6 +36,13 @@ CREDIT_TYPE = "sellerCredit"
 SOURCES = {"mercury_deposit": "mercury", "wise_deposit": "wise"}
 COMPANY = "llc"
 MATCH_DAYS = 2
+# Rexven'in görmediği (elle yüklediği) girişten sayılmayanlar: geri dönen gönderim, kendi
+# yüklememiz / aktarımımız, hesap doğrulama kuruşları; danışmanlık ve Neshelly elle incelenir
+NOT_SELLER = re.compile(
+    r"sent money to|topped up|acctverify|from usd bank account|transfer (from another bank account|between your)"
+    r"|consult|danisman|neshel"
+)
+MIN_UNSEEN = Decimal("1")
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS fin_rexven_deposits (
@@ -123,6 +135,20 @@ def match(
             used.add(best[2])
             out[dep.log_id] = best[2]
     return out
+
+
+def is_unseen(tx: FinTransaction, providers: Mapping[int, str]) -> bool:
+    """Rexven'in kendisi algılamadığı, cüzdana elle yüklenen satıcı parası.
+
+    Satıcılar LLC'nin Mercury / Wise hesaplarına (eski cüzdan hesabı ••6808 dahil) cüzdan
+    bakiyesi yükler; Rexven eşleştiremeyince yüklemeyi elle yapar (adminCredit). Kural ve
+    üyelikten sonra hâlâ kategorisiz kalan giriş bu yüzden cüzdan yüklemesidir.
+    """
+    if tx.company_id != COMPANY or tx.account_id not in providers:
+        return False
+    if tx.amount < MIN_UNSEEN or tx.currency != "USD":
+        return False
+    return not NOT_SELLER.search(fold_text(f"{tx.description} {tx.counterparty or ''}"))
 
 
 # --- veritabanı ---------------------------------------------------------------------------

@@ -71,3 +71,20 @@ def test_bank_accounts_llc_mercury_wise_without_cards() -> None:
 
     accounts = [acc(1, "mercury"), acc(2, "wise"), acc(3, "mercury", "card"), acc(4, "stripe", "payment"), acc(5, "wise", company="gmbh")]
     assert deposits.bank_accounts(accounts) == {1: "mercury", 2: "wise"}
+
+
+def test_unseen_deposit_skips_returns_own_and_consulting() -> None:
+    def t(desc, amount="100", account_id=1, currency="USD"):
+        return FinTransaction(id=1, account_id=account_id, company_id="llc", booked_at=DAY, amount=D(amount),
+                              currency=currency, description=desc, external_id="1", source="api")
+
+    assert deposits.is_unseen(t("ESOPIA LLC; PAYMENT; Rexven LLC"), PROVIDERS)
+    assert deposits.is_unseen(t("Received money from Duygu Böke with reference", "113.64", account_id=2), PROVIDERS)
+    assert not deposits.is_unseen(t("Sent money to ASPOL PRINT INC", "1277"), PROVIDERS)
+    assert not deposits.is_unseen(t("Topped up account", "5000", account_id=2), PROVIDERS)
+    assert not deposits.is_unseen(t("Received money from USD bank account with reference MercuryACH", "45000", account_id=2), PROVIDERS)
+    assert not deposits.is_unseen(t("JPMorgan Chase; ACCTVERIFY; Auth", "0.19"), PROVIDERS)
+    assert not deposits.is_unseen(t("Received money from X LLC with reference Consulting", account_id=2), PROVIDERS)
+    # Kart / başka hesap ve dolar dışı değil
+    assert not deposits.is_unseen(t("ESOPIA LLC", account_id=3), PROVIDERS)
+    assert not deposits.is_unseen(t("ESOPIA LLC", currency="EUR"), PROVIDERS)
