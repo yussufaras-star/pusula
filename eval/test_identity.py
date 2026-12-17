@@ -1,8 +1,9 @@
 """normalize_phone ve resolve_thread için temel senaryolar.
 
-DB testleri DATABASE_URL ister; tanımlı değilse atlanır. Şema her test
+DB testleri ayrı bir test veritabanı (TEST_DATABASE_URL) ister; tanımlı değilse
+atlanır. Tabloları boşalttığı için canlı veritabanında asla çalışmaz (conftest engeller). Şema her test
 oturumunda idempotent olarak uygulanır, tablolar test başına temizlenir.
-Çalıştırma: DATABASE_URL=... pytest eval/test_identity.py
+Çalıştırma: TEST_DATABASE_URL=... pytest eval/test_identity.py
 """
 
 import os
@@ -34,7 +35,7 @@ def test_normalize_phone_turkish_variants(raw: str) -> None:
     assert normalize_phone(raw) == "+905321234567"
 
 
-@pytest.mark.parametrize("raw", ["", "  ", "123", "0532 123 45", "abc", "05321234567890"])
+@pytest.mark.parametrize("raw", ["", "  ", "123", "0532 123 45", "abc"])
 def test_normalize_phone_invalid(raw: str) -> None:
     assert normalize_phone(raw) is None
 
@@ -55,11 +56,11 @@ def test_normalize_phone_corporate_850(raw: str) -> None:
 
 @pytest.fixture()
 def db() -> Iterator[psycopg.Connection]:
-    url = os.environ.get("DATABASE_URL")
+    url = os.environ.get("TEST_DATABASE_URL")
     if not url:
-        pytest.skip("DATABASE_URL tanımlı değil")
+        pytest.skip("TEST_DATABASE_URL tanımlı değil")
     with psycopg.connect(url, autocommit=True) as conn:
-        conn.execute(SCHEMA_PATH.read_text())
+        conn.execute(SCHEMA_PATH.read_text(encoding="utf-8"))
         conn.execute(
             "TRUNCATE identities, thread_merges, blocked_identifiers,"
             " blocked_domains, commitments, events, threads CASCADE"

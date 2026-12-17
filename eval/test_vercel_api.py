@@ -2,6 +2,7 @@
 
 from fastapi.testclient import TestClient
 
+from pusula import panel_passwords
 from pusula.panel_auth import AuthUser
 from pusula.web import cache
 from pusula.web.app import app, scope_live
@@ -46,6 +47,7 @@ def test_login_error_is_generic(monkeypatch) -> None:
         '{"yusuf.aras@rexven.com":"test-only-password"}',
     )
     monkeypatch.setenv("PUSULA_SESSION_SECRET", SECRET)
+    monkeypatch.setattr(panel_passwords, "lookup", lambda email: None)
     client = TestClient(app)
 
     wrong_password = client.post(
