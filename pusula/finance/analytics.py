@@ -40,6 +40,9 @@ MATCH_TOLERANCE = Decimal("0.02")
 API_STALE_DAYS = 2
 # Ekstre ve elle girilen hesap: bakiye 7 günden eskiyse güncel değil.
 STATEMENT_STALE_DAYS = 7
+# Bakiyesi bunun altındaki ekstre hesabı boşta sayılır (ör. yalnız vergi döneminde dolup
+# aynı gün boşalan hesap): ekstresi eski olsa da kaçan para olamaz, uyarı vermez.
+IDLE_USD = Decimal("500")
 WALLET_LABEL = {"seller": "satıcı cüzdanları", "producer": "üretici cüzdanları"}
 RECEIVABLE_LABEL = {"iyzico": "iyzico bekleyen tahsilat", "lidio": "Lidio bekleyen tahsilat"}
 
@@ -724,11 +727,16 @@ def last_update(account: FinAccount) -> datetime | None:
     return account.balance_at or account.last_synced_at
 
 
-def _is_stale(account: FinAccount, now: datetime) -> bool:
+def _is_stale(account: FinAccount, now: datetime, fx: FxTable) -> bool:
     # Elle girilen bakiye de eskir; ekstrede yükleme anı değil, kapsadığı son gün önemli.
-    limit = API_STALE_DAYS if account.provider in API_PROVIDERS else STATEMENT_STALE_DAYS
+    api = account.provider in API_PROVIDERS
     last = last_update(account)
-    return last is None or now - last > timedelta(days=limit)
+    if last is None:
+        return True
+    if not api and abs(fx.to_usd(account.current_balance, account.currency)) < IDLE_USD:
+        return False
+    limit = API_STALE_DAYS if api else STATEMENT_STALE_DAYS
+    return now - last > timedelta(days=limit)
 
 
 @dataclass(frozen=True)
@@ -772,5 +780,5 @@ def overview_alerts(
         overdue=overdue,
         overdue_usd=sum((fx.to_usd(p.amount, p.currency) for p in overdue), ZERO),
         sync_errors=[a for a in active if a.sync_error],
-        stale=[a for a in active if not a.sync_error and _is_stale(a, now)],
+        stale=[a for a in active if not a.sync_error and _is_stale(a, now, fx)],
     )
