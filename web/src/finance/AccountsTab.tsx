@@ -94,7 +94,7 @@ export function AccountsTab({ scope, meta, tick, reload }: TabProps) {
                           {a.institution} · {TYPE_LABEL[a.type]} · {a.currency}
                         </div>
                       </td>
-                      <td>
+                      <td className="wrap">
                         {a.drive ? (
                           <>
                             Drive'dan otomatik

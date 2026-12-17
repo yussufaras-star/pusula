@@ -158,23 +158,20 @@ export function RepBoard({ reps, nowHour, warnIdle, crmTracking, now, onLeave, o
   if (!rows.length) return <div className="empty">Temsilci yok.</div>;
 
   return (
-    <div className="table-wrap">
+    <div className="table-wrap rep-wrap">
       {strip ? <LostLegend future={!!strip.now} /> : null}
       <table className={`board${strip ? " with-strip" : ""}`}>
         <thead>
           <tr>
             <th>Temsilci</th>
-            <th>Durum</th>
-            <th className="num">Hareketsiz</th>
-            <th>Son faaliyet</th>
-            <th>Son CRM işlemi</th>
+            <th>Durum · hareketsiz</th>
+            <th>Son faaliyet · CRM</th>
             <th>Arama · tempo</th>
-            <th className="num">Ulaşılan</th>
-            <th className="num">Ulaşma</th>
+            <th className="num">Ulaşılan · ulaşma</th>
             <th className="num" title="Bugünkü toplantılar (iptal hariç); gelen bilgisi Toplantılar tablosuyla aynı">Toplantı</th>
             <th className="num">Ort. görüşme</th>
             <th>Doluluk</th>
-            <th>Saatlik arama</th>
+            <th className="rep-hours">Saatlik arama</th>
           </tr>
         </thead>
         <tbody>
@@ -195,24 +192,26 @@ export function RepBoard({ reps, nowHour, warnIdle, crmTracking, now, onLeave, o
                 </td>
                 <td>
                   <StatusPill status={r.status} />
+                  {r.idle_min !== null ? (
+                    <div className={`sub ${idleAlert ? "idle-alert" : ""}`} title="Hareketsiz süre">
+                      {minutes(r.idle_min)} hareketsiz
+                    </div>
+                  ) : null}
                 </td>
-                <td className={`num ${idleAlert ? "idle-alert" : ""}`}>{minutes(r.idle_min)}</td>
                 <td>
-                  <div>{clock(r.last_active_at)}</div>
-                  <div className="sub">{lastKind(r)}</div>
-                </td>
-                <td>
+                  <div>
+                    {clock(r.last_active_at)} <span className="muted">{lastKind(r)}</span>
+                  </div>
                   {r.last_crm_at ? (
-                    <>
-                      <div>{clock(r.last_crm_at)}</div>
-                      <div className="sub">{ago(r.last_crm_at, now)}</div>
-                    </>
+                    <div className="sub" title={`Son CRM işlemi ${clock(r.last_crm_at)}`}>
+                      CRM {ago(r.last_crm_at, now)}
+                    </div>
                   ) : crmTracking ? (
-                    <span className="muted">bugün yok</span>
+                    <div className="sub">CRM bugün yok</div>
                   ) : (
-                    <span className="muted" title="CRM işlem akışı ilk çalıştığında dolacak">
-                      veri bekleniyor
-                    </span>
+                    <div className="sub" title="CRM işlem akışı ilk çalıştığında dolacak">
+                      CRM veri bekleniyor
+                    </div>
                   )}
                 </td>
                 <td className="pace-cell">
@@ -225,8 +224,10 @@ export function RepBoard({ reps, nowHour, warnIdle, crmTracking, now, onLeave, o
                   </div>
                   <PaceMeter actual={r.today.arama} expected={r.target?.arama?.by_now ?? r.expected.arama} />
                 </td>
-                <td className="num">{int(r.today.ulasilan)}</td>
-                <td className="num">{pct(r.today.ulasma_orani)}</td>
+                <td className="num">
+                  {int(r.today.ulasilan)}
+                  <div className="sub">{pct(r.today.ulasma_orani)}</div>
+                </td>
                 <td className="num">
                   {meetings?.[r.rep_id] ? (
                     <>
@@ -249,13 +250,13 @@ export function RepBoard({ reps, nowHour, warnIdle, crmTracking, now, onLeave, o
                     {minutes(r.today.kayip_dk)} kayıp
                   </div>
                 </td>
-                <td>
+                <td className="rep-hours">
                   <HourStrip card={r} nowHour={nowHour} />
                 </td>
               </tr>
               {strip ? (
                 <tr className="strip-row">
-                  <td colSpan={12}>
+                  <td colSpan={9}>
                     {r.on_leave ? (
                       <span className="muted">İzinli — mesai şeridi ölçüme girmez</span>
                     ) : r.timeline.length ? (

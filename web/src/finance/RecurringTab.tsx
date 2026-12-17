@@ -100,8 +100,7 @@ export function RecurringTab({ scope, start, end, meta, tick, reload }: TabProps
                     <th className="num">Tek ödeme</th>
                     <th className="num">Aylık</th>
                     <th className="num">Yıllık</th>
-                    <th>Son</th>
-                    <th>Sonraki</th>
+                    <th>Son · sonraki</th>
                     <th>Plan</th>
                   </tr>
                 </thead>
@@ -115,8 +114,8 @@ export function RecurringTab({ scope, start, end, meta, tick, reload }: TabProps
                         {i.stopped ? <span className="badge">durmuş olabilir</span> : null}
                         <div className="sub">{i.accounts.join(", ")}</div>
                       </td>
-                      <td>{categoryName(meta, i.category_id)}</td>
-                      <td>{i.cadence}</td>
+                      <td className="wrap">{categoryName(meta, i.category_id)}</td>
+                      <td className="wrap">{i.cadence}</td>
                       <td className="num">{i.count}</td>
                       <td className="num">
                         {usd(i.median_usd)}
@@ -126,8 +125,10 @@ export function RecurringTab({ scope, start, end, meta, tick, reload }: TabProps
                         <b>{usd(i.monthly_usd)}</b>
                       </td>
                       <td className="num">{usd(i.yearly_usd)}</td>
-                      <td>{day(i.last)}</td>
-                      <td>{day(i.next_due)}</td>
+                      <td>
+                        {day(i.last)}
+                        <div className="sub">sonraki {day(i.next_due)}</div>
+                      </td>
                       <td>
                         {i.planned ? (
                           <span className="badge good">planda</span>

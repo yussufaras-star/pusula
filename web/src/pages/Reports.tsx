@@ -8,7 +8,7 @@ import { SourceYield } from "../components/SourceYield";
 import { RepCiroChange } from "../components/CiroTrend";
 import { CiroLeadCard } from "../components/CiroLeadCard";
 import { LeadFlow } from "../components/LeadFlow";
-import { ago, duration, int, num, pct, tl, tlShort } from "../format";
+import { ago, int, num, pct, tlShort } from "../format";
 import type { Me, ReportRow, SalesReport } from "../types";
 import { Loader } from "../components/Loader";
 
@@ -251,26 +251,36 @@ interface Col {
   low?: boolean;
 }
 
+// \u00ad: dar ekranda uzun başlık kelimesi tire ile bölünür.
+
+/** 172 sn → "2:52"; sıkışık tabloda "2 dk 52 sn" yerine. */
+const clockDuration = (sec: number | null | undefined): string => {
+  if (sec === null || sec === undefined) return "—";
+  const s = Math.round(sec);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
 const COLS: Col[] = [
-  { key: "ciro", label: "Ciro", fmt: (v) => tl(v) },
+  // TL birimi başlıkta: 17 sütunlu tablo kartın içine sığsın.
+  { key: "ciro", label: "Ciro (TL)", fmt: (v) => int(v === null ? null : Math.round(v)) },
   { key: "satis", label: "Satış", fmt: int },
-  { key: "ort_satis", label: "Ort. satış", fmt: (v) => tl(v) },
+  { key: "ort_satis", label: "Ort. satış (TL)", fmt: (v) => int(v === null ? null : Math.round(v)) },
   { key: "lead_payda", label: "Aranan lead", fmt: int },
   { key: "ulasma_orani", label: "Ulaşma", fmt: pct },
   { key: "randevu", label: "Toplantı", fmt: int },
-  { key: "toplanti_donus", label: "Toplantıya dönüş", fmt: pct, title: "Toplantı / ulaşılan lead" },
+  { key: "toplanti_donus", label: "Toplantı\u00adya dönüş", fmt: pct, title: "Toplantı / ulaşılan lead" },
   { key: "katilim_orani", label: "Katılım", fmt: pct },
-  { key: "satis_orani", label: "Ulaşılandan satış", fmt: pct },
+  { key: "satis_orani", label: "Ulaşılan\u00addan satış", fmt: pct },
   { key: "gunluk_arama", label: "Günlük arama", fmt: num },
-  { key: "sure_ort", label: "Ort. görüşme", fmt: (v) => duration(v) },
-  { key: "whatsapp", label: "WhatsApp", fmt: int },
+  { key: "sure_ort", label: "Ort. görüşme (dk:sn)", fmt: clockDuration, title: "Ortalama görüşme süresi, dakika:saniye" },
+  { key: "whatsapp", label: "Whats\u00adApp", fmt: int },
   {
     key: "doluluk",
     label: "Doluluk",
     fmt: pct,
     title: "Geçmiş günlerde WhatsApp (Temmuz–Eylül) ve CRM işlemleri eksik; gerçek değer daha yüksek.",
   },
-  { key: "dongu_gun", label: "Satış döngüsü", fmt: (v) => (v === null ? "—" : `${num(v)} gün`), low: true, title: "Atanmadan satışa, medyan" },
+  { key: "dongu_gun", label: "Satış döngüsü (gün)", fmt: num, low: true, title: "Atanmadan satışa, medyan" },
   { key: "atanan", label: "Atanan lead", fmt: int },
 ];
 

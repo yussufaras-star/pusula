@@ -902,12 +902,25 @@ table.board {
   color: var(--muted);
   padding: 8px 10px;
   border-bottom: 1px solid var(--grid);
-  white-space: nowrap;
+  /* Başlık gerekirse iki satıra iner; tablo kartın dışına taşmaz. */
+  white-space: normal;
+  text-wrap: balance;
+  vertical-align: bottom;
 }
 
 .board th.num,
 .board td.num {
   text-align: right;
+}
+
+/* Hücreler tek satırdır; uzun metin hücresi (açıklama, neden) "wrap" ile kırılır. */
+.board td.wrap,
+.board td .wrap {
+  white-space: normal;
+}
+
+.board td.wrap {
+  min-width: 16ch;
 }
 
 .board td {
@@ -938,8 +951,20 @@ table.board {
   min-width: 140px;
 }
 
+/* Dar kartta saatlik arama gizlenir: aynı günü alttaki mesai şeridi gösterir. */
+.rep-wrap {
+  container-type: inline-size;
+}
+
+@container (max-width: 1080px) {
+  .board .rep-hours {
+    display: none;
+  }
+}
+
 .board .pace-cell .row {
   display: flex;
+  gap: 6px;
   justify-content: space-between;
   font-size: 12.5px;
   margin-bottom: 4px;
@@ -2232,7 +2257,8 @@ table.meet-list {
   font: inherit;
   color: inherit;
   cursor: pointer;
-  white-space: nowrap;
+  text-align: inherit;
+  text-wrap: balance;
 }
 
 .rank .sort-btn.on,
@@ -2243,6 +2269,21 @@ table.meet-list {
 
 .rank td.sorted {
   font-weight: 600;
+}
+
+/* Ekip sıralaması 17 sütun: sıkı boşluk, bir punto küçük. */
+.board.rank {
+  font-size: 12.5px;
+}
+
+table.board.rank th,
+table.board.rank td {
+  padding-inline: 6px;
+}
+
+table.board.rank th {
+  letter-spacing: 0.02em;
+  hyphens: auto;
 }
 
 .rank td.best {
@@ -2605,8 +2646,8 @@ table.meet-list {
 /* --- aylık prim hedefi ------------------------------------------------------ */
 
 .cm-table .cm-bar-col {
-  min-width: 260px;
-  width: 34%;
+  min-width: 190px;
+  width: 30%;
 }
 
 .cm-count {
@@ -3223,6 +3264,11 @@ table.meet-list {
   font-size: 12.5px;
 }
 
+/* Tablodaki seçim kutusu uzun seçenek yüzünden sütunu genişletmez. */
+.board td select.f-input {
+  max-width: 190px;
+}
+
 .f-input.num {
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -3417,7 +3463,7 @@ textarea.f-input {
 
 .fin-desc {
   white-space: normal !important;
-  min-width: 180px;
+  min-width: 120px;
   max-width: 360px;
 }
 
@@ -4799,6 +4845,7 @@ textarea.f-input {
   gap: 6px;
   justify-content: flex-end;
   flex-wrap: wrap;
+  min-width: 220px;
 }
 
 /* Kullanıcılar ve yetkiler */

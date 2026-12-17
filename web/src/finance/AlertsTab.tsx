@@ -101,7 +101,7 @@ export function AlertsTab({ scope, tick }: TabProps) {
                       </td>
                       <td title={a.description}>{a.counterparty || a.description.slice(0, 60)}</td>
                       <td className="num">{money(Math.abs(a.amount), a.currency, 2)}</td>
-                      <td>{a.reason}</td>
+                      <td className="wrap">{a.reason}</td>
                       <td>
                         <AlertActions alert={a} days={data.remind_days} onDecide={decide} />
                       </td>
