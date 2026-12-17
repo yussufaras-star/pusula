@@ -198,7 +198,7 @@ function PlannedTable({ items, onEdit, onChanged }: { items: PlannedItem[]; onEd
         <tbody>
           {items.map((p) => (
             <tr key={p.id} style={{ opacity: p.status === "open" ? 1 : 0.55 }}>
-              <td>
+              <td className="wrap">
                 {day(p.due_date)}
                 {p.overdue ? <span className="badge warning">vadesi geçti</span> : null}
               </td>
@@ -214,7 +214,7 @@ function PlannedTable({ items, onEdit, onChanged }: { items: PlannedItem[]; onEd
                 {money(p.amount, p.currency)}
               </td>
               <td className="num muted">{usd(p.amount_usd)}</td>
-              <td>
+              <td className="wrap">
                 {RECUR[p.recurrence]}
                 {p.recur_until ? <span className="muted"> · bitiş {day(p.recur_until)}</span> : null}
               </td>

@@ -224,10 +224,10 @@ export function UsersPage({ me, perms }: { me: Me; perms: Set<string> }) {
                       <div className="muted user-mail">{m.email}</div>
                     </td>
                     <td>{CATEGORY_LABEL[m.category] ?? m.category}</td>
-                    <td>
+                    <td className="wrap">
                       <AccessCell r={r} />
                     </td>
-                    <td className="muted">{status(r)}</td>
+                    <td className="muted wrap">{status(r)}</td>
                     <td className="muted">{r?.updated_at ? dateFmt.format(new Date(r.updated_at)) : "—"}</td>
                     <td>
                       {r?.ana || m.email === me.email ? null : (
@@ -576,6 +576,7 @@ function UsageCard({ names }: { names: Map<string, string> }) {
       {error ? (
         <div className="banner error">Kullanım alınamadı: {error.message}</div>
       ) : null}
+      <div className="table-wrap">
       <table className="board">
         <thead>
           <tr>
@@ -611,7 +612,7 @@ function UsageCard({ names }: { names: Map<string, string> }) {
                 <td className="num">
                   {r.aktif_gun ? minutes(r.aktif_dk / r.aktif_gun) : "—"}
                 </td>
-                <td className="muted">
+                <td className="muted wrap">
                   {r.sayfalar
                     .slice(0, 3)
                     .map((p) => `${pageLabel(p.sayfa)} ${minutes(p.dk)}`)
@@ -620,7 +621,7 @@ function UsageCard({ names }: { names: Map<string, string> }) {
               </tr>
               {open === r.email ? (
                 <tr>
-                  <td colSpan={8}>
+                  <td colSpan={8} className="wrap">
                     <div className="muted">
                       Ölçüm {when(r.olcum_basi)}'dan beri
                       {r.sifre_degisti && r.olcum_basi === r.sifre_degisti ? " (şifresini belirlediği an)" : ""}
@@ -654,7 +655,7 @@ function UsageCard({ names }: { names: Map<string, string> }) {
           {silent.map((e) => (
             <tr key={e} className="muted">
               <td>{names.get(e)}</td>
-              <td colSpan={7}>
+              <td colSpan={7} className="wrap">
                 {data?.olcum_basi && new Date(data.olcum_basi).getTime() > Date.now() - days * 86_400_000
                   ? `Ölçüm başladığından (${when(data.olcum_basi)}) beri kayıt yok`
                   : "Bu dönemde giriş yok"}
@@ -663,6 +664,7 @@ function UsageCard({ names }: { names: Map<string, string> }) {
           ))}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }

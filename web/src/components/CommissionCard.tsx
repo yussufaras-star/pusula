@@ -204,7 +204,7 @@ export function CommissionCard({
                         {int(r.toplam_satis)}
                         {r.diger_satis ? <div className="sub">{int(r.diger_satis)} diğer paket</div> : null}
                       </td>
-                      <td className="num">
+                      <td className="num wrap">
                         {tl(r.ciro)}
                         <div className="sub">
                           Premium/Plus {tl(r.ciro_sayilan)}
@@ -214,14 +214,14 @@ export function CommissionCard({
                       <td className="num">{pct(r.oran)}</td>
                       <td className="num cm-prim">{tl(r.prim)}</td>
                       {closed ? null : (
-                        <td className="num">
+                        <td className="num wrap">
                           {tl(r.tahmin_prim)}
                           <div className="sub">
                             {pct(r.tahmin_oran)} · {tl(r.tahmin_ciro)} ciro
                           </div>
                         </td>
                       )}
-                      <td>
+                      <td className="wrap">
                         <NextStep rep={r} closed={closed} />
                       </td>
                     </tr>

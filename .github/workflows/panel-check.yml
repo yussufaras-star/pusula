@@ -47,3 +47,6 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm --prefix web ci
       - run: npm --prefix web run build
+      # Her sekme 1280/1440/1920 ve telefonda açılır; tablo ya da kart taşarsa kırmızı.
+      - name: Düzen kontrolü (taşma)
+        run: npm --prefix web run layout-check
