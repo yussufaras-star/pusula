@@ -269,3 +269,6 @@ def test_style_issues_only_in_satican_turns():
     honest = satican.style_issues("Temsilci: Sitemizde de yazılı. Bunu söylemem işin dürüst kısmı.\n"
                                   "Temsilci: Dürüst olmak gerekirse zarar riski var.\nTemsilci: Dürüst bir ekibiz.")
     assert len(honest) == 1 and honest[0]["alinti"].endswith("işin dürüst kısmı.")
+    multi = satican.style_issues("Temsilci: Ne zaman başlamayı düşünüyorsunuz?\nMüşteri: Bilmiyorum? Belki? Ocakta.\n"
+                                 "Temsilci: Peki ne zaman başlamayı düşünüyorsunuz? İlk satışı ne zaman beklersiniz?")
+    assert [x["yanlis"] for x in multi] == [satican.MULTI_Q]
