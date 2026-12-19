@@ -817,6 +817,19 @@ def rate(item_id: int, rating: int, guess: str, by: str) -> str:
     return row[0]
 
 
+# --- ses --------------------------------------------------------------------------------------
+
+# Yusuf'un 19 Ara kaydından ElevenLabs hızlı klonu; 7 denemeden Yusuf v4 turbo + bu ayarları seçti.
+# Sıcakken tek cümlede ilk ses ~140 ms (ulaw_8000, telefon biçimi). Anahtar: ELEVENLABS_API_KEY.
+VOICE: dict[str, Any] = {
+    "voice_id": "aT6CHbUvOFYf18HT7hYa",
+    "model_id": "eleven_v4_turbo",
+    "language_code": "tr",
+    "voice_settings": {"stability": 0.35, "similarity_boost": 0.95, "style": 0.3, "use_speaker_boost": True},
+    "telefon_bicimi": "ulaw_8000",
+}
+
+
 # --- yol haritası --------------------------------------------------------------------------
 
 # Sıra önemli: ilk bitmemiş aşama "sürüyor" sayılır. "bitti" kodda sabit olan, sayfa kurulmadan önce biten aşamadır.
@@ -830,7 +843,7 @@ ROADMAP: list[dict[str, Any]] = [
     {"key": "kor_test", "ad": "Kör test", "sahip": "Yusuf", "hedef": date(2026, 12, 19), "oto": True,
      "detay": "En az 10 kesit puanlanır; 'bu kişiden alır mıydım' puanı temsilciden düşük değilse biter."},
     {"key": "ses", "ad": "Ses", "sahip": "Yusuf + Claude", "hedef": date(2026, 12, 21),
-     "detay": "ElevenLabs'te Yusuf'un sesi klonlanır (temiz ortamda 2-3 dk kayıt); Türkçe telaffuz ve tonlama denenir."},
+     "detay": "ElevenLabs'te Yusuf'un sesi klonlanır (2 dk kayıt); Türkçe telaffuz ve tonlama denenir, Yusuf seçer (VOICE)."},
     {"key": "konusma", "ad": "Sesli konuşma", "sahip": "Claude", "hedef": date(2026, 12, 23),
      "detay": "ElevenLabs ses ajanı SatıCan'ın beyniyle kurulur; tarayıcıdan sesli deneme, cevap gecikmesi 1 sn altında."},
     {"key": "verimor", "ad": "Verimor hattı", "sahip": "Yusuf + Claude", "hedef": date(2026, 12, 25),
