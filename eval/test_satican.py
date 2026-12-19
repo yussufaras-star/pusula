@@ -272,3 +272,6 @@ def test_style_issues_only_in_satican_turns():
     multi = satican.style_issues("Temsilci: Ne zaman başlamayı düşünüyorsunuz?\nMüşteri: Bilmiyorum? Belki? Ocakta.\n"
                                  "Temsilci: Peki ne zaman başlamayı düşünüyorsunuz? İlk satışı ne zaman beklersiniz?")
     assert [x["yanlis"] for x in multi] == [satican.MULTI_Q]
+    written = satican.style_issues("Temsilci: Paketin fiyatını kesinleştirmeden söylemek istemem. Ekibimiz "
+                                   "paketin ayrıntılarını yazılı olarak iletsin.")
+    assert [x["yanlis"] for x in written] == ["Ekibimiz yazılı olarak iletsin", "Kesinleştirmeden söylemek istemem"]
