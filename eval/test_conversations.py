@@ -497,6 +497,7 @@ def test_destek_34_43_rules_in_both_teams() -> None:
     for system in (cv.ANALYSIS_SYSTEM, cv.ANALYSIS_SYSTEM_ELDE):
         assert "Bütçe ve sermaye (B06, B10)" in system
         assert "Süren takip:" in system
+        assert "bu\n  soru yüzünden en fazla 2'dir (musaitlik kuralı)" in system
         assert "Müşterinin elindeki dış engel" in system
         assert "Piyasa kıyası fiyat itirazı değildir" in system
         assert "Katalog dışı ürün:" in system

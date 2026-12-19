@@ -1074,7 +1074,9 @@ Puanlama ("sonar"):
 - Süren takip: müşteri temsilciyi zaten tanıyorsa (aynı temsilciyle son günlerde konuştu,
   WhatsApp'tan yazışıyor, aramayı bekliyor) ve açılış önceki konuşmaya bağlanıyorsa adı ve
   Rexven'i yeniden söylememek hata değildir: B01'i puanlama, açılışı B35'te puanla; "dogrusu"nda
-  tanıtım cümlesi önerme. Takip görüşmesinde keşif davranışlarını (B03, B04, B05) yalnız müşteri
+  tanıtım cümlesi önerme. Temsilci yine de "müsait misiniz / uygun musunuz" diye sorduysa B01 bu
+  soru yüzünden en fazla 2'dir (musaitlik kuralı); "dogrusu" tanıtım değil, önceki konuşmaya
+  bağlanan açılış sorusudur. Takip görüşmesinde keşif davranışlarını (B03, B04, B05) yalnız müşteri
   durumuyla ilgili yeni bir bilgi verdiğinde puanla; müşterinin Rexven'i özetleyip doğrulatması
   ("sizi biraz inceledim, şunu yapıyorsunuz galiba") keşif fırsatı değildir.
 - Müşterinin elindeki dış engel (pasaport, şirket, banka hesabı): B34'te o işin bitiş tarihini
