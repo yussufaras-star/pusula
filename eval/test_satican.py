@@ -307,3 +307,19 @@ def test_voice_token_needs_key(monkeypatch):
     monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
     with pytest.raises(LookupError):
         satican_ses.conversation_token()
+
+
+def test_call_latency_skips_opening_and_summarizes():
+    from pusula import satican_ses
+
+    def turn(role, t, sec=None):
+        m = {"metrics": {satican_ses.LATENCY_METRIC: {"elapsed_time": sec}}} if sec is not None else None
+        return {"role": role, "time_in_call_secs": t, "conversation_turn_metrics": m}
+
+    detail = {"conversation_id": "c1", "transcript": [turn("agent", 0, 0.07), turn("user", 3), turn("agent", 5, 1.42),
+                                                     turn("user", 9), turn("agent", 11, 0.8), turn("agent", 14, 2.31)],
+              "metadata": {"start_time_unix_secs": 100, "call_duration_secs": 20,
+                           "charging": {"llm_usage": {"irreversible_generation": {"model_usage": {"claude-sonnet-5-5": {}}}}}}}
+    s = satican_ses.call_latency(detail)
+    assert s["cevaplar"] == [1.42, 0.8, 2.31] and s["medyan"] == 1.42 and s["en_uzun"] == 2.31
+    assert s["hizli_oran"] == 0.33 and s["model"] == "claude-sonnet-5-5"

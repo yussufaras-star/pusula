@@ -270,6 +270,7 @@ function VoiceTry() {
   const [lines, setLines] = useState<Line[]>([]);
   const [convId, setConvId] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [callsKey, setCallsKey] = useState(0);
   const session = useRef<Session | null>(null);
 
   const start = async () => {
@@ -289,6 +290,8 @@ function VoiceTry() {
           setStatus("kapalı");
           setSpeaking(false);
           session.current = null;
+          // ElevenLabs görüşmeyi birkaç saniyede kapatır; süreler ondan sonra okunur.
+          window.setTimeout(() => setCallsKey((k) => k + 1), 6000);
         },
         onModeChange: ({ mode }) => setSpeaking(mode === "speaking"),
         onMessage: ({ message, role }) =>
@@ -310,7 +313,7 @@ function VoiceTry() {
   return (
     <section className="card">
       <div className="card-head">
-        <h2>Sesli dene</h2>
+        <h2>SatıCan'la Görüş</h2>
         <span className="hint">
           SatıCan sizi ücretsiz Etsy eğitimine kaydolmuş biri gibi arar; müşteri rolünü siz oynarsınız · kulaklık önerilir
         </span>
@@ -320,8 +323,9 @@ function VoiceTry() {
           <button className="btn sm" disabled={status === "bağlanıyor"} onClick={stop}>Görüşmeyi bitir</button>
         )}
       </div>
-      {status !== "kapalı" || lines.length || msg ? (
-        <div className="card-body">
+      <div className="card-body">
+        {status !== "kapalı" || lines.length || msg ? (
+          <>
           <div className="sc-now">
             <strong>
               {status === "bağlanıyor" ? "Bağlanıyor…" : status === "açık" ? (speaking ? "SatıCan konuşuyor" : "Sizi dinliyor") : "Görüşme bitti"}
@@ -336,9 +340,69 @@ function VoiceTry() {
             </div>
           ) : null}
           {msg ? <div className="banner">{msg}</div> : null}
-        </div>
-      ) : null}
+          </>
+        ) : null}
+        <CallTimes key={callsKey} />
+      </div>
     </section>
+  );
+}
+
+type Call = {
+  id: string;
+  model: string | null;
+  baslangic: number | null;
+  sure_sn: number | null;
+  cevaplar: number[];
+  medyan: number | null;
+  en_uzun: number | null;
+  hizli_oran: number | null;
+  maliyet_usd: number | null;
+};
+
+const sec = (v: number) => `${v.toLocaleString("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} sn`;
+const callWhen = (unix: number) =>
+  new Date(unix * 1000).toLocaleString("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+// Cevap süresi: müşteri sustuktan SatıCan'ın ilk sesine kadar, ElevenLabs'in her cevap için ölçtüğü değer.
+function CallTimes() {
+  const { data, error } = usePolling<{ calls: Call[]; iyi: number; orta: number }>("/api/satican/agent/calls", 0);
+  if (error) return <div className="muted">Cevap süreleri okunamadı: {error.message}</div>;
+  if (!data) return <div className="muted">Cevap süreleri yükleniyor…</div>;
+  const tone = (v: number | null) => (v == null ? "neutral" : v <= data.iyi ? "good" : v <= data.orta ? "warning" : "critical");
+  const all = data.calls.flatMap((c) => c.cevaplar).sort((a, b) => a - b);
+  return (
+    <div className="sc-calls">
+      <h3>
+        Cevap süreleri
+        {all.length ? (
+          <span className="muted"> · son {data.calls.length} görüşmede ortanca {sec(all[Math.floor(all.length / 2)])}, hedef {sec(data.iyi)} altı</span>
+        ) : null}
+      </h3>
+      {data.calls.length ? (
+        <table className="board">
+          <thead>
+            <tr><th>Ne zaman</th><th>Süre</th><th>Model</th><th>Ortanca</th><th>En uzun</th><th>1 sn altı</th><th>Her cevap</th><th>Maliyet</th></tr>
+          </thead>
+          <tbody>
+            {data.calls.map((c) => (
+              <tr key={c.id} title={c.id}>
+                <td>{c.baslangic ? callWhen(c.baslangic) : "-"}</td>
+                <td>{c.sure_sn != null ? `${Math.floor(c.sure_sn / 60)}:${String(c.sure_sn % 60).padStart(2, "0")}` : "-"}</td>
+                <td>{c.model ?? "-"}</td>
+                <td><span className={`badge ${tone(c.medyan)}`}>{c.medyan != null ? sec(c.medyan) : "-"}</span></td>
+                <td>{c.en_uzun != null ? sec(c.en_uzun) : "-"}</td>
+                <td>{c.hizli_oran != null ? `%${Math.round(c.hizli_oran * 100)}` : "-"}</td>
+                <td className="wrap">{c.cevaplar.map((v) => v.toLocaleString("tr-TR", { maximumFractionDigits: 1 })).join(" · ") || "-"}</td>
+                <td>{c.maliyet_usd != null ? `${c.maliyet_usd.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} $` : "-"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <div className="muted">Henüz görüşme yok.</div>
+      )}
+    </div>
   );
 }
 
