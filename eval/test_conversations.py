@@ -477,7 +477,7 @@ def test_product_mastery_rule_in_both_teams() -> None:
 
 
 def test_installment_bank_and_package_rules_in_both_teams() -> None:
-    # Destek #44–48 (19 Aralık 2026): bütçeye göre ödeme planı yok (kartla 6 taksite kadar), bankayı
+    # Destek #44–48 (19 Aralık 2026): bütçeye göre ödeme planı yok (taksit yalnız kartla), bankayı
     # bilemeyiz ("netleştirip dönüyorum" tutulamaz), yeni başlayana Premium, doğrusu aynı anı düzeltir.
     for system in (cv.ANALYSIS_SYSTEM, cv.ANALYSIS_SYSTEM_ELDE):
         assert "Ödeme planı müşterinin bütçesine göre kurulmaz" in system
@@ -492,8 +492,8 @@ def test_installment_bank_and_package_rules_in_both_teams() -> None:
 
 def test_destek_34_43_rules_in_both_teams() -> None:
     # Destek #34–43 (19 Aralık 2026): bütçe paket mi sermaye mi (yöneticinin kararı: yeni başlayana
-    # Premium + 6 taksit), süren takipte tanıtım ve keşif, dış engel, piyasa kıyası, katalog dışı
-    # ürün, sert müşteri, hedef dışıya mentorluk sözü, 12 taksit ve rakam tanıma hatası.
+    # Premium + kartla taksit), süren takipte tanıtım ve keşif, dış engel, piyasa kıyası, katalog dışı
+    # ürün, sert müşteri, hedef dışıya mentorluk sözü, taksit sayısı ve rakam tanıma hatası.
     for system in (cv.ANALYSIS_SYSTEM, cv.ANALYSIS_SYSTEM_ELDE):
         assert "Bütçe ve sermaye (B06, B10)" in system
         assert "Süren takip:" in system
@@ -503,8 +503,18 @@ def test_destek_34_43_rules_in_both_teams() -> None:
         assert "Katalog dışı ürün:" in system
         assert "Sert ya da sabırsız müşteri:" in system
         assert "mentorluk ya da danışmanlık vaat etmesi B12 hatasıdır" in system
-        assert '"12\n  taksite kadar"' in system
         assert "Rakamları da bozar" in system
+
+
+def test_taksit_sayisi_karta_gore_degisir() -> None:
+    # 19 Aralık 2026 (yönetici): kartta en fazla kaç taksit çıkacağı bilinmez, karta göre değişir.
+    # #449/#450'deki "en fazla 6" kuralı kalktı; doğrusu sayı vermez, temsilcinin sayısı hata sayılmaz.
+    for system in (cv.ANALYSIS_SYSTEM, cv.ANALYSIS_SYSTEM_ELDE):
+        assert "en fazla kaç\n    taksit çıkacağı bilinmez" in system
+        assert "6 taksite kadar," not in system
+        assert "en\n    fazla 6" not in system
+        assert "6'dan fazla taksit" not in system
+        assert "yalnız bu yüzden B12 hatası" in system
 
 
 def test_kart_baskasindaysa_crm_notu_beklenmez() -> None:
