@@ -59,7 +59,7 @@ BEHAVIORS: dict[str, dict[str, str]] = {
     "B09": {
         "dim": "K1",
         "name": "Satın alma zamanını öğrenme",
-        "def": "Ne zaman başlamak istediğini ve ilk satış için zaman beklentisini netleştirir."
+        "def": "Ne zaman başlamak istediğini ve ilk satış için zaman beklentisini netleştirir; ikisini ayrı sorularla, cevabı dinleyerek sorar."
     },
     "B10": {
         "dim": "K2",
