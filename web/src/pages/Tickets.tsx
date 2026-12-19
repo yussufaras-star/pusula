@@ -157,7 +157,8 @@ function ShotPicker({ shots, onRemove }: { shots: Shot[]; onRemove: (i: number) 
   return (
     <div className="ticket-shots">
       {shots.map((s, i) => (
-        <figure key={s.url}>
+        // Aynı görsel iki kez yapıştırılabilir; anahtar sıradan.
+        <figure key={i}>
           <img src={s.url} alt={`Eklenen görsel ${i + 1}`} />
           <button type="button" aria-label="Görseli kaldır" onClick={() => onRemove(i)}>
             ×
@@ -238,7 +239,10 @@ function NewTicket({ pages, onDone }: { pages: string[]; onDone: (t: Ticket) => 
     <div className="card">
       <div className="card-head">
         <h2>Yeni talep</h2>
-        <span className="hint">Ekran görüntülerini açıklama kutusuna yapıştırabilirsiniz (Ctrl+V), en çok {MAX_IMAGES} görsel</span>
+        <span className="hint">
+          Birden fazla ekran görüntüsü ekleyebilirsiniz: Ctrl+V ile art arda yapıştırın ya da dosya seçerken birkaçını
+          birlikte işaretleyin (en çok {MAX_IMAGES})
+        </span>
       </div>
       <div className="card-body ticket-form" onPaste={onPaste}>
         <div className="ticket-row">
@@ -293,19 +297,26 @@ function NewTicket({ pages, onDone }: { pages: string[]; onDone: (t: Ticket) => 
         <ShotPicker shots={shots} onRemove={(i) => setShots((prev) => prev.filter((_, j) => j !== i))} />
         {failure ? <div className="banner error">{failure}</div> : null}
         <div className="ticket-row">
-          <label className="btn">
-            Ekran görüntüsü ekle
-            <input
-              type="file"
-              accept="image/*"
-              multiple
-              hidden
-              onChange={(e) => {
-                void attach(imageFiles(e.target.files));
-                e.target.value = "";
-              }}
-            />
-          </label>
+          {shots.length < MAX_IMAGES ? (
+            <label className="btn">
+              {shots.length ? "Bir görsel daha ekle" : "Ekran görüntüsü ekle"}
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                onChange={(e) => {
+                  void attach(imageFiles(e.target.files));
+                  e.target.value = "";
+                }}
+              />
+            </label>
+          ) : null}
+          {shots.length ? (
+            <span className="hint">
+              {shots.length}/{MAX_IMAGES} görsel
+            </span>
+          ) : null}
           <button className="btn primary" disabled={!ready || busy} onClick={submit}>
             {busy ? "Gönderiliyor…" : "Talebi gönder"}
           </button>
@@ -471,7 +482,7 @@ function TicketView({ id, staff, mine, onChanged }: { id: number; staff: boolean
         <div className="ticket-actions">
           {data.images.length + shots.length < MAX_IMAGES ? (
             <label className="btn">
-              Görsel ekle
+              {shots.length ? "Bir görsel daha ekle" : "Görsel ekle"}
               <input
                 type="file"
                 accept="image/*"
