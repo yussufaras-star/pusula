@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+import httpx
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 
-from pusula import satican
+from pusula import satican, satican_ses
 from pusula.panel_auth import AuthUser
 from pusula.panel_perms import SATICAN
 from pusula.web.auth import need
 
 router = APIRouter(prefix="/api/satican", dependencies=[Depends(need(SATICAN))])
+log = logging.getLogger(__name__)
 
 
 class KnowledgeBody(BaseModel):
@@ -78,28 +81,47 @@ def create(body: KnowledgeBody, user: AuthUser = Depends(need(SATICAN))) -> Any:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _sync_agent() -> None:
+    # Beyin değişince ses ajanı da güncellenir; hata panel işlemini bozmaz, her sabahki eşitleme yakalar.
+    try:
+        satican_ses.sync_agent()
+    except Exception:  # noqa: BLE001
+        log.exception("SatıCan ses ajanı eşitlenemedi")
+
+
+@router.post("/agent/sync")
+def agent_sync() -> Any:
+    try:
+        return satican_ses.sync_agent()
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"ElevenLabs: {exc}") from exc
+
+
 @router.patch("/knowledge/{item_id}")
-def update(item_id: int, body: KnowledgeBody) -> Any:
+def update(item_id: int, body: KnowledgeBody, tasks: BackgroundTasks) -> Any:
     try:
         satican.update_knowledge(item_id, **body.model_dump())
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except LookupError as exc:
         raise HTTPException(status_code=404, detail="Bilgi bulunamadı") from exc
+    tasks.add_task(_sync_agent)
     return {"ok": True}
 
 
 @router.post("/knowledge/approve")
-def approve(body: ApproveBody) -> Any:
+def approve(body: ApproveBody, tasks: BackgroundTasks) -> Any:
+    tasks.add_task(_sync_agent)
     return {"approved": satican.approve(body.ids)}
 
 
 @router.delete("/knowledge/{item_id}")
-def remove(item_id: int) -> Any:
+def remove(item_id: int, tasks: BackgroundTasks) -> Any:
     try:
         satican.remove_knowledge(item_id)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail="Bilgi bulunamadı") from exc
+    tasks.add_task(_sync_agent)
     return {"ok": True}
 
 

@@ -278,3 +278,24 @@ def test_style_issues_only_in_satican_turns():
     asked = satican.style_issues("Müşteri: Bunları bana yazılı gönderir misiniz?\n"
                                  "Temsilci: Tabii, ekibimiz yazılı olarak iletsin.")
     assert asked == []
+
+
+def test_voice_agent_prompt_and_config():
+    from pusula import satican_ses
+
+    rows = [{"section": "urun", "title": "Ürün", "body": "Premium bilgisi", "status": "onayli"}]
+    prompt = satican_ses.agent_prompt(rows, today=date(2026, 12, 19))
+    assert prompt.startswith("## Telefon görüşmesi") and prompt.index("en çok bir soru") < prompt.index("Premium bilgisi")
+    cfg = satican_ses.agent_config(prompt)
+    conv = cfg["conversation_config"]
+    assert conv["agent"]["prompt"]["prompt"] == prompt and conv["agent"]["language"] == "tr"
+    assert "yapay zekâyım" in conv["agent"]["first_message"]
+    assert conv["tts"]["voice_id"] == satican.VOICE["voice_id"]
+    assert cfg["platform_settings"]["auth"]["enable_auth"] is True
+
+
+def test_voice_agent_sync_skips_without_key(monkeypatch):
+    from pusula import satican_ses
+
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    assert satican_ses.sync_agent()["eşitlendi"] is False
