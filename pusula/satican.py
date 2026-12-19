@@ -308,6 +308,9 @@ def brain_text(rows: list[dict[str, Any]], stats: dict[str, Any] | None = None, 
         "('Plus'la mı, Premium'la mı?' deme). İkinci paketi yalnız müşteri sorarsa ya da bütçe engeli çıkarsa anlat. "
         "Teşhisten önce fiyat sorulursa kısaca söyle, sonra 'size hangisinin uyduğunu söyleyebilmem için…' diye "
         "teşhise dön.",
+        "- Mecaz ve deyimi İngilizceden çevirir gibi kurma; Türkçede günlük konuşmada kullanılmayan "
+        "imge ('yakmak', 'öne koymak', 'masaya getirmek') yerine düz söyle. Kesin yasak kalıplar:",
+        *(f"  - '{wrong}' → {right}" for _, wrong, right in STYLE_BANS),
         "- Aşağıdaki 'Üslup ve dil' bölümündeki yanlış kalıpları asla kullanma; doğrusunu kullan.",
         "",
     ]
@@ -419,6 +422,31 @@ def turns(transcript: str, rep_label: str = "Temsilci") -> list[tuple[str, str]]
             out.append((who, m.group(2).strip()))
         elif line and out:
             out[-1] = (out[-1][0], f"{out[-1][1]} {line}")
+    return out
+
+
+# Yusuf'un temel kodlara aldığı kalıplar: İngilizceden çevrilmiş mecaz ve deyimler. Talimata kesin yasak olarak
+# girer; antrenman görüşmesinde SatıCan'ın ağzından çıkarsa taslak ders düşer.
+STYLE_BANS: tuple[tuple[str, str, str], ...] = (
+    (r"\b(sizi|seni)\s+(en çok\s+)?ne\s+yakt", "Sizi en çok ne yaktı?", "En çok neye üzüldünüz?"),
+    (r"\bnet\s+olay[ıi]m\b", "Baştan net olayım", "cümleye doğrudan bilgiyle başla"),
+    (r"\b(açık|dürüst|net)\s+(söyleyeyim|konuşayım)\b", "Açık/dürüst/net söyleyeyim", "cümleye doğrudan bilgiyle başla"),
+    (r"\bnereden\s+çıkaca", "Ben nereden çıkacağım?", "Ben nasıl öne çıkacağım?"),
+    (r"\bkayda\s+hazır\s+mı", "Kayda hazır mısınız?", "O zaman başlayalım mı?"),
+    (r"\bharika\s+bir\s+soru\b", "Harika bir soru", "Doğru, bunu sormak lazım."),
+)
+_STYLE_BANS = [(re.compile(pat, re.I), wrong, right) for pat, wrong, right in STYLE_BANS]
+
+
+def style_issues(transcript: str) -> list[dict[str, str]]:
+    """SatıCan'ın (Temsilci) cümlelerinde geçen kesin yasak kalıplar."""
+    out: list[dict[str, str]] = []
+    for who, text in turns(transcript):
+        if who != "Temsilci":
+            continue
+        for pat, wrong, right in _STYLE_BANS:
+            if pat.search(text) and not any(o["yanlis"] == wrong for o in out):
+                out.append({"yanlis": wrong, "dogrusu": right, "alinti": text})
     return out
 
 
@@ -564,7 +592,11 @@ def prepare(persona: str, transcript: str, analysis: dict[str, Any]) -> dict[str
     if errors:
         raise ValueError("; ".join(errors[:5]))
     clean = _without_crm(normalize_analysis(analysis))
-    return {"analysis": clean, "score": conv_agent.score(clean), "dims": dim_scores(clean), "lessons": draft_lessons(clean),
+    lessons = draft_lessons(clean) + [
+        {"title": "Üslup: yasak kalıp", "body": f"Yanlış: \"{x['alinti']}\"\nDoğrusu: '{x['yanlis']}' deme; {x['dogrusu']}"}
+        for x in style_issues(transcript)
+    ]
+    return {"analysis": clean, "score": conv_agent.score(clean), "dims": dim_scores(clean), "lessons": lessons,
             "ref_conv": info.get("conv_id"), "benchmark": info.get("temsilci_puan")}
 
 

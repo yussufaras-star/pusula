@@ -253,3 +253,16 @@ def test_style_section_comes_first():
     text = satican.brain_text(rows)
     assert "## Üslup ve dil" in text and text.index("nasıl öne çıkacağım") < text.index("Ürün bilgisi")
     assert "yanlış kalıpları asla kullanma" in text
+    assert "'Sizi en çok ne yaktı?' → En çok neye üzüldünüz?" in text
+
+
+def test_style_issues_only_in_satican_turns():
+    transcript = (
+        "Temsilci: Haklısınız. Sizi en çok ne yaktı: paranın gitmesi mi?\n"
+        "Müşteri: O zaman baştan net olayım, param yok.\n"
+        "Temsilci: O zaman baştan net olayım: biz satış garantisi vermiyoruz.\n"
+        "Temsilci: İnternet olayına girmeden önce en çok neye üzüldünüz?"
+    )
+    found = satican.style_issues(transcript)
+    assert [x["yanlis"] for x in found] == ["Sizi en çok ne yaktı?", "Baştan net olayım"]
+    assert found[1]["alinti"].startswith("O zaman baştan net olayım: biz")
