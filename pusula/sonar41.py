@@ -44,7 +44,7 @@ BEHAVIORS: dict[str, dict[str, str]] = {
     "B06": {
         "dim": "K1",
         "name": "Bütçe ve ödeme yöntemini netleştirme",
-        "def": "Bütçe aralığını ve ödeme planı beklentisini incitmeden öğrenir."
+        "def": "Bütçe aralığını ve nasıl ödemeyi düşündüğünü (tek çekim, kartla taksit, havale) incitmeden öğrenir; müşterinin tutarına göre ödeme planı varmış gibi sormaz."
     },
     "B07": {
         "dim": "K1",
@@ -289,7 +289,7 @@ _RETENTION: dict[str, tuple[str, str]] = {
     "B03": ("Müşterinin gündemini öğrenme", "Müşteri aradıysa nedenini, Rexven aradıysa müşterinin şu anki gündemini açık uçlu soruyla öğrenir."),
     "B04": ("Kullanım ve sonuç durumunu keşfetme", "Paneli, eğitimleri ve desteği ne kadar kullandığını, mağazasının durumunu, satış yapıp yapmadığını sorar."),
     "B05": ("Memnuniyeti ve takıldığı noktayı netleştirme", "Neyin işine yaradığını, nerede takıldığını ve önümüzdeki dönemdeki hedefini somut örneklerle ortaya çıkarır."),
-    "B06": ("Yenileme bütçesi ve ödeme yöntemini netleştirme", "Yenileme ya da üst paket için bütçesini ve ödeme planı beklentisini incitmeden öğrenir."),
+    "B06": ("Yenileme bütçesi ve ödeme yöntemini netleştirme", "Yenileme ya da üst paket için bütçesini ve nasıl ödemeyi düşündüğünü (tek çekim, kartla taksit, havale) incitmeden öğrenir; müşterinin tutarına göre ödeme planı varmış gibi sormaz."),
     "B07": ("Karar vericiyi ve süreci belirleme", "Yenileme kararını kimin, nasıl ve kiminle vereceğini öğrenir."),
     "B08": ("Alternatif arayışını öğrenme", "Başka bir program, tedarikçi, eğitim ya da mentorluk arayışı olup olmadığını sorar."),
     "B09": ("Yenileme zamanını netleştirme", "Üyeliğin bitişini ve müşterinin karar vereceği tarihi netleştirir."),

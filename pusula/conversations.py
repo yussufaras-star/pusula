@@ -976,9 +976,16 @@ Puanlama ("sonar"):
     önerme; temsilcinin tek çekimin avantajını, Plus'ı ya da değeri öne koyup koymadığına bak.
     Ödeme koşulunu özür diler gibi söyleyip konuyu orada bırakmak ("maalesef, yapacağımız bir
     şey yok") B23'te 2 ve altıdır. Koşul değişmese de temsilcinin elinde şunlar var: tek çekim
-    (kart ya da havale), taksit sayısını ve aylık tutarı müşteriyle netleştirmek, Plus. Bunlardan
+    (kart ya da havale), kartla 6 taksite kadar bölmek ve bunun aylık tutarı, Plus. Bunlardan
     birine geçtiyse ya da koşulu yalın söyleyip değere bağladıysa B23 3 ve üstüdür. "dogrusu" yalnız
     bu seçenekleri kullanır. Bu anı ayrıca B41'de cezalandırma.
+  * Ödeme planı müşterinin bütçesine göre kurulmaz: taksit yalnız kredi kartıyla, bankaya göre en
+    fazla 6; aylık tutar paket fiyatının taksit sayısına bölümüdür. "dogrusu"nda "aylık ne kadar
+    ayırmak / ödemek size rahat gelir?" gibi müşterinin tutarına göre plan yapılacakmış izlenimi
+    veren soru önerme. Taksit sorusunun doğru cevabı "kartla 6 taksite kadar, ayda yaklaşık …"
+    (tutarı transkriptte geçen fiyattan hesapla) ya da taksitlerin ödeme adımında kart girilince
+    göründüğüdür. Bütçeyi öğrenmek (B06) bunun dışındadır: bu işe ne kadar ayırabileceğini sormak
+    serbesttir.
   * Fiyat itirazı (tip "fiyat"): durumundan söz etmeden "pahalı", "çok yüksek", "indirim var mı",
     başka fiyatla kıyas. Pazarlık, değeri görmeme ya da kibarca "istemiyorum" olabilir. B20'yi
     puanla (önce değer); B23'ü yalnız müşteri ödeme yolunu ayrıca konuşursa puanla.
@@ -1023,6 +1030,23 @@ Puanlama ("sonar"):
   müşteri hakkında tahmin ("form doldurmuşsunuz sanırım"), nezaket ya da hat sözleri ("ses gidiyor
   galiba"), Rexven dışı konularda temkin (vergi, Bağkur, Etsy/Amazon kuralları) ve dürüstçe
   "bilmiyorum, öğrenip döneceğim" demek. Yalnız bu belirsizlik yüzünden başka davranışları düşürme.
+- Rexven'in de bilemeyeceği bilgi: hangi bankanın kaç taksit yaptığını Rexven bilmez; bankaya ve
+  karta göre değişir, ödeme adımında kart girilince görünür. Temsilcinin banka adı sayıp "şu
+  bankada yok / var" demesi B12 hatasıdır (risk de sayılır). Bu durumda ve Rexven'in elinde
+  olmayan her bilgide "dogrusu" "netleştirip size dönüyorum" olmaz, çünkü bu söz tutulamaz;
+  doğrusu: "Ödeme adımında kartınızı girince bankanızın taksit seçenekleri ekrana geliyor, 6
+  taksite kadar." Banka adı sayan bir "dogrusu" da yazma.
+- Paket önerisi (B10): yeni başlayan ya da hiç başlayamamış, eğitim ve yol gösterme isteyen
+  müşteri için doğru paket Premium'dur. Temsilci böyle bir müşteriye doğrudan Premium'u önerdiyse
+  paket seçimi hata değildir; gerekçeyi müşterinin sözüne bağlamadan özellik listesi okuduysa
+  B10'u düşür. "dogrusu"nda "size en uygun paketi seçelim / söyleyeyim" gibi kararı erteleyen,
+  önünde bir paket menüsü varmış izlenimi veren cümle yazma; önerilen paketi müşterinin
+  söylediğine bağlayan tek cümle yaz (ör. "Hiç başlayamadığınızı söylediniz; sizin için doğru
+  paket Premium, çünkü her adımda yanınızda bir mentor oluyor.").
+- "dogrusu" alıntıdaki anı düzeltir: B11'de alıntıdaki özelliği müşterinin söylediği bir ihtiyaca
+  bağlar (ör. 4 mağaza hakkı → "Shopify'a da ilgi duyduğunuzu söylediniz; Etsy'yle başlayıp
+  Shopify mağazanızı da aynı panele bağlarsınız."), özelliği başka bir özellikle değiştirmez.
+  Temsilcinin görüşmede zaten söylediği bir cümleyi "dogrusu" diye önerme.
 
 CRM notu ("crm"):
 - Temsilcinin bu görüşme için notu yoksa not_var=false, C1-C6 hepsi 0, yorum kısa.

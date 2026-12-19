@@ -476,6 +476,20 @@ def test_product_mastery_rule_in_both_teams() -> None:
     assert "ürün hakimiyeti" in sonar41.BEHAVIORS["B12"]["name"]
 
 
+def test_installment_bank_and_package_rules_in_both_teams() -> None:
+    # Destek #44–48 (19 Aralık 2026): bütçeye göre ödeme planı yok (kartla 6 taksite kadar), bankayı
+    # bilemeyiz ("netleştirip dönüyorum" tutulamaz), yeni başlayana Premium, doğrusu aynı anı düzeltir.
+    for system in (cv.ANALYSIS_SYSTEM, cv.ANALYSIS_SYSTEM_ELDE):
+        assert "Ödeme planı müşterinin bütçesine göre kurulmaz" in system
+        assert "hangi bankanın kaç taksit yaptığını Rexven bilmez" in system
+        assert "Paket önerisi (B10)" in system
+        assert '"dogrusu" alıntıdaki anı düzeltir' in system
+        assert "taksit sayısını ve aylık tutarı müşteriyle netleştirmek" not in system
+    for team in (cv.EDINME, cv.ELDE):
+        _, behaviors, _ = sonar41.framework(team)
+        assert "ödeme planı beklentisi" not in behaviors["B06"]["def"]
+
+
 def test_kart_baskasindaysa_crm_notu_beklenmez() -> None:
     """Destek #29: satıştan sonra kart başka birime geçer; temsilci nota erişemez."""
     raw = {"analiz_edilebilir": True, "musaitlik": {}, "crm": {"not_var": False},
