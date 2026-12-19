@@ -358,6 +358,10 @@ type Call = {
   en_uzun: number | null;
   hizli_oran: number | null;
   maliyet_usd: number | null;
+  puanlanir: boolean;
+  oturum: number | null;
+  sonar: number | null;
+  ders: number | null;
 };
 
 const sec = (v: number) => `${v.toLocaleString("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} sn`;
@@ -382,7 +386,7 @@ function CallTimes() {
       {data.calls.length ? (
         <table className="board">
           <thead>
-            <tr><th>Ne zaman</th><th>Süre</th><th>Model</th><th>Ortanca</th><th>En uzun</th><th>1 sn altı</th><th>Her cevap</th><th>Maliyet</th></tr>
+            <tr><th>Ne zaman</th><th>Süre</th><th>Model</th><th>Ortanca</th><th>En uzun</th><th>1 sn altı</th><th>Her cevap</th><th>SONAR-41</th><th>Maliyet</th></tr>
           </thead>
           <tbody>
             {data.calls.map((c) => (
@@ -394,6 +398,11 @@ function CallTimes() {
                 <td>{c.en_uzun != null ? sec(c.en_uzun) : "-"}</td>
                 <td>{c.hizli_oran != null ? `%${Math.round(c.hizli_oran * 100)}` : "-"}</td>
                 <td className="wrap">{c.cevaplar.map((v) => v.toLocaleString("tr-TR", { maximumFractionDigits: 1 })).join(" · ") || "-"}</td>
+                <td>
+                  {c.oturum != null ? (
+                    <>{c.sonar != null ? <strong>{c.sonar.toLocaleString("tr-TR", { maximumFractionDigits: 1 })}</strong> : "-"}{c.ders ? <span className="muted"> · {c.ders} ders onayda</span> : null}</>
+                  ) : c.puanlanir ? <span className="badge neutral">puanlanacak</span> : <span className="muted">kısa</span>}
+                </td>
                 <td>{c.maliyet_usd != null ? `${c.maliyet_usd.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} $` : "-"}</td>
               </tr>
             ))}
@@ -402,6 +411,9 @@ function CallTimes() {
       ) : (
         <div className="muted">Henüz görüşme yok.</div>
       )}
+      <div className="muted">
+        Her görüşme SONAR-41 ile puanlanır; hatalar Bilgi sekmesine taslak ders olarak düşer. Doğrusunu düzeltip onayladığınız ders beyne girer, onaysız hiçbir şey girmez.
+      </div>
     </div>
   );
 }

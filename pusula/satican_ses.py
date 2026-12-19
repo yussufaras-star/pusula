@@ -128,11 +128,33 @@ def call_latency(detail: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def transcript_text(detail: dict[str, Any]) -> str:
+    """ElevenLabs görüşmesi → antrenmanla aynı biçim ("Temsilci:" SatıCan, "Müşteri:" karşı taraf)."""
+    lines = []
+    for t in detail.get("transcript") or []:
+        text = " ".join((t.get("message") or "").split())
+        if text:
+            lines.append(f"{'Temsilci' if t.get('role') == 'agent' else 'Müşteri'}: {text}")
+    return "\n".join(lines)
+
+
+# Müşteri en az bu kadar konuşmadıysa (deneme açılıp kapandıysa) puanlanmaz.
+MIN_CUSTOMER_TURNS = 3
+
+
+def spoken_turns(detail: dict[str, Any]) -> int:
+    """Müşterinin sesle konuştuğu tur sayısı; yazıyla yapılan teknik denemeler (source_medium=text) sayılmaz."""
+    return sum(1 for t in detail.get("transcript") or []
+               if t.get("role") == "user" and (t.get("message") or "").strip() and t.get("source_medium") != "text")
+
+
 def recent_calls(limit: int = 15) -> list[dict[str, Any]]:
-    """Ajanın son görüşmeleri ve cevap süreleri (en yeni önce)."""
+    """Ajanın son görüşmeleri: cevap süreleri, metin ve SONAR-41 puanı (puanlandıysa); en yeni önce."""
     key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
     if not key:
         raise LookupError("ELEVENLABS_API_KEY yok")
+    graded = {s["persona"][len(satican.VOICE_PERSONA):]: s for s in satican.load_sessions(500)
+              if s["persona"].startswith(satican.VOICE_PERSONA)}
     with httpx.Client(base_url=API, headers={"xi-api-key": key}, timeout=20) as c:
         r = c.get("/v1/convai/conversations", params={"agent_id": AGENT_ID, "page_size": limit})
         r.raise_for_status()
@@ -140,8 +162,19 @@ def recent_calls(limit: int = 15) -> list[dict[str, Any]]:
         for conv in r.json().get("conversations") or []:
             d = c.get(f"/v1/convai/conversations/{conv['conversation_id']}")
             d.raise_for_status()
-            out.append({**call_latency(d.json()), "maliyet_usd": round(conv.get("cost_fiat") or 0, 2)})
+            detail = d.json()
+            text = transcript_text(detail)
+            s = graded.get(conv["conversation_id"])
+            out.append({**call_latency(detail), "maliyet_usd": round(conv.get("cost_fiat") or 0, 2), "metin": text,
+                        "puanlanir": spoken_turns(detail) >= MIN_CUSTOMER_TURNS,
+                        "oturum": s["id"] if s else None, "sonar": float(s["score"]) if s and s["score"] is not None else None,
+                        "ders": s["lessons"] if s else None})
     return out
+
+
+def pending_calls(limit: int = 50) -> list[dict[str, Any]]:
+    """Puanlanacak sesli görüşmeler: bitmiş, müşteri yeterince konuşmuş, henüz kaydedilmemiş."""
+    return [c for c in recent_calls(limit) if c["puanlanir"] and c["oturum"] is None]
 
 
 if __name__ == "__main__":

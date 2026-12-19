@@ -414,6 +414,8 @@ def remove_knowledge(item_id: int) -> None:
 # --- gerçek müşteri senaryoları -----------------------------------------------------------
 
 REAL = "gercek:"
+# Panelden yapılan sesli görüşme: "sesli:<ElevenLabs görüşme no>"; müşteri rolünü yönetici ya da ekip oynar.
+VOICE_PERSONA = "sesli:"
 REAL_MIN_SEC = 300
 SOLD_DAYS = 14
 _TURN = re.compile(r"^(Konuşmacı \d+|Temsilci|Müşteri):\s*(.*)$")
@@ -560,6 +562,9 @@ def persona_info(persona: str) -> dict[str, Any]:
     """Hazır müşteri tipi ya da "gercek:<id>" gerçek müşteri senaryosu."""
     if persona in PERSONAS:
         return PERSONAS[persona]
+    if persona.startswith(VOICE_PERSONA) and len(persona) > len(VOICE_PERSONA):
+        return {"ad": "Sesli görüşme (panel)", "durum": "müşteri rolünü yönetici ya da ekip oynadı, gerçek sesli görüşme",
+                "tur": "SatıCan sesli görüşmesi, müşteri rolünde ekip"}
     if persona.startswith(REAL) and persona[len(REAL):].isdigit():
         with connect() as conn:
             rows = _real_rows(conn, conv_id=int(persona[len(REAL):]))
@@ -575,7 +580,7 @@ def grading_prompt(persona: str, transcript: str, info: dict[str, Any] | None = 
     """Deneme görüşmesinin SONAR-41 analiz girdisi (temsilcilerin görüşmeleriyle aynı biçim)."""
     p = info or persona_info(persona)
     return "\n".join([
-        "Tür: Telefon görüşmesi (giden) · SatıCan antrenmanı, sanal müşteri",
+        f"Tür: Telefon görüşmesi (giden) · {p.get('tur', 'SatıCan antrenmanı, sanal müşteri')}",
         "Temsilci: SatıCan",
         f"Müşteri: {p['ad']} ({p['durum']})",
         "Temsilcinin CRM'e girdiği sonuç: girilmemiş",
@@ -643,7 +648,7 @@ def save_session(persona: str, transcript: str, analysis: dict[str, Any], *, cre
              ready["ref_conv"], ready["benchmark"]),
         ).fetchone()[0]
         for lesson in ready["lessons"]:
-            add_knowledge(section="ders", title=lesson["title"], body=lesson["body"], source=f"antrenman #{session_id}",
+            add_knowledge(section="ders", title=lesson["title"], body=lesson["body"], source=f"{'sesli görüşme' if persona.startswith(VOICE_PERSONA) else 'antrenman'} #{session_id}",
                           origin_session=session_id, created_by=created_by, conn=conn)
         conn.commit()
     return {"id": session_id, "score": ready["score"], "lessons": len(ready["lessons"]), "benchmark": ready["benchmark"]}
