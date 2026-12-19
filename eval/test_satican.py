@@ -323,3 +323,18 @@ def test_call_latency_skips_opening_and_summarizes():
     s = satican_ses.call_latency(detail)
     assert s["cevaplar"] == [1.42, 0.8, 2.31] and s["medyan"] == 1.42 and s["en_uzun"] == 2.31
     assert s["hizli_oran"] == 0.33 and s["model"] == "claude-sonnet-5-5"
+
+
+def test_voice_transcript_and_persona():
+    from pusula import satican_ses
+
+    detail = {"transcript": [{"role": "agent", "message": "Merhaba, ben Can."}, {"role": "user", "message": " Fiyat  ne? "},
+                             {"role": "agent", "message": None}, {"role": "agent", "message": "Yirmi altı bin."}]}
+    assert satican_ses.transcript_text(detail) == "Temsilci: Merhaba, ben Can.\nMüşteri: Fiyat ne?\nTemsilci: Yirmi altı bin."
+    spoken = {"transcript": [{"role": "user", "message": "a", "source_medium": "audio"},
+                             {"role": "user", "message": "b", "source_medium": "text"}, {"role": "user", "message": "c"}]}
+    assert satican_ses.spoken_turns(spoken) == 2
+    info = satican.persona_info("sesli:conv_1")
+    assert "sesli" in satican.grading_prompt("sesli:conv_1", "Temsilci: a", info).split("\n")[0]
+    with pytest.raises(ValueError):
+        satican.persona_info("sesli:")

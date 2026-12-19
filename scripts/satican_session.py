@@ -5,6 +5,10 @@
         ilgili, dörtte biri satışla bitmiş müşteri; daha önce kullanılan gelmez. Her biri
         --persona gercek:<id> ile hazırlanır; SatıCan'ın puanı o müşteriyle konuşan temsilcinin
         puanıyla karşılaştırılır.
+    python scripts/satican_session.py sesli --out DIR
+        Panelden yapılan, henüz puanlanmamış sesli görüşmeler (SatıCan'la Görüş): DIR/<görüşme no>/transkript.txt
+        ve girdi.txt (hakem girdisi), DIR/hakem.md, DIR/schema.json. Her biri --persona sesli:<görüşme no>
+        ile check/save edilir; hatalar taslak ders olur, yönetici doğrusunu düzeltip onaylayınca beyne girer.
     python scripts/satican_session.py prepare --persona fiyat_soku --out DIR
         DIR/satican.md (SatıCan'ın talimatı: onaylı beyin + Pusula'dan canlı rakamlar + SONAR-41), DIR/musteri.md (sanal
         müşterinin rolü), DIR/hakem.md (temsilcilerle aynı SONAR-41 analiz talimatı),
@@ -125,6 +129,7 @@ def main() -> None:
     p = sub.add_parser("knowledge")
     p.add_argument("--file", required=True)
     sub.add_parser("personas")
+    sub.add_parser("sesli").add_argument("--out", required=True)
     for name in ("real", "blind"):
         p = sub.add_parser(name)
         p.add_argument("--n", type=int, default=6 if name == "real" else 10)
@@ -153,6 +158,25 @@ def main() -> None:
     if args.cmd == "blind":
         r = satican.new_round(args.n)
         print(f"Kör test turu {r['round']}: {r['items']} kesit; panelde SatıCan > Kör test'ten puanlanır.")
+        return
+    if args.cmd == "sesli":
+        from pusula import satican_ses
+
+        out = Path(args.out)
+        calls = satican_ses.pending_calls()
+        for c in calls:
+            d = out / c["id"]
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "transkript.txt").write_text(c["metin"], encoding="utf-8")
+            (d / "girdi.txt").write_text(satican.grading_prompt(f"{satican.VOICE_PERSONA}{c['id']}", c["metin"]),
+                                         encoding="utf-8")
+        if calls:
+            (out / "hakem.md").write_text(conversations.ANALYSIS_SYSTEM, encoding="utf-8")
+            (out / "schema.json").write_text(json.dumps(conversations.ANALYSIS_SCHEMA, ensure_ascii=False, indent=1),
+                                             encoding="utf-8")
+        for c in calls:
+            print(f"{satican.VOICE_PERSONA}{c['id']} · {c['sure_sn']} sn · ortanca cevap {c['medyan']} sn")
+        print(f"{len(calls)} sesli görüşme puanlanacak: {out}")
         return
     if args.cmd == "personas":
         for key, p in satican.PERSONAS.items():

@@ -39,3 +39,13 @@ Kurallar:
 - Yusuf "temel kodlara yaz" derse ya da kalıp çeviri kokan bir mecaz/deyimse, ayrıca pusula/satican.py'deki
   STYLE_BANS listesine (desen, yanlış, doğrusu) eklenir: talimatta kesin yasak olarak yazılır ve antrenman
   görüşmesinde SatıCan'ın ağzından çıkarsa prepare() otomatik taslak ders düşer.
+
+Sesli görüşmeler (SatıCan sayfası > SatıCan'la Görüş):
+- `python scripts/satican_session.py sesli --out DIR` puanlanmamış sesli görüşmeleri yazar (müşteri sesle en az
+  3 kez konuşmuş olmalı; yazıyla yapılan teknik denemeler gelmez). Her biri için alt ajan `DIR/hakem.md` talimatı ve
+  `DIR/schema.json` şemasıyla `DIR/<no>/girdi.txt`'i SONAR-41'e göre puanlar (hakem cömert olmasın); sonra
+  `check`/`save --persona sesli:<no> --transcript DIR/<no>/transkript.txt --analysis ...`.
+- Dersler yalnız taslak olur. Yusuf panelde "Düzenle" ile doğrusunu kendi cümlesiyle yazar, onaylayınca beyne
+  girer; onaysız hiçbir şey beyne girmez. Onaylanan ders ses ajanına kendiliğinden eşitlenir.
+- Yusuf "görüşmeleri puanla" derse ya da yeni sesli görüşme varsa bu akışı çalıştır, sonucu (puan, ders sayısı,
+  en önemli hata) kısa bildir.
