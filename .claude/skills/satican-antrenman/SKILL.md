@@ -36,3 +36,6 @@ Kurallar:
 - Yusuf'un her üslup düzeltmesi (sohbette, ses metninde, görüşmede) beyne kalıcı girer: "Üslup ve dil"
   bölümündeki (section "uslup") onaylı bilgiye "yanlış → doğrusu" satırı olarak eklenir. Yusuf'un kendi
   düzeltmesi onaylı sayılır; ayrı onay bekletme. Antrenmanda hakem bu listedeki kalıbı görürse hata sayar.
+- Yusuf "temel kodlara yaz" derse ya da kalıp çeviri kokan bir mecaz/deyimse, ayrıca pusula/satican.py'deki
+  STYLE_BANS listesine (desen, yanlış, doğrusu) eklenir: talimatta kesin yasak olarak yazılır ve antrenman
+  görüşmesinde SatıCan'ın ağzından çıkarsa prepare() otomatik taslak ders düşer.
