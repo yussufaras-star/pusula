@@ -98,6 +98,52 @@ def conversation_token() -> str:
     return r.json()["token"]
 
 
+# Cevap süresi: müşteri sustuktan SatıCan'ın ilk sesine kadar (ElevenLabs'in her cevap için ölçtüğü değer).
+LATENCY_METRIC = "convai_ttf_audio_since_silence"
+LATENCY_GOOD = 1.0
+LATENCY_OK = 2.0
+
+
+def call_latency(detail: dict[str, Any]) -> dict[str, Any]:
+    """Tek görüşmenin özeti; açılış cümlesi (müşteri konuşmadan) cevap süresine sayılmaz."""
+    lat = []
+    for t in detail.get("transcript") or []:
+        metrics = ((t.get("conversation_turn_metrics") or {}).get("metrics") or {})
+        sec = (metrics.get(LATENCY_METRIC) or {}).get("elapsed_time")
+        if t.get("role") == "agent" and sec is not None and (t.get("time_in_call_secs") or 0) > 0:
+            lat.append(round(sec, 2))
+    meta = detail.get("metadata") or {}
+    usage = ((((meta.get("charging") or {}).get("llm_usage") or {}).get("irreversible_generation") or {})
+             .get("model_usage") or {})
+    ordered = sorted(lat)
+    return {
+        "id": detail.get("conversation_id"),
+        "model": next(iter(usage), None),
+        "baslangic": meta.get("start_time_unix_secs"),
+        "sure_sn": meta.get("call_duration_secs"),
+        "cevaplar": lat,
+        "medyan": ordered[len(ordered) // 2] if ordered else None,
+        "en_uzun": ordered[-1] if ordered else None,
+        "hizli_oran": round(sum(x <= LATENCY_GOOD for x in lat) / len(lat), 2) if lat else None,
+    }
+
+
+def recent_calls(limit: int = 15) -> list[dict[str, Any]]:
+    """Ajanın son görüşmeleri ve cevap süreleri (en yeni önce)."""
+    key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
+    if not key:
+        raise LookupError("ELEVENLABS_API_KEY yok")
+    with httpx.Client(base_url=API, headers={"xi-api-key": key}, timeout=20) as c:
+        r = c.get("/v1/convai/conversations", params={"agent_id": AGENT_ID, "page_size": limit})
+        r.raise_for_status()
+        out = []
+        for conv in r.json().get("conversations") or []:
+            d = c.get(f"/v1/convai/conversations/{conv['conversation_id']}")
+            d.raise_for_status()
+            out.append({**call_latency(d.json()), "maliyet_usd": round(conv.get("cost_fiat") or 0, 2)})
+    return out
+
+
 if __name__ == "__main__":
     from dotenv import load_dotenv
 

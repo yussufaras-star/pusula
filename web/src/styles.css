@@ -7112,6 +7112,8 @@ section.ct-card .ct-manage {
 .sc-now .muted { flex-basis: 100%; }
 .sc-voice-log { margin-top: 10px; max-height: 320px; overflow-y: auto; border-top: 1px solid var(--border); padding-top: 8px; }
 .sc-voice-log p { margin: 6px 0; overflow-wrap: anywhere; }
+.sc-calls { margin-top: 14px; }
+.sc-calls h3 { font-size: 13px; margin: 0 0 8px; }
 @media (max-width: 720px) {
   .sc-road { flex-wrap: wrap; }
   .sc-step { flex: 1 1 calc(25% - 4px); }

@@ -99,6 +99,16 @@ def agent_token() -> Any:
         raise HTTPException(status_code=502, detail=f"ElevenLabs: {exc}") from exc
 
 
+@router.get("/agent/calls")
+def agent_calls() -> Any:
+    try:
+        return {"calls": satican_ses.recent_calls(), "iyi": satican_ses.LATENCY_GOOD, "orta": satican_ses.LATENCY_OK}
+    except LookupError as exc:
+        raise HTTPException(status_code=503, detail="ELEVENLABS_API_KEY Vercel'e eklenmeli") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"ElevenLabs: {exc}") from exc
+
+
 @router.post("/agent/sync")
 def agent_sync() -> Any:
     try:
