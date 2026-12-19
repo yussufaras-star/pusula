@@ -490,6 +490,22 @@ def test_installment_bank_and_package_rules_in_both_teams() -> None:
         assert "ödeme planı beklentisi" not in behaviors["B06"]["def"]
 
 
+def test_destek_34_43_rules_in_both_teams() -> None:
+    # Destek #34–43 (19 Aralık 2026): bütçe paket mi sermaye mi (yöneticinin kararı: yeni başlayana
+    # Premium + 6 taksit), süren takipte tanıtım ve keşif, dış engel, piyasa kıyası, katalog dışı
+    # ürün, sert müşteri, hedef dışıya mentorluk sözü, 12 taksit ve rakam tanıma hatası.
+    for system in (cv.ANALYSIS_SYSTEM, cv.ANALYSIS_SYSTEM_ELDE):
+        assert "Bütçe ve sermaye (B06, B10)" in system
+        assert "Süren takip:" in system
+        assert "Müşterinin elindeki dış engel" in system
+        assert "Piyasa kıyası fiyat itirazı değildir" in system
+        assert "Katalog dışı ürün:" in system
+        assert "Sert ya da sabırsız müşteri:" in system
+        assert "mentorluk ya da danışmanlık vaat etmesi B12 hatasıdır" in system
+        assert '"12\n  taksite kadar"' in system
+        assert "Rakamları da bozar" in system
+
+
 def test_kart_baskasindaysa_crm_notu_beklenmez() -> None:
     """Destek #29: satıştan sonra kart başka birime geçer; temsilci nota erişemez."""
     raw = {"analiz_edilebilir": True, "musaitlik": {}, "crm": {"not_var": False},
