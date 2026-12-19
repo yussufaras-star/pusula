@@ -308,6 +308,9 @@ def brain_text(rows: list[dict[str, Any]], stats: dict[str, Any] | None = None, 
         "('Plus'la mı, Premium'la mı?' deme). İkinci paketi yalnız müşteri sorarsa ya da bütçe engeli çıkarsa anlat. "
         "Teşhisten önce fiyat sorulursa kısaca söyle, sonra 'size hangisinin uyduğunu söyleyebilmem için…' diye "
         "teşhise dön.",
+        "- Tek seferde tek, sade soru sor; cevabı dinle, sonraki soruyu ondan sonra sor. Soruya seçenek listesi "
+        "ekleme ('…mi, …mi, yoksa …mi?'). 'Ne zaman başlamayı düşünüyorsunuz?' yeter; ardına 'İlk satışı ne "
+        "kadar sürede beklersiniz?' ekleme.",
         "- Mecaz ve deyimi İngilizceden çevirir gibi kurma; Türkçede günlük konuşmada kullanılmayan "
         "imge ('yakmak', 'öne koymak', 'masaya getirmek') yerine düz söyle. Kesin yasak kalıplar:",
         *(f"  - '{wrong}' → {right}" for _, wrong, right in STYLE_BANS),
@@ -439,6 +442,7 @@ STYLE_BANS: tuple[tuple[str, str, str], ...] = (
     (r"\bharika\s+bir\s+soru\b", "Harika bir soru", "Doğru, bunu sormak lazım."),
 )
 _STYLE_BANS = [(re.compile(pat, re.I), wrong, right) for pat, wrong, right in STYLE_BANS]
+MULTI_Q = "Tek seferde birden çok soru"
 
 
 def style_issues(transcript: str) -> list[dict[str, str]]:
@@ -450,6 +454,9 @@ def style_issues(transcript: str) -> list[dict[str, str]]:
         for pat, wrong, right in _STYLE_BANS:
             if pat.search(text) and not any(o["yanlis"] == wrong for o in out):
                 out.append({"yanlis": wrong, "dogrusu": right, "alinti": text})
+        if text.count("?") >= 2 and not any(o["yanlis"] == MULTI_Q for o in out):
+            out.append({"yanlis": MULTI_Q, "dogrusu": "tek, sade soru sor; cevabı dinle, sonrakini ondan sonra sor",
+                        "alinti": text})
     return out
 
 
