@@ -7110,6 +7110,8 @@ section.ct-card .ct-manage {
 .sc-date { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .sc-now { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
 .sc-now .muted { flex-basis: 100%; }
+.sc-voice-log { margin-top: 10px; max-height: 320px; overflow-y: auto; border-top: 1px solid var(--border); padding-top: 8px; }
+.sc-voice-log p { margin: 6px 0; overflow-wrap: anywhere; }
 @media (max-width: 720px) {
   .sc-road { flex-wrap: wrap; }
   .sc-step { flex: 1 1 calc(25% - 4px); }

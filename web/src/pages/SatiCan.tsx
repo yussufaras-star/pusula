@@ -159,6 +159,7 @@ export function SatiCanPage() {
       </div>
       {error ? <div className="banner">{error.message}</div> : null}
       {data ? <RoadmapCard roadmap={data.roadmap} refresh={refresh} /> : null}
+      {data ? <VoiceTry /> : null}
       {!data ? (
         <div className="empty">Yükleniyor…</div>
       ) : view === "bilgi" ? (
@@ -254,6 +255,89 @@ function RoadmapCard({ roadmap, refresh }: { roadmap: Roadmap; refresh: () => vo
         ) : null}
         {msg ? <div className="muted">{msg}</div> : null}
       </div>
+    </section>
+  );
+}
+
+type Line = { who: "SatıCan" | "Siz"; text: string };
+type Session = { endSession: () => Promise<void>; getId: () => string };
+
+// Sesli deneme: tarayıcı mikrofonla SatıCan'ın ElevenLabs ajanına bağlanır (WebRTC). Anahtar sunucuda kalır;
+// sayfa tek görüşmelik token alır. Kütüphane yalnız "Görüşmeyi başlat"a basılınca yüklenir.
+function VoiceTry() {
+  const [status, setStatus] = useState<"kapalı" | "bağlanıyor" | "açık">("kapalı");
+  const [speaking, setSpeaking] = useState(false);
+  const [lines, setLines] = useState<Line[]>([]);
+  const [convId, setConvId] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const session = useRef<Session | null>(null);
+
+  const start = async () => {
+    setMsg(null);
+    setLines([]);
+    setConvId(null);
+    setStatus("bağlanıyor");
+    try {
+      await navigator.mediaDevices.getUserMedia({ audio: true });
+      const { token } = await api<{ token: string }>("/api/satican/agent/token");
+      const { Conversation } = await import("@elevenlabs/client");
+      const conv = await Conversation.startSession({
+        conversationToken: token,
+        connectionType: "webrtc",
+        onConnect: () => setStatus("açık"),
+        onDisconnect: () => {
+          setStatus("kapalı");
+          setSpeaking(false);
+          session.current = null;
+        },
+        onModeChange: ({ mode }) => setSpeaking(mode === "speaking"),
+        onMessage: ({ message, role }) =>
+          setLines((prev) => [...prev, { who: role === "agent" ? "SatıCan" : "Siz", text: message }]),
+        onError: (message) => setMsg(message),
+      });
+      session.current = conv;
+      setConvId(conv.getId());
+    } catch (err) {
+      setStatus("kapalı");
+      setMsg(err instanceof ApiError ? err.message : err instanceof DOMException ? "Mikrofon izni verilmedi." : String(err));
+    }
+  };
+
+  const stop = async () => {
+    await session.current?.endSession();
+  };
+
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Sesli dene</h2>
+        <span className="hint">
+          SatıCan sizi ücretsiz Etsy eğitimine kaydolmuş biri gibi arar; müşteri rolünü siz oynarsınız · kulaklık önerilir
+        </span>
+        {status === "kapalı" ? (
+          <button className="btn sm primary" onClick={start}>Görüşmeyi başlat</button>
+        ) : (
+          <button className="btn sm" disabled={status === "bağlanıyor"} onClick={stop}>Görüşmeyi bitir</button>
+        )}
+      </div>
+      {status !== "kapalı" || lines.length || msg ? (
+        <div className="card-body">
+          <div className="sc-now">
+            <strong>
+              {status === "bağlanıyor" ? "Bağlanıyor…" : status === "açık" ? (speaking ? "SatıCan konuşuyor" : "Sizi dinliyor") : "Görüşme bitti"}
+            </strong>
+            {convId ? <span className="muted"> · görüşme {convId}</span> : null}
+          </div>
+          {lines.length ? (
+            <div className="sc-voice-log">
+              {lines.map((l, i) => (
+                <p key={i}><strong>{l.who}:</strong> {l.text}</p>
+              ))}
+            </div>
+          ) : null}
+          {msg ? <div className="banner">{msg}</div> : null}
+        </div>
+      ) : null}
     </section>
   );
 }

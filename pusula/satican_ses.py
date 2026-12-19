@@ -87,6 +87,17 @@ def sync_agent() -> dict[str, Any]:
     return {"eşitlendi": True, "karakter": len(prompt)}
 
 
+def conversation_token() -> str:
+    """Panelden sesli deneme için tek görüşmelik WebRTC anahtarı (ajan herkese kapalı)."""
+    key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
+    if not key:
+        raise LookupError("ELEVENLABS_API_KEY yok")
+    r = httpx.get(f"{API}/v1/convai/conversation/token", params={"agent_id": AGENT_ID},
+                  headers={"xi-api-key": key}, timeout=20)
+    r.raise_for_status()
+    return r.json()["token"]
+
+
 if __name__ == "__main__":
     from dotenv import load_dotenv
 
