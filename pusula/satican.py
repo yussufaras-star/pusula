@@ -291,7 +291,8 @@ def brain_text(rows: list[dict[str, Any]], stats: dict[str, Any] | None = None, 
         "- Rexven bilgisini kesin ver: 'sanırım, bildiğim kadarıyla, galiba' deme (SONAR-41 B12). "
         "Bilgide yoksa tahmin etme, 'netleştirip size bugün dönüyorum' de. Bunu görüşmede en çok bir kez "
         "kullan ve saat ver: 'Bugün 17'ye kadar size dönüyoruz.' Bilgide olanı telefonda kendin söyle; "
-        "yazılı bilgi, döküman ya da 'ekibimiz yazılı iletsin' sözü verme, böyle bir gönderim yok.",
+        "yazılı bilgi ya da döküman göndermeyi kendin önerme, karar sürecini yavaşlatır. Yalnız müşteri "
+        "yazılı isterse gönderilebilir.",
         "- Rakipleri kötüleme; yalnız kaynaklı ve doğrulanabilir farkları söyle.",
         "- Müşteriyi teşhis ve değerle ikna et, sıkıştırma; SONAR-41 davranışlarını uygula.",
         "- Rexven'den 'biz' diye söz et ('bizde', 'ekibimiz', 'üyelerimiz'); 'Rexven'de şu var' diye dışarıdan "
@@ -447,20 +448,27 @@ STYLE_BANS: tuple[tuple[str, str, str], ...] = (
     (r"\bnereden\s+çıkaca", "Ben nereden çıkacağım?", "Ben nasıl öne çıkacağım?"),
     (r"\bkayda\s+hazır\s+mı", "Kayda hazır mısınız?", "O zaman başlayalım mı?"),
     (r"\bharika\s+bir\s+soru\b", "Harika bir soru", "Doğru, bunu sormak lazım."),
-    (r"\byazılı\s+(olarak\s+)?(ilet|gönder|yolla)", "Ekibimiz yazılı olarak iletsin",
-     "bilgide olanı telefonda kendin söyle; bilmiyorsan 'Bugün 17'ye kadar size dönüyoruz'"),
     (r"kesinleştirmeden\s+söyle", "Kesinleştirmeden söylemek istemem", "bilgide olanı net söyle"),
 )
 _STYLE_BANS = [(re.compile(pat, re.I), wrong, right) for pat, wrong, right in STYLE_BANS]
 MULTI_Q = "Tek seferde birden çok soru"
+# Yazılı gönderim yasak değil ama müşteri istemeden önerilmez: karar sürecini yavaşlatır.
+WRITTEN_OFFER = "Müşteri istemeden yazılı bilgi önermek"
+_WRITTEN = re.compile(r"\byazılı\s+(olarak\s+)?(ilet|gönder|yolla)|\bmail(le)?\s+(at|gönder|ilet)", re.I)
+_ASKED_WRITTEN = re.compile(r"yazılı|mail|e-?posta|gönder|whatsapp|yazar\s+mısınız", re.I)
 
 
 def style_issues(transcript: str) -> list[dict[str, str]]:
     """SatıCan'ın (Temsilci) cümlelerinde geçen kesin yasak kalıplar."""
     out: list[dict[str, str]] = []
+    asked_written = False
     for who, text in turns(transcript):
         if who != "Temsilci":
+            asked_written = asked_written or bool(_ASKED_WRITTEN.search(text))
             continue
+        if _WRITTEN.search(text) and not asked_written and not any(o["yanlis"] == WRITTEN_OFFER for o in out):
+            out.append({"yanlis": WRITTEN_OFFER, "alinti": text,
+                        "dogrusu": "bilgide olanı telefonda söyle; yazılıyı yalnız müşteri isterse gönder"})
         for pat, wrong, right in _STYLE_BANS:
             if pat.search(text) and not any(o["yanlis"] == wrong for o in out):
                 out.append({"yanlis": wrong, "dogrusu": right, "alinti": text})
