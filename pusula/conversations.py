@@ -989,7 +989,10 @@ Puanlama ("sonar"):
   * Fiyat itirazı (tip "fiyat"): durumundan söz etmeden "pahalı", "çok yüksek", "indirim var mı",
     başka fiyatla kıyas. Pazarlık, değeri görmeme ya da kibarca "istemiyorum" olabilir. B20'yi
     puanla (önce değer); B23'ü yalnız müşteri ödeme yolunu ayrıca konuşursa puanla.
-  * Belirsizse fiyat itirazı say. Temsilcinin bahane ile gerçek engeli ayırmak için sorduğu soru
+  * Piyasa kıyası fiyat itirazı değildir: müşteri Rexven'in fiyatına tepki vermeden "piyasada
+    fiyatlar çok farklı", "birkaç yerden teklif alıyorum" diyorsa bilgi topluyordur; B20'yi
+    puanlama, anı B08'de (rakipleri öğrenme) değerlendir.
+  * Belirsizse (müşteri Rexven fiyatına tepki verdiyse) fiyat itirazı say. Temsilcinin bahane ile gerçek engeli ayırmak için sorduğu soru
     (ör. "Sizi düşündüren tutarın kendisi mi, yoksa yatırımın geri dönüşü mü?") B19'dur; sormadıysa
     B19'u düşük puanla.
   Aynı anı başka davranışlarda yeniden cezalandırma: kök hata bütçeyi erken öğrenmemekse bunu
@@ -1009,6 +1012,8 @@ Puanlama ("sonar"):
 - Konuşma tanıma özel adları bozar: başlıktaki müşteri adına sesçe yakın farklı yazımlar ("Aysel"
   → "Aslı", "Asya") temsilcinin hatası değildir; B02'yi ve başka davranışları bu yazımlarla
   düşürme. Anlamı bozuk ya da yarım kalmış bir cümleyi kesin bilgi diye risk sayma, alıntı yapma.
+  Rakamları da bozar: görüşmenin geri kalanıyla çelişen tek bir rakam ("58.000" ile "45.720",
+  müşterinin hemen ardından "1,5 ay" dediği "7,5 ay") tanıma hatasıdır; B12 ya da risk sayma.
 - Önceden verilmiş teklif: müşteri daha önce söz verilen ya da yöneticinin onayladığı bir indirimi
   veya teklifi soruyorsa (temsilci "yöneticimle görüştüm" der, önceki notta ya da görüşmede
   geçer) bu fiyat itirazı değildir ve temsilcinin onu teyit etmesi taviz değildir: bu an için B20
@@ -1018,7 +1023,9 @@ Puanlama ("sonar"):
   mağaza analizi ya da eğitim istediğini açıkça söylediyse hedef dışıdır: kapanış ve kayıp
   davranışlarını (B21, B22, B28, B29, B31, B38) puanlama; temsilcinin bu sınırı söyleyip kibarca
   kapatması hata değildir (B18'de cezalandırma). Keşif, sunum dili ve ilişki (K1, B41, B40)
-  her zamanki gibi puanlanır. "dogrusu"nda tedarik sistemi dışında danışmanlık önerme. Müşteri
+  her zamanki gibi puanlanır; fiyat itirazı (B20) puanlanmaz. Temsilcinin hedef dışı müşteriye
+  mentorluk ya da danışmanlık vaat etmesi B12 hatasıdır. "dogrusu"nda tedarik sistemi dışında
+  danışmanlık önerme. Müşteri
   Kamp gibi tedarikten bağımsız bir ürünü kendisi sorarsa onu kayda bağlamak beklenir (B29).
 - Ürün hakimiyeti (B12): temsilci Rexven'in kendi bilgisini (paket fiyatı ve içeriği, KDV, taksit,
   indirim, iade, mağaza sayısı, üretim ve kargo süresi, panel, entegrasyonlar, mentorluk, kamp)
@@ -1035,7 +1042,20 @@ Puanlama ("sonar"):
   bankada yok / var" demesi B12 hatasıdır (risk de sayılır). Bu durumda ve Rexven'in elinde
   olmayan her bilgide "dogrusu" "netleştirip size dönüyorum" olmaz, çünkü bu söz tutulamaz;
   doğrusu: "Ödeme adımında kartınızı girince bankanızın taksit seçenekleri ekrana geliyor, 6
-  taksite kadar." Banka adı sayan bir "dogrusu" da yazma.
+  taksite kadar." Banka adı sayan bir "dogrusu" da yazma. Temsilcinin 6'dan fazla taksit ("12
+  taksite kadar"), vade farksız taksit ya da yurt dışından ödemede KDV indirimi söylemesi de B12
+  hatasıdır ve "yanlis_bilgi" riskidir: yurt dışından ödemede KDV dahil tutarın döviz karşılığı
+  alınır.
+- Bütçe ve sermaye (B06, B10): müşteri bir tutar söylediğinde temsilci bunun paket için mi, yoksa
+  toplam sermaye mi (paket + ilk ürünler için cüzdana yükleme + varsa şirket kuruluşu) olduğunu
+  netleştirir. Netleştirmeden bütçeyi yetersiz bulup müşteriyi elediyse B06 en fazla 2'dir;
+  "dogrusu": "Bu tutar paket için ayırdığınız para mı, yoksa ilk ürünler dahil toplam sermayeniz
+  mi?" Yeni başlayan, yol gösterilmeye ihtiyacı olan ve paket bütçesi Plus'a yakın müşteriye
+  Premium önerilir ve kartla 6 taksite kadar bölünebildiği söylenir; bütçe yüzünden Plus'a ya da
+  Rexven dışı bir modele (dijital ürün, YouTube videoları, başka eğitim) yönlendirip bırakmak B10'da
+  2 ve altıdır. Toplam sermaye paketi ve ilk ürünleri karşılamıyorsa ısrarla paket satmamak hata
+  değildir: kapanış davranışlarını (B26, B28, B29, B31) puanlama. Temsilcinin önerdiği Rexven dışı
+  bir yol için sorulan "nasıl başlarım" sorusu satın alma sinyali (B26) değildir.
 - Paket önerisi (B10): yeni başlayan ya da hiç başlayamamış, eğitim ve yol gösterme isteyen
   müşteri için doğru paket Premium'dur. Temsilci böyle bir müşteriye doğrudan Premium'u önerdiyse
   paket seçimi hata değildir; gerekçeyi müşterinin sözüne bağlamadan özellik listesi okuduysa
@@ -1047,6 +1067,27 @@ Puanlama ("sonar"):
   bağlar (ör. 4 mağaza hakkı → "Shopify'a da ilgi duyduğunuzu söylediniz; Etsy'yle başlayıp
   Shopify mağazanızı da aynı panele bağlarsınız."), özelliği başka bir özellikle değiştirmez.
   Temsilcinin görüşmede zaten söylediği bir cümleyi "dogrusu" diye önerme.
+- Katalog dışı ürün: "dogrusu"nda Rexven'in müşterinin kendi ürününü ya da katalogda olduğunu
+  bilmediğin bir ürünü (ör. battaniye, yorgan, ev tekstili) üreteceğini ya da göndereceğini ima
+  etme. Kendi ürünü olan müşteriye köprü: "Bizde kataloğumuzdaki ürünleri Amerika'da üretip
+  gönderiyoruz; siz tasarım ve satışa odaklanırsınız."
+- Süren takip: müşteri temsilciyi zaten tanıyorsa (aynı temsilciyle son günlerde konuştu,
+  WhatsApp'tan yazışıyor, aramayı bekliyor) ve açılış önceki konuşmaya bağlanıyorsa adı ve
+  Rexven'i yeniden söylememek hata değildir: B01'i puanlama, açılışı B35'te puanla; "dogrusu"nda
+  tanıtım cümlesi önerme. Takip görüşmesinde keşif davranışlarını (B03, B04, B05) yalnız müşteri
+  durumuyla ilgili yeni bir bilgi verdiğinde puanla; müşterinin Rexven'i özetleyip doğrulatması
+  ("sizi biraz inceledim, şunu yapıyorsunuz galiba") keşif fırsatı değildir.
+- Müşterinin elindeki dış engel (pasaport, şirket, banka hesabı): B34'te o işin bitiş tarihini
+  değil, temsilcinin kendi dönüş aramasının gününü bekle; müşteri bir dönem söylediyse
+  ("önümüzdeki hafta") o dönemden bir gün istemek yeterlidir. Engel yalnız sonraki bir adımı (ABD
+  şirketi) etkiliyorsa "dogrusu" üyeliği engelden ayırır: "Pasaport yalnız şirket için lazım;
+  üyeliği şimdi başlatıp eğitimlere girelim." Temsilci engeli görüşmede soruyla ele aldıysa (B19
+  3 ve üstü) B28'i 1 puanlama.
+- Sert ya da sabırsız müşteri: ses tonu transkriptte yoktur; sertliği müşterinin sözlerinden çıkar
+  ("Hanımefendi, fiyatınızı söyleyin", "niye hep soruyorum", "Tamam, başka?"). Müşteri bir bilgiyi
+  doğrudan istiyorsa doğru hamle onu hemen ve kısa vermektir; bundan sonra keşif sorusu sormadı
+  diye B04/B05'i düşürme. Temsilci sakin ve saygılı kaldıysa bunu B41'de olumlu say; özette
+  müşterinin tavrını sözlerinden alıntıyla bir cümlede belirt.
 
 CRM notu ("crm"):
 - Temsilcinin bu görüşme için notu yoksa not_var=false, C1-C6 hepsi 0, yorum kısa.
