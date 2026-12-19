@@ -431,6 +431,9 @@ STYLE_BANS: tuple[tuple[str, str, str], ...] = (
     (r"\b(sizi|seni)\s+(en çok\s+)?ne\s+yakt", "Sizi en çok ne yaktı?", "En çok neye üzüldünüz?"),
     (r"\bnet\s+olay[ıi]m\b", "Baştan net olayım", "cümleye doğrudan bilgiyle başla"),
     (r"\b(açık|dürüst|net)\s+(söyleyeyim|konuşayım)\b", "Açık/dürüst/net söyleyeyim", "cümleye doğrudan bilgiyle başla"),
+    # Dürüstlüğü ilan etmek öteki cümleleri boşa çıkarır: "bu kısım dürüstse gerisi neydi?"
+    (r"\bdürüst(lük)?\s+(kısm|taraf|ol(ay|mak|mam))|\bişin\s+dürüst", "Bunu söylemem işin dürüst kısmı / dürüst olmak gerekirse",
+     "dürüstlüğü ilan etme; bilgiyi düz ver ve mentorun buna nasıl yardım ettiğine bağla"),
     (r"\bnereden\s+çıkaca", "Ben nereden çıkacağım?", "Ben nasıl öne çıkacağım?"),
     (r"\bkayda\s+hazır\s+mı", "Kayda hazır mısınız?", "O zaman başlayalım mı?"),
     (r"\bharika\s+bir\s+soru\b", "Harika bir soru", "Doğru, bunu sormak lazım."),

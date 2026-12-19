@@ -266,3 +266,6 @@ def test_style_issues_only_in_satican_turns():
     found = satican.style_issues(transcript)
     assert [x["yanlis"] for x in found] == ["Sizi en çok ne yaktı?", "Baştan net olayım"]
     assert found[1]["alinti"].startswith("O zaman baştan net olayım: biz")
+    honest = satican.style_issues("Temsilci: Sitemizde de yazılı. Bunu söylemem işin dürüst kısmı.\n"
+                                  "Temsilci: Dürüst olmak gerekirse zarar riski var.\nTemsilci: Dürüst bir ekibiz.")
+    assert len(honest) == 1 and honest[0]["alinti"].endswith("işin dürüst kısmı.")
