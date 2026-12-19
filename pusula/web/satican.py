@@ -89,6 +89,16 @@ def _sync_agent() -> None:
         log.exception("SatıCan ses ajanı eşitlenemedi")
 
 
+@router.get("/agent/token")
+def agent_token() -> Any:
+    try:
+        return {"token": satican_ses.conversation_token()}
+    except LookupError as exc:
+        raise HTTPException(status_code=503, detail="Sesli deneme için ELEVENLABS_API_KEY Vercel'e eklenmeli") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"ElevenLabs: {exc}") from exc
+
+
 @router.post("/agent/sync")
 def agent_sync() -> Any:
     try:

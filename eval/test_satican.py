@@ -299,3 +299,11 @@ def test_voice_agent_sync_skips_without_key(monkeypatch):
 
     monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
     assert satican_ses.sync_agent()["eşitlendi"] is False
+
+
+def test_voice_token_needs_key(monkeypatch):
+    from pusula import satican_ses
+
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    with pytest.raises(LookupError):
+        satican_ses.conversation_token()
