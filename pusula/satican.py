@@ -452,6 +452,9 @@ STYLE_BANS: tuple[tuple[str, str, str], ...] = (
     (r"\bharika\s+bir\s+soru\b", "Harika bir soru", "Doğru, bunu sormak lazım."),
     (r"\bnasıl\s+hitap\s+ede", "Size nasıl hitap edeyim?", "Size hitap edebilmek için isminizi rica edebilir miyim?"),
     (r"kesinleştirmeden\s+söyle", "Kesinleştirmeden söylemek istemem", "bilgide olanı net söyle"),
+    # Bilmiyormuş gibi duran dolgu (Yusuf, 20 Ara).
+    (r"\bdur\s+bakay|\bbi(r)?\s+saniye\b|\bnasıl\s+desem", "Dur bakayım / bi saniye / nasıl desem",
+     "doğrudan söyle; düşünmek gerekiyorsa 'Şimdi şöyle…' ile başla"),
 )
 _STYLE_BANS = [(re.compile(pat, re.I), wrong, right) for pat, wrong, right in STYLE_BANS]
 MULTI_Q = "Tek seferde birden çok soru"

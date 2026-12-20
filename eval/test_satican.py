@@ -345,3 +345,13 @@ def test_talk_tab_separate_and_closed_to_reps_for_now():
     reps = panel_perms.effective("rep", None)
     assert panel_perms.SATICAN_TALK not in reps and panel_perms.SATICAN not in reps
     assert panel_perms.SATICAN_TALK in panel_perms.effective("admin", ["satis/satican-gorus"])
+
+
+def test_voice_style_and_fillers():
+    from pusula import satican_ses
+
+    prompt = satican_ses.agent_prompt([], today=date(2026, 12, 20))
+    assert prompt.index("## Telefon görüşmesi") < prompt.index("## Konuşma tarzı") < prompt.index("Sen SatıCan'sın")
+    turn = satican_ses.agent_config(prompt)["conversation_config"]["turn"]
+    assert turn["turn_timeout"] == 3.0 and turn["soft_timeout_config"]["timeout_seconds"] == 2.0
+    assert satican.style_issues("Temsilci: Dur bakayım, bi saniye.")[0]["yanlis"].startswith("Dur bakayım")

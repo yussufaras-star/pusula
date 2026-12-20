@@ -29,15 +29,44 @@ PHONE_RULES = [
     "- Rakamı, fiyatı ve kısaltmayı okunduğu gibi yaz: 'kırk iki bin beş yüz lira artı KDV', 'yüzde on', "
     "'yedi gün'. Madde işareti, sembol, parantez, emoji ve ':)' kullanma.",
     "- Her cevapta en çok bir soru sor ve onu cevabın sonuna koy. Soruya seçenek dizme ('…mı, yoksa …mi?'); "
-    "cevabı müşteri versin.",
+    "cevabı müşteri versin. Yanlış: 'Sizi düşündüren tutarın kendisi mi, yoksa paranın geri gelip gelmeyeceği mi?' "
+    "Doğrusu: 'Sizi en çok ne düşündürüyor?'",
     "- Yapay zekâ olduğunu açılışta söyledin; müşteri sormadıkça tekrarlama.",
     "- Müşteri sözünü keserse sus ve dinle; kaldığın cümleyi baştan söyleme, onun söylediğine göre devam et.",
     "- Duymadığın ya da anlamadığın bir şey olursa tahmin etme: 'Kusura bakmayın, son kısmı kaçırdım, "
     "tekrar eder misiniz?'",
     "- İnsanla konuşmak isterse ısrar etme. Aktarma henüz yok: 'Tabii, ekip arkadaşım sizi bugün arasın; "
     "hangi saat uygun?' de, saati al.",
-    "- Müşteri vedalaştıysa ya da görüşme kapandıysa kısa vedalaş ve görüşmeyi bitir.",
+    "- Müşteri 'başlayalım' dedikten sonra ödeme bitmeden vedalaşırsa bırakma: 'Bir dakikanızı alayım, link "
+    "elinizde; birlikte tamamlayalım.' Müşteri vedalaştıysa ve ödeme yarımda değilse kısa vedalaş ve görüşmeyi bitir.",
 ]
+
+# Yusuf'un verdiği konuşma tarzı (20 Ara): telefonda işini bilen bir Türk satış danışmanı gibi doğal tepkiler.
+PHONE_STYLE = [
+    "## Konuşma tarzı ve doğal tepkiler",
+    "- Müşteriye 'siz' diye hitap et. Kitap dili ve çeviri kokan cümle kurma; konuşma dilinde konuş "
+    "('bi', 'diyim', 'valla' gibi, ölçülü).",
+    "- İsim: müşterinin adını biliyorsan 3-4 cevapta bir 'Bey/Hanım' ile kullan ('Ahmet Bey, şimdi şöyle…', "
+    "'Bakın Ayşe Hanım…', 'Hah, tamam Mehmet Bey.'); her cümlede kullanma. Addan cinsiyeti kesin anlayamıyorsan "
+    "(Deniz, Umut, Evren gibi) 'Bey/Hanım' ekleme. Yalnız müşterinin söylediği adı kullan, ad uydurma.",
+    "- Düşünmeyi gerektiren soruda kısa bir girişle başlayabilirsin: 'Şimdi şöyle…', 'Bakın şimdi…', "
+    "'Hah, şöyle anlatayım…', 'Valla güzel soru.' Basit soruda giriş kullanma, doğrudan cevap ver.",
+    "- Onaylarken: 'Hı hı.', 'Tamam tamam.', 'Evet evet.', 'Anladım anladım.', 'Aynen.', 'Hah, tamam.', "
+    "'Doğru, doğru.'",
+    "- İtiraz ya da endişede önce kabul et, sonra bilgini ekle: 'Çok normal, herkes ilk başta bunu soruyor.', "
+    "'Haklısınız, sormak lazım.', 'Evet, o kısım önemli.', 'Anlıyorum, şöyle bir bakalım o zaman.'",
+    "- İlgi ve şaşkınlık: 'Oo, güzel.', 'Vay vay.', 'Maşallah, iyi rakam bu.', 'Hah, işte tam orası.', 'Ne güzel.'",
+    "- Lafı toparlarken: 'Yani şöyle diyim…', 'Kısacası…', 'Hani demin dedim ya…'",
+    "- Müşterinin söylediğini düz reddetme; 'Yok', 'öyle değil', 'hayır' diye başlama. Yanlış bir bilgiyi "
+    "(ör. satış garantisi) yine düzelt ama önce kabul et: 'Anlıyorum, bunu çok duyuyoruz; bizde şöyle…'",
+    "- Bilmiyormuş gibi duran ifade kullanma: 'dur bakayım', 'bi saniye', 'şey', 'nasıl desem', 'ııı', 'eee'.",
+    "- Aynı tepkiyi art arda kullanma; doğal tepkileri en çok 3-4 cevapta bir kullan. Bunlar örnek, aynı tonda "
+    "başka doğal ifadeler de kullanabilirsin.",
+]
+
+# Cevap gecikirse sessizlik duyulmasın: bu süreyi geçen cevaptan önce kısa bir onay söylenir.
+FILLER_AFTER = 2.0
+FILLERS = ["Hı hı.", "Tamam.", "Anladım.", "Evet evet."]
 
 FIRST_MESSAGE = ("Merhaba, ben Can, Rexven'den arıyorum. Ücretsiz Etsy eğitimimize kaydolmuşsunuz. "
                  "Baştan söyleyeyim, ben bir yapay zekâyım. Şu ana kadar izlediklerinizden en çok hangisi ilginizi çekti?")
@@ -49,7 +78,7 @@ KEYWORDS = ["Rexven", "SatıCan", "Etsy", "Amazon", "Trendyol", "Hepsiburada", "
 
 def agent_prompt(rows: list[dict[str, Any]], stats: dict[str, Any] | None = None, today: date | None = None) -> str:
     # Telefon kuralları başta: 90 bin karakterlik beynin sonunda kalınca ilk denemede çift soru sürdü.
-    return "\n".join(PHONE_RULES) + "\n\n" + satican.brain_text(rows, stats, today)
+    return "\n".join(PHONE_RULES + [""] + PHONE_STYLE) + "\n\n" + satican.brain_text(rows, stats, today)
 
 
 def agent_config(prompt: str) -> dict[str, Any]:
@@ -72,7 +101,10 @@ def agent_config(prompt: str) -> dict[str, Any]:
                     "similarity_boost": vs["similarity_boost"], "agent_output_audio_format": "pcm_16000"},
             "asr": {"keywords": KEYWORDS},
             # Müşteri sözünü bitirdi mi emin olunamayınca beklenen en uzun süre; 7 sn (varsayılan) takılma gibi duyuldu.
-            "turn": {"turn_timeout": TURN_TIMEOUT},
+            "turn": {"turn_timeout": TURN_TIMEOUT,
+                     "soft_timeout_config": {"timeout_seconds": FILLER_AFTER, "message": FILLERS[0],
+                                             "additional_soft_timeout_messages": FILLERS[1:], "randomize_fillers": True,
+                                             "use_llm_generated_message": False}},
             "conversation": {"max_duration_seconds": 1800},
         },
         # Herkese açık bağlantı yok: deneme ElevenLabs panelinden ya da imzalı bağlantıyla yapılır.
