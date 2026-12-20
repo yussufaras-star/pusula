@@ -450,6 +450,7 @@ STYLE_BANS: tuple[tuple[str, str, str], ...] = (
     (r"\bnereden\s+çıkaca", "Ben nereden çıkacağım?", "Ben nasıl öne çıkacağım?"),
     (r"\bkayda\s+hazır\s+mı", "Kayda hazır mısınız?", "O zaman başlayalım mı?"),
     (r"\bharika\s+bir\s+soru\b", "Harika bir soru", "Doğru, bunu sormak lazım."),
+    (r"\bnasıl\s+hitap\s+ede", "Size nasıl hitap edeyim?", "Size hitap edebilmek için isminizi rica edebilir miyim?"),
     (r"kesinleştirmeden\s+söyle", "Kesinleştirmeden söylemek istemem", "bilgide olanı net söyle"),
 )
 _STYLE_BANS = [(re.compile(pat, re.I), wrong, right) for pat, wrong, right in STYLE_BANS]

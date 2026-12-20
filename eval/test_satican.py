@@ -254,6 +254,7 @@ def test_style_section_comes_first():
     assert "## Üslup ve dil" in text and text.index("nasıl öne çıkacağım") < text.index("Ürün bilgisi")
     assert "yanlış kalıpları asla kullanma" in text
     assert "'Sizi en çok ne yaktı?' → En çok neye üzüldünüz?" in text
+    assert satican.style_issues("Temsilci: Size nasıl hitap edeyim?")[0]["dogrusu"].startswith("Size hitap edebilmek için")
 
 
 def test_style_issues_only_in_satican_turns():
