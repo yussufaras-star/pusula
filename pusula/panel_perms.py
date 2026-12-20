@@ -33,9 +33,9 @@ RETENTION_CALLS = "satis/elde-gorusmeler"
 SALES_OVERVIEW = "satis/genel"
 # SatıCan (yapay zekâ satışçı): eğitimi yönetici yapar, temsilci görmez.
 SATICAN = "satis/satican"
-# SatıCan'la Görüş: yalnız sesli görüşme; beyne dokunmaz. Temsilci de görür (prova ve görüşmeler SatıCan'ı eğitir).
+# SatıCan'la Görüş: yalnız sesli görüşme; beyne dokunmaz. Yusuf temsilcilere açana kadar yalnız yetki verilen görür.
 SATICAN_TALK = "satis/satican-gorus"
-REP_TABS = SALES - {SALES_OVERVIEW, "satis/ceo", "satis/elde-tutma", RETENTION_CALLS, "satis/elde-mail", SATICAN}
+REP_TABS = SALES - {SALES_OVERVIEW, "satis/ceo", "satis/elde-tutma", RETENTION_CALLS, "satis/elde-mail", SATICAN, SATICAN_TALK}
 
 # /api/finance/<ilk parça> → sekme. Listede olmayan uç (meta, şirketler,
 # senkron, kart paylaşımı) finansta herhangi bir sekmesi olana açıktır.

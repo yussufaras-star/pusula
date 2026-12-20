@@ -341,6 +341,7 @@ def test_voice_transcript_and_persona():
         satican.persona_info("sesli:")
 
 
-def test_talk_tab_for_reps_without_brain():
+def test_talk_tab_separate_and_closed_to_reps_for_now():
     reps = panel_perms.effective("rep", None)
-    assert panel_perms.SATICAN_TALK in reps and panel_perms.SATICAN not in reps
+    assert panel_perms.SATICAN_TALK not in reps and panel_perms.SATICAN not in reps
+    assert panel_perms.SATICAN_TALK in panel_perms.effective("admin", ["satis/satican-gorus"])
