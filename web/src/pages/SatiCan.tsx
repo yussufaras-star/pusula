@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 
 import { api, ApiError, usePolling } from "../api";
+import type { Me } from "../types";
 
 // SatıCan: yapay zekâ satışçı. Bilgi (beyin), Antrenman (deneme görüşmeleri), Karne (SONAR-41).
 // Antrenman Claude Code oturumunda yapılır (scripts/satican_session.py); bu sayfa sonucu gösterir.
@@ -138,6 +139,22 @@ function scoreBadge(score: number | null) {
   return <span className={`badge ${tone}`}>{score.toFixed(1)}</span>;
 }
 
+// Ayrı sekme: ekip (temsilciler dahil) yalnız SatıCan'la konuşur; beyne, antrenmana ve karneye erişmez.
+// Görüşmeler yine SONAR-41 ile puanlanır, çıkan dersler yönetici onayıyla beyne girer.
+export function SatiCanTalkPage({ me }: { me: Me }) {
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>SatıCan'la Görüş</h1>
+          <div className="sub">Müşteri rolünde SatıCan'la konuşun · her görüşme puanlanır ve SatıCan'ı geliştirir</div>
+        </div>
+      </div>
+      <VoiceTry base="/api/satican-gorus" userId={me.email} />
+    </>
+  );
+}
+
 export function SatiCanPage() {
   const [view, setView] = useState<View>("bilgi");
   const { data, error, refresh } = usePolling<Overview>("/api/satican", 0);
@@ -159,7 +176,6 @@ export function SatiCanPage() {
       </div>
       {error ? <div className="banner">{error.message}</div> : null}
       {data ? <RoadmapCard roadmap={data.roadmap} refresh={refresh} /> : null}
-      {data ? <VoiceTry /> : null}
       {!data ? (
         <div className="empty">Yükleniyor…</div>
       ) : view === "bilgi" ? (
@@ -264,7 +280,7 @@ type Session = { endSession: () => Promise<void>; getId: () => string };
 
 // Sesli deneme: tarayıcı mikrofonla SatıCan'ın ElevenLabs ajanına bağlanır (WebRTC). Anahtar sunucuda kalır;
 // sayfa tek görüşmelik token alır. Kütüphane yalnız "Görüşmeyi başlat"a basılınca yüklenir.
-function VoiceTry() {
+function VoiceTry({ base, userId }: { base: string; userId: string }) {
   const [status, setStatus] = useState<"kapalı" | "bağlanıyor" | "açık">("kapalı");
   const [speaking, setSpeaking] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
@@ -280,10 +296,11 @@ function VoiceTry() {
     setStatus("bağlanıyor");
     try {
       await navigator.mediaDevices.getUserMedia({ audio: true });
-      const { token } = await api<{ token: string }>("/api/satican/agent/token");
+      const { token } = await api<{ token: string }>(`${base}/token`);
       const { Conversation } = await import("@elevenlabs/client");
       const conv = await Conversation.startSession({
         conversationToken: token,
+        userId,
         connectionType: "webrtc",
         onConnect: () => setStatus("açık"),
         onDisconnect: () => {
@@ -342,7 +359,7 @@ function VoiceTry() {
           {msg ? <div className="banner">{msg}</div> : null}
           </>
         ) : null}
-        <CallTimes key={callsKey} />
+        <CallTimes key={callsKey} path={`${base}/calls`} />
       </div>
     </section>
   );
@@ -350,6 +367,7 @@ function VoiceTry() {
 
 type Call = {
   id: string;
+  kim: string | null;
   model: string | null;
   baslangic: number | null;
   sure_sn: number | null;
@@ -369,8 +387,8 @@ const callWhen = (unix: number) =>
   new Date(unix * 1000).toLocaleString("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 // Cevap süresi: müşteri sustuktan SatıCan'ın ilk sesine kadar, ElevenLabs'in her cevap için ölçtüğü değer.
-function CallTimes() {
-  const { data, error } = usePolling<{ calls: Call[]; iyi: number; orta: number }>("/api/satican/agent/calls", 0);
+function CallTimes({ path }: { path: string }) {
+  const { data, error } = usePolling<{ calls: Call[]; iyi: number; orta: number }>(path, 0);
   if (error) return <div className="muted">Cevap süreleri okunamadı: {error.message}</div>;
   if (!data) return <div className="muted">Cevap süreleri yükleniyor…</div>;
   const tone = (v: number | null) => (v == null ? "neutral" : v <= data.iyi ? "good" : v <= data.orta ? "warning" : "critical");
@@ -386,12 +404,13 @@ function CallTimes() {
       {data.calls.length ? (
         <table className="board">
           <thead>
-            <tr><th>Ne zaman</th><th>Süre</th><th>Model</th><th>Ortanca</th><th>En uzun</th><th>1 sn altı</th><th>Her cevap</th><th>SONAR-41</th><th>Maliyet</th></tr>
+            <tr><th>Ne zaman</th><th>Kim</th><th>Süre</th><th>Model</th><th>Ortanca</th><th>En uzun</th><th>1 sn altı</th><th>Her cevap</th><th>SONAR-41</th><th>Maliyet</th></tr>
           </thead>
           <tbody>
             {data.calls.map((c) => (
               <tr key={c.id} title={c.id}>
                 <td>{c.baslangic ? callWhen(c.baslangic) : "-"}</td>
+                <td>{c.kim ? c.kim.split("@")[0] : "-"}</td>
                 <td>{c.sure_sn != null ? `${Math.floor(c.sure_sn / 60)}:${String(c.sure_sn % 60).padStart(2, "0")}` : "-"}</td>
                 <td>{c.model ?? "-"}</td>
                 <td><span className={`badge ${tone(c.medyan)}`}>{c.medyan != null ? sec(c.medyan) : "-"}</span></td>

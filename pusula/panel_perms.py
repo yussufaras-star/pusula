@@ -19,7 +19,7 @@ from collections.abc import Iterable
 
 # Satış operasyonu iki kısım: müşteri edinme (satış ekibi) ve müşteriyi elde
 # tutma (satış sonrası: Nihat, Burcu). Anahtarlar ikisinde de "satis/".
-SALES_TABS = ("genel", "canli", "karsilastir", "pano", "raporlar", "gorusmeler", "ceo", "elde-tutma", "elde-gorusmeler", "elde-mail", "satican")
+SALES_TABS = ("genel", "canli", "karsilastir", "pano", "raporlar", "gorusmeler", "ceo", "elde-tutma", "elde-gorusmeler", "elde-mail", "satican", "satican-gorus")
 FINANCE_TABS = ("genel", "seyir", "uyarilar", "gelir", "akis", "karlilik", "projeksiyon", "bilanco", "vergi", "personel", "hesaplar")
 USERS = "kullanicilar"
 FULL = "*"
@@ -33,6 +33,8 @@ RETENTION_CALLS = "satis/elde-gorusmeler"
 SALES_OVERVIEW = "satis/genel"
 # SatıCan (yapay zekâ satışçı): eğitimi yönetici yapar, temsilci görmez.
 SATICAN = "satis/satican"
+# SatıCan'la Görüş: yalnız sesli görüşme; beyne dokunmaz. Temsilci de görür (prova ve görüşmeler SatıCan'ı eğitir).
+SATICAN_TALK = "satis/satican-gorus"
 REP_TABS = SALES - {SALES_OVERVIEW, "satis/ceo", "satis/elde-tutma", RETENTION_CALLS, "satis/elde-mail", SATICAN}
 
 # /api/finance/<ilk parça> → sekme. Listede olmayan uç (meta, şirketler,

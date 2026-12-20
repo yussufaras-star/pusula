@@ -63,6 +63,7 @@ export const TABS: Record<Area, TabDef[]> = {
     },
     { key: "satis/elde-mail", route: "elde-mail", label: "Elde tutma toplu mail", nav: "Toplu mail", part: "elde" },
     { key: "satis/satican", route: "satican", label: "SatıCan", part: "satican" },
+    { key: "satis/satican-gorus", route: "satican-gorus", label: "SatıCan'la Görüş", part: "satican" },
   ],
   finans: [
     { key: "finans/genel", route: "finans/genel", label: "Genel" },

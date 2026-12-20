@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from pusula import satican, satican_ses
 from pusula.panel_auth import AuthUser
-from pusula.panel_perms import SATICAN
+from pusula.panel_perms import SATICAN, SATICAN_TALK
 from pusula.web.auth import need
 
 router = APIRouter(prefix="/api/satican", dependencies=[Depends(need(SATICAN))])
@@ -102,11 +102,19 @@ def agent_token() -> Any:
 @router.get("/agent/calls")
 def agent_calls() -> Any:
     try:
-        return {"calls": satican_ses.recent_calls(), "iyi": satican_ses.LATENCY_GOOD, "orta": satican_ses.LATENCY_OK}
+        # Metin panelde gösterilmez (puanlama oturumda okur); liste hafif kalır.
+        calls = [{k: v for k, v in c.items() if k != "metin"} for c in satican_ses.recent_calls()]
+        return {"calls": calls, "iyi": satican_ses.LATENCY_GOOD, "orta": satican_ses.LATENCY_OK}
     except LookupError as exc:
         raise HTTPException(status_code=503, detail="ELEVENLABS_API_KEY Vercel'e eklenmeli") from exc
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail=f"ElevenLabs: {exc}") from exc
+
+
+# SatıCan'la Görüş sekmesi: yalnız görüşme ve liste; beyin, antrenman ve karne uçlarına erişmez.
+talk_router = APIRouter(prefix="/api/satican-gorus", dependencies=[Depends(need(SATICAN_TALK))])
+talk_router.add_api_route("/token", agent_token, methods=["GET"])
+talk_router.add_api_route("/calls", agent_calls, methods=["GET"])
 
 
 @router.post("/agent/sync")

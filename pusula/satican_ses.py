@@ -118,6 +118,7 @@ def call_latency(detail: dict[str, Any]) -> dict[str, Any]:
     ordered = sorted(lat)
     return {
         "id": detail.get("conversation_id"),
+        "kim": detail.get("user_id"),
         "model": next(iter(usage), None),
         "baslangic": meta.get("start_time_unix_secs"),
         "sure_sn": meta.get("call_duration_secs"),
