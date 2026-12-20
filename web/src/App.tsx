@@ -15,7 +15,7 @@ import { MailPage } from "./pages/Mail";
 import { ReportsPage } from "./pages/Reports";
 import { RetentionPage } from "./pages/Retention";
 import { SalesOverviewPage } from "./pages/SalesOverview";
-import { SatiCanPage } from "./pages/SatiCan";
+import { SatiCanPage, SatiCanTalkPage } from "./pages/SatiCan";
 import { TicketsPage } from "./pages/Tickets";
 import { UsersPage } from "./pages/Users";
 import { AREA_LABEL, GROUP_LABEL, PART_LABEL, SUPPORT_ROUTE, TABS, USERS_KEY, tabOf, type Area, type FinanceGroup, type SalesPart, type TabDef } from "./perms";
@@ -396,6 +396,8 @@ export function App() {
             <MailPage />
           ) : route === "satican" ? (
             <SatiCanPage />
+          ) : route === "satican-gorus" ? (
+            <SatiCanTalkPage me={me} />
           ) : route === "elde-tutma" ? (
             <RetentionPage />
           ) : route === "ceo" ? (

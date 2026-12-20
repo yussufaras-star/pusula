@@ -339,3 +339,9 @@ def test_voice_transcript_and_persona():
     assert "sesli" in satican.grading_prompt("sesli:conv_1", "Temsilci: a", info).split("\n")[0]
     with pytest.raises(ValueError):
         satican.persona_info("sesli:")
+
+
+def test_talk_tab_separate_and_closed_to_reps_for_now():
+    reps = panel_perms.effective("rep", None)
+    assert panel_perms.SATICAN_TALK not in reps and panel_perms.SATICAN not in reps
+    assert panel_perms.SATICAN_TALK in panel_perms.effective("admin", ["satis/satican-gorus"])

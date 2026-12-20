@@ -19,7 +19,7 @@ from collections.abc import Iterable
 
 # Satış operasyonu iki kısım: müşteri edinme (satış ekibi) ve müşteriyi elde
 # tutma (satış sonrası: Nihat, Burcu). Anahtarlar ikisinde de "satis/".
-SALES_TABS = ("genel", "canli", "karsilastir", "pano", "raporlar", "gorusmeler", "ceo", "elde-tutma", "elde-gorusmeler", "elde-mail", "satican")
+SALES_TABS = ("genel", "canli", "karsilastir", "pano", "raporlar", "gorusmeler", "ceo", "elde-tutma", "elde-gorusmeler", "elde-mail", "satican", "satican-gorus")
 FINANCE_TABS = ("genel", "seyir", "uyarilar", "gelir", "akis", "karlilik", "projeksiyon", "bilanco", "vergi", "personel", "hesaplar")
 USERS = "kullanicilar"
 FULL = "*"
@@ -33,7 +33,9 @@ RETENTION_CALLS = "satis/elde-gorusmeler"
 SALES_OVERVIEW = "satis/genel"
 # SatıCan (yapay zekâ satışçı): eğitimi yönetici yapar, temsilci görmez.
 SATICAN = "satis/satican"
-REP_TABS = SALES - {SALES_OVERVIEW, "satis/ceo", "satis/elde-tutma", RETENTION_CALLS, "satis/elde-mail", SATICAN}
+# SatıCan'la Görüş: yalnız sesli görüşme; beyne dokunmaz. Yusuf temsilcilere açana kadar yalnız yetki verilen görür.
+SATICAN_TALK = "satis/satican-gorus"
+REP_TABS = SALES - {SALES_OVERVIEW, "satis/ceo", "satis/elde-tutma", RETENTION_CALLS, "satis/elde-mail", SATICAN, SATICAN_TALK}
 
 # /api/finance/<ilk parça> → sekme. Listede olmayan uç (meta, şirketler,
 # senkron, kart paylaşımı) finansta herhangi bir sekmesi olana açıktır.
