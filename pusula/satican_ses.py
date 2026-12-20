@@ -19,6 +19,7 @@ from pusula import satican
 API = "https://api.elevenlabs.io"
 AGENT_ID = "agent_2901ma73g2pyeppv4wegg684ffgj"
 LLM = "claude-sonnet-5-5"
+TURN_TIMEOUT = 3.0
 
 # Yazıda doğru olan ses için yetmez: kısa söz, okunur rakam, sözü kesilince susmak.
 PHONE_RULES = [
@@ -61,13 +62,17 @@ def agent_config(prompt: str) -> dict[str, Any]:
             "agent": {
                 "first_message": FIRST_MESSAGE,
                 "language": v["language_code"],
-                "prompt": {"prompt": prompt, "llm": LLM, "reasoning_effort": "none", "temperature": 0.5,
+                # service_tier açıkça yazılır: PATCH birleştirir, denemeden kalan "fast" Sonnet'te 400 verdirir.
+                "prompt": {"prompt": prompt, "llm": LLM, "reasoning_effort": "none", "service_tier": "standard",
+                           "temperature": 0.5,
                            "built_in_tools": {"end_call": {"name": "end_call", "description": "",
                                                            "params": {"system_tool_type": "end_call"}}}},
             },
             "tts": {"voice_id": v["voice_id"], "model_id": v["model_id"], "stability": vs["stability"],
                     "similarity_boost": vs["similarity_boost"], "agent_output_audio_format": "pcm_16000"},
             "asr": {"keywords": KEYWORDS},
+            # Müşteri sözünü bitirdi mi emin olunamayınca beklenen en uzun süre; 7 sn (varsayılan) takılma gibi duyuldu.
+            "turn": {"turn_timeout": TURN_TIMEOUT},
             "conversation": {"max_duration_seconds": 1800},
         },
         # Herkese açık bağlantı yok: deneme ElevenLabs panelinden ya da imzalı bağlantıyla yapılır.
