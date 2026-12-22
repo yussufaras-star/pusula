@@ -6,7 +6,8 @@
         --persona gercek:<id> ile hazırlanır; SatıCan'ın puanı o müşteriyle konuşan temsilcinin
         puanıyla karşılaştırılır.
     python scripts/satican_session.py sesli --out DIR
-        Panelden yapılan, henüz puanlanmamış sesli görüşmeler (SatıCan'la Görüş): DIR/<görüşme no>/transkript.txt
+        Panelden yapılan, henüz puanlanmamış sesli görüşmeler (SatıCan'la Görüş; kaydederken --yon gelen|giden):
+        DIR/<görüşme no>/transkript.txt
         ve girdi.txt (hakem girdisi), DIR/hakem.md, DIR/schema.json. Her biri --persona sesli:<görüşme no>
         ile check/save edilir; hatalar taslak ders olur, yönetici doğrusunu düzeltip onaylayınca beyne girer.
     python scripts/satican_session.py prepare --persona fiyat_soku --out DIR
@@ -98,7 +99,8 @@ def _check(args: argparse.Namespace) -> None:
 def _save(args: argparse.Namespace) -> None:
     transcript, analysis = _load(args)
     try:
-        result = satican.save_session(args.persona, transcript, analysis, created_by="claude-oturum", note=args.note)
+        result = satican.save_session(args.persona, transcript, analysis, created_by="claude-oturum", note=args.note,
+                                      direction=args.yon)
     except ValueError as exc:
         sys.exit(f"Hata: {exc}")
     bench = f" · aynı müşteride temsilci {result['benchmark']}" if result.get("benchmark") is not None else ""
@@ -126,6 +128,7 @@ def main() -> None:
         p.add_argument("--transcript", required=True)
         p.add_argument("--analysis", required=True)
         p.add_argument("--note")
+        p.add_argument("--yon", choices=["gelen", "giden"], help="sesli görüşmede yön; ders başlığına Inbound/Outbound")
     p = sub.add_parser("knowledge")
     p.add_argument("--file", required=True)
     sub.add_parser("personas")

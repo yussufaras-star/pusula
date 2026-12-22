@@ -639,8 +639,12 @@ def prepare(persona: str, transcript: str, analysis: dict[str, Any]) -> dict[str
             "ref_conv": info.get("conv_id"), "benchmark": info.get("temsilci_puan")}
 
 
+# Sesli görüşme derslerinin başlığına yön yazılır: aynı davranış gelen ve giden aramada farklı düzeltilir.
+DIRECTION_TITLE = {"gelen": "Inbound", "giden": "Outbound"}
+
+
 def save_session(persona: str, transcript: str, analysis: dict[str, Any], *, created_by: str | None = None,
-                 note: str | None = None) -> dict[str, Any]:
+                 note: str | None = None, direction: str | None = None) -> dict[str, Any]:
     """Deneme görüşmesini kaydeder; hatalardan taslak dersler beyne yazılır (onay bekler)."""
     ready = prepare(persona, transcript, analysis)
     with connect() as conn:
@@ -654,7 +658,8 @@ def save_session(persona: str, transcript: str, analysis: dict[str, Any], *, cre
              ready["ref_conv"], ready["benchmark"]),
         ).fetchone()[0]
         for lesson in ready["lessons"]:
-            add_knowledge(section="ders", title=lesson["title"], body=lesson["body"], source=f"{'sesli görüşme' if persona.startswith(VOICE_PERSONA) else 'antrenman'} #{session_id}",
+            title = f"{lesson['title']} · {DIRECTION_TITLE[direction]}" if direction in DIRECTION_TITLE else lesson["title"]
+            add_knowledge(section="ders", title=title, body=lesson["body"], source=f"{'sesli görüşme' if persona.startswith(VOICE_PERSONA) else 'antrenman'} #{session_id}",
                           origin_session=session_id, created_by=created_by, conn=conn)
         conn.commit()
     return {"id": session_id, "score": ready["score"], "lessons": len(ready["lessons"]), "benchmark": ready["benchmark"]}
