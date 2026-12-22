@@ -3234,8 +3234,11 @@ table.board.rank th {
 
 .month-step {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .month-step .btn {
@@ -3250,6 +3253,8 @@ table.board.rank th {
 }
 
 .month-step select {
+  max-width: 100%;
+  min-width: 0;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--ink);

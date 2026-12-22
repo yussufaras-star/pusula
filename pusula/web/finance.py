@@ -1320,19 +1320,30 @@ def finance_share_card(body: FinanceShareBody) -> dict[str, Any]:
     return {"ok": True, "channel": FINANCE_CHANNEL, "message_ids": ids}
 
 
+MONTHLY_MAX_MONTHS = 24
+
+
 @router.get("/monthly")
-def monthly_result(month: str | None = None) -> Any:
-    """Gelir tablosu: net hasılat, faaliyet giderleri (tahakkuk), FAVÖK, amortisman, vergi, net kâr."""
+def monthly_result(month: str | None = None, start: str | None = None, end: str | None = None) -> Any:
+    """Gelir tablosu: net hasılat, faaliyet giderleri (tahakkuk), FAVÖK, amortisman, vergi, net kâr.
+    month: tek ay; start + end: aylar dahil dönem (ör. çeyrek, yıl başından beri). Hepsi YYYY-AA."""
     from pusula.finance import monthly
 
     today = _now().date()
+    current = today.replace(day=1)
     try:
-        first = date.fromisoformat(f"{month}-01") if month else today.replace(day=1)
+        first = date.fromisoformat(f"{start or month}-01") if (start or month) else current
+        last = date.fromisoformat(f"{end}-01") if end else (first if start or month else current)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Ay YYYY-AA olmalı") from exc
+    last = min(last, current)
+    if first > last:
+        raise HTTPException(status_code=400, detail="Başlangıç ayı bitişten sonra olamaz")
+    if len(monthly.months_between(first, last)) > MONTHLY_MAX_MONTHS:
+        raise HTTPException(status_code=400, detail=f"Dönem en fazla {MONTHLY_MAX_MONTHS} ay olabilir")
     with connect() as conn:
-        result = monthly.month_result(conn, load_fx(conn, first), first, today)
-    return jsonable_encoder({**result, "aylar": monthly.months_list(today)})
+        result = monthly.period_result(conn, load_fx(conn, first), first, last, today)
+    return jsonable_encoder({**result, "aylar": monthly.months_list(today, MONTHLY_MAX_MONTHS)})
 
 # --- TR gider faturaları: Paraşüt + QNB e-Fatura -------------------------------------------
 

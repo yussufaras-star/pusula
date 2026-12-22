@@ -341,19 +341,45 @@ def _merge_groups(by_company: dict[str, list[dict[str, Any]]]) -> list[dict[str,
     return out
 
 
-def company_tax(conn: psycopg.Connection, company: str, pretax: Decimal) -> tuple[Decimal, Decimal]:
-    """Şirketin tahmini gelir vergisi ve oranı: LLC vergi yapısının etkin oranı (aylık kâr × 12), diğerleri yasal oran."""
+def period_months(months: list[date], b: date) -> Decimal:
+    """Dönemin ay sayısı; süren ay geçen günlerin payıyla."""
+    last = months[-1]
+    tail = Decimal(b.day) / Decimal(month_days(b)) if b.replace(day=1) == last else Decimal(1)
+    return Decimal(len(months) - 1) + tail
+
+
+def company_tax(conn: psycopg.Connection, company: str, pretax: Decimal, months: Decimal = Decimal(1)) -> tuple[Decimal, Decimal]:
+    """Şirketin tahmini gelir vergisi ve oranı: LLC vergi yapısının etkin oranı (dönem kârı yıllığa çevrilir),
+    diğerleri yasal oran."""
     if pretax <= 0:
         return ZERO, ZERO
     if company == MAIN:
-        rate = tax_rate(store.load_tax_settings(conn, MAIN), pretax * 12)
+        rate = tax_rate(store.load_tax_settings(conn, MAIN), pretax * 12 / max(months, Decimal(1)))
     else:
         rate = INCOME_TAX_RATE.get(company, ZERO)
     return pretax * rate, rate
 
 
 def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date) -> dict[str, Any]:
-    a, b, ongoing = month_bounds(month, today)
+    return period_result(conn, fx, month, month, today)
+
+
+def months_between(first: date, last: date) -> list[date]:
+    """first ve last ayları dahil, ay başları."""
+    out, m = [], first.replace(day=1)
+    while m <= last:
+        out.append(m)
+        m = (m.replace(day=28) + timedelta(days=4)).replace(day=1)
+    return out
+
+
+def period_result(conn: psycopg.Connection, fx: FxTable, first: date, last: date, today: date) -> dict[str, Any]:
+    """first ayının başından last ayının sonuna (süren ayda bugüne) gelir tablosu. Tarih aralığı alan
+    kalemler tek seferde; süren ayın tahakkuku yalnız o ayın ödemeleriyle, amortisman ay ay, vergi dönemin
+    toplam kârına (LLC oranı yıllığa çevrilerek)."""
+    months = months_between(first, last)
+    a = months[0]
+    _, b, ongoing = month_bounds(months[-1], today)
     companies = store.load_companies(conn)
     cos = [c.id for c in companies]
     p: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
@@ -462,41 +488,18 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
         p["magaza_kargo"][c] += v
 
     # --- giderler (kategori anahtarıyla, ödeyen şirkette) ---
-    paid: dict[str, dict[str, Decimal]] = {c: defaultdict(Decimal) for c in cos}
-    deductions: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
-    paid_tax = ZERO  # ödenen gelir / kurumlar vergisi: tahmini vergide
-    loose: dict[str, Decimal] = defaultdict(Decimal)
-    for t in live:
-        if t.amount >= 0 or t.category_id in NOT_EXPENSE or t.category_id == SERVICE_REFUND:
-            continue
-        # Kendi mağazanın platform ücreti mağaza hakedişinde düşülü
-        if platforms.is_own_store_fee(t.company_id, t.amount, t.description, t.counterparty):
-            continue
-        who = (t.counterparty or t.description or "").strip()
-        if t.category_id is None and OWN_NAME in who.lower():
-            continue
-        v = -_usd(fx, t.amount, t.currency, t.booked_at)
-        c = t.company_id if t.company_id in paid else MAIN
-        if t.category_id is None:
-            # İhtiyatlı: gider sayılır, kartta ayrıca listelenir (sınıflandırılınca yerine geçer)
-            paid[c][UNCATEGORIZED] += v
-            loose[who[:50] or "?"] += v
-        elif kinds.get(t.category_id) == "in":
-            deductions[REFUNDS][c] += v
-        elif t.category_id in VAT_CATEGORIES:
-            deductions[names.get(t.category_id, t.category_id)][c] += v
-        elif t.category_id == tax.TAX_CATEGORY:
-            paid_tax += v
-        elif t.category_id != ASSET:
-            paid[c][t.category_id] += v
+    paid, deductions, paid_tax, loose = expenses(live, fx, kinds, names, cos)
 
     # Süren ay: sabit giderler geçen günlerin payıyla en az beklenen kadar (tahakkuk), şirket başına
     accrual: dict[str, dict[str, Decimal]] = {c: {} for c in cos}
     if ongoing:
         share = Decimal(b.day) / Decimal(month_days(b))
-        for c, costs in expected_costs(conn, a, cos).items():
+        current = b.replace(day=1)
+        # Dönem birden çok aysa tahakkuk yalnız süren ayın ödemeleriyle karşılaştırılır
+        paid_now = paid if current == a else expenses([t for t in live if t.booked_at >= current], fx, kinds, names, cos)[0]
+        for c, costs in expected_costs(conn, current, cos).items():
             for key, monthly in costs.items():
-                have = sum((paid[c][k] for k in PERSONNEL_KEYS), ZERO) if key == PERSONNEL else paid[c][key]
+                have = sum((paid_now[c][k] for k in PERSONNEL_KEYS), ZERO) if key == PERSONNEL else paid_now[c][key]
                 if monthly * share > have:
                     accrual[c][key] = monthly * share - have
     by_company = {c: expense_groups(paid[c], accrual[c], names) for c in cos}
@@ -505,14 +508,14 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
         p["faaliyet"][c] = sum((g["usd"] for g in by_company[c]), ZERO)
         p["finansman"][c] = sum((paid[c][k] for k in FINANCE), ZERO)
         p["indirim"][c] = sum((d[c] for d in deductions.values()), ZERO)
-    for c, v in depreciation_for(conn, a, b).items():
+    for c, v in depreciation_for(conn, months, today).items():
         p["amortisman"][c if c in cos else MAIN] += v
 
     # --- vergi: her şirketin kendi kârına kendi oranıyla ---
     pre = subtotals(p, cos)["vergi_oncesi"]
     rates: dict[str, Decimal] = {}
     for c in cos:
-        p["vergi"][c], rates[c] = company_tax(conn, c, pre[c])
+        p["vergi"][c], rates[c] = company_tax(conn, c, pre[c], period_months(months, b))
     sub = subtotals(p, cos)
     settings = store.load_tax_settings(conn, MAIN)
     label = {c.id: c.name.replace("Rexven ", "") for c in companies}
@@ -539,7 +542,8 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
     platform_total = tot("urun_satis") + tot("magaza") + tot("kargo_gelir")
     opex = tot("faaliyet")
     return {
-        "month": a.isoformat()[:7], "from": a, "until": b, "devam": ongoing,
+        "month": months[-1].isoformat()[:7], "first_month": a.isoformat()[:7], "ay_sayisi": len(months),
+        "from": a, "until": b, "devam": ongoing,
         "sirketler": [{"id": c.id, "ad": label[c.id], "ulke": c.country} for c in companies],
         "tablo": outline(lines),
         "hizmet": {
@@ -577,6 +581,40 @@ def month_result(conn: psycopg.Connection, fx: FxTable, month: date, today: date
         "kar": q(profit),
         "kur_eksik": sorted(fx.missing),
     }
+
+
+def expenses(
+    live: list[Any], fx: FxTable, kinds: dict[str, str], names: dict[str, str], cos: list[str]
+) -> tuple[dict[str, dict[str, Decimal]], dict[str, dict[str, Decimal]], Decimal, dict[str, Decimal]]:
+    """Bankadan çıkan giderler: (şirket → kategori → USD, hasılattan düşenler, ödenen vergi, kategorisizler)."""
+    paid: dict[str, dict[str, Decimal]] = {c: defaultdict(Decimal) for c in cos}
+    deductions: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
+    paid_tax = ZERO  # ödenen gelir / kurumlar vergisi: tahmini vergide
+    loose: dict[str, Decimal] = defaultdict(Decimal)
+    for t in live:
+        if t.amount >= 0 or t.category_id in NOT_EXPENSE or t.category_id == SERVICE_REFUND:
+            continue
+        # Kendi mağazanın platform ücreti mağaza hakedişinde düşülü
+        if platforms.is_own_store_fee(t.company_id, t.amount, t.description, t.counterparty):
+            continue
+        who = (t.counterparty or t.description or "").strip()
+        if t.category_id is None and OWN_NAME in who.lower():
+            continue
+        v = -_usd(fx, t.amount, t.currency, t.booked_at)
+        c = t.company_id if t.company_id in paid else MAIN
+        if t.category_id is None:
+            # İhtiyatlı: gider sayılır, kartta ayrıca listelenir (sınıflandırılınca yerine geçer)
+            paid[c][UNCATEGORIZED] += v
+            loose[who[:50] or "?"] += v
+        elif kinds.get(t.category_id) == "in":
+            deductions[REFUNDS][c] += v
+        elif t.category_id in VAT_CATEGORIES:
+            deductions[names.get(t.category_id, t.category_id)][c] += v
+        elif t.category_id == tax.TAX_CATEGORY:
+            paid_tax += v
+        elif t.category_id != ASSET:
+            paid[c][t.category_id] += v
+    return paid, deductions, paid_tax, loose
 
 
 def expense_groups(paid: dict[str, Decimal], accrual: dict[str, Decimal], names: dict[str, str]) -> list[dict[str, Any]]:
@@ -623,18 +661,27 @@ def expected_costs(conn: psycopg.Connection, first: date, companies: list[str]) 
     return out
 
 
-def depreciation_for(conn: psycopg.Connection, a: date, b: date) -> dict[str, Decimal]:
-    """Ayın amortismanı, şirket başına: son DEPRECIATION_MONTHS ayda alınan demirbaşların aylık payı (süren ayda gün payıyla)."""
-    start = a
+def depreciation_for(conn: psycopg.Connection, months: list[date], today: date) -> dict[str, Decimal]:
+    """Dönemin amortismanı, şirket başına: her ay, son DEPRECIATION_MONTHS ayda alınan demirbaşların
+    aylık payı (süren ayda gün payıyla)."""
+    start = months[0]
     for _ in range(DEPRECIATION_MONTHS - 1):
         start = (start - timedelta(days=1)).replace(day=1)
-    txs = [t for t in store.load_transactions(conn, start, b, categories=(ASSET,)) if t.amount < 0]
+    end = month_bounds(months[-1], today)[1]
+    txs = [t for t in store.load_transactions(conn, start, end, categories=(ASSET,)) if t.amount < 0]
     if not txs:
         return {}
     fx = load_fx(conn, start)
     out: dict[str, Decimal] = defaultdict(Decimal)
-    for t in txs:
-        out[t.company_id] -= _usd(fx, t.amount, t.currency, t.booked_at) / DEPRECIATION_MONTHS * Decimal(b.day) / Decimal(month_days(b))
+    for m in months:
+        b = month_bounds(m, today)[1]
+        since = m
+        for _ in range(DEPRECIATION_MONTHS - 1):
+            since = (since - timedelta(days=1)).replace(day=1)
+        share = Decimal(b.day) / Decimal(month_days(b))
+        for t in txs:
+            if since <= t.booked_at <= b:
+                out[t.company_id] -= _usd(fx, t.amount, t.currency, t.booked_at) / DEPRECIATION_MONTHS * share
     return dict(out)
 
 
