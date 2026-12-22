@@ -201,6 +201,8 @@ function AccountForm({
   const [err, setErr] = useState<string | null>(null);
   const set = (k: keyof typeof f, v: string | boolean) => setF({ ...f, [k]: v });
   const isApi = API.includes(f.provider as Provider);
+  // Ekstreyle beslenen kartın borcu ekstreden hesaplanır, elle yazılmaz
+  const statementCard = f.type === "card" && f.provider === "csv";
 
   async function save() {
     if (!f.name.trim() || !f.institution.trim()) {
@@ -222,8 +224,8 @@ function AccountForm({
       credential_key: f.credential_key.trim().toUpperCase() || null,
       active: f.active,
     };
-    // API hesabının bakiyesi senkronla gelir; elle yazılmaz
-    if (!isApi && (!account || String(account.balance) !== f.current_balance)) body.current_balance = f.current_balance || "0";
+    // API hesabının bakiyesi senkronla, kart borcu ekstreden gelir; elle yazılmaz
+    if (!isApi && !statementCard && (!account || String(account.balance) !== f.current_balance)) body.current_balance = f.current_balance || "0";
     setBusy(true);
     setErr(null);
     try {
@@ -303,16 +305,17 @@ function AccountForm({
               <input className="f-input" value={f.credential_key} onChange={(e) => set("credential_key", e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, ""))} placeholder="ör. LLC" />
             </Field>
           </>
+        ) : statementCard ? (
+          <Field
+            label="Kart borcu"
+            hint="elle girilmez: dönem ekstresindeki toplam borç + kesimden sonraki hareketler; ekstre borç yazmıyorsa ilk hareketten bu yana toplam"
+          >
+            <input className="f-input num" value={f.current_balance} readOnly disabled />
+          </Field>
         ) : (
           <Field
-            label={f.type === "card" ? "Güncel kart borcu (eksi)" : "Güncel bakiye"}
-            hint={
-              f.type === "card"
-                ? "bugünkü borç eksi girilir; sonra ekstredeki her harcama ve ödeme bakiyeye işlenir"
-                : f.provider === "csv"
-                  ? "ekstre yüklenince bakiye sütunundan güncellenir"
-                  : undefined
-            }
+            label="Güncel bakiye"
+            hint={f.provider === "csv" ? "ekstre yüklenince bakiye sütunundan güncellenir" : undefined}
           >
             <input className="f-input num" type="number" step="0.01" value={f.current_balance} onChange={(e) => set("current_balance", e.target.value)} />
           </Field>

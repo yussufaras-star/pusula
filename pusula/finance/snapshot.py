@@ -227,7 +227,8 @@ def build_week_lines(
     - Şirketler arası net transferler: alacak / borç (USD).
     - Cüzdanlar: satıcı cüzdanı → Alınan avanslar; üretici bakiyesi →
       Ticari borçlar (negatifse verilen avans).
-    - Ödeme kuruluşunda bekleyen net tahsilat (iyzico, Lidio) → Ticari alacaklar.
+    - Ödeme kuruluşunda bekleyen net tahsilat (iyzico, Lidio) → Ticari alacaklar;
+      ödendiği halde bankada görünmeyen tutar ayrı satır (bankaya yolda).
     - Tahakkuk edip Clemta'nın henüz ödemediği affiliate komisyonu (USD) → Ticari alacaklar.
     - Tahmini vergi (USD) → Ödenecek vergi, SGK ve maaş.
     - Birikmiş maaş, prim ve maaş kesintileri (ödenmemiş hak ediş) → Ödenecek vergi, SGK ve maaş.
@@ -285,6 +286,9 @@ def build_week_lines(
     for r in receivables:
         if r.company_id == company_id and r.amount != 0:
             push("current_assets", TRADE_RECEIVABLE, f"{RECEIVABLE_LABEL[r.source]} · tahsilatı bekleyen", r.amount, r.currency, "receivable")
+        if r.company_id == company_id and r.in_transit != 0:
+            # Ödendi ama bankaya düşmedi: alacak olarak kalır, havada kaybolmaz
+            push("current_assets", TRADE_RECEIVABLE, f"{RECEIVABLE_LABEL[r.source]} · bankaya yolda", r.in_transit, r.currency, "receivable")
 
     if affiliate > 0:
         push("current_assets", TRADE_RECEIVABLE, AFFILIATE_LABEL, affiliate, "USD", "receivable")

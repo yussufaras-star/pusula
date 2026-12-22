@@ -29,7 +29,7 @@ import psycopg
 
 from pusula.db.models import FinAccount, FinCompany, FinReceivable
 from pusula.finance import alerts, discover, fx, loans, platforms, store, weekly
-from pusula.finance import clemta, drive, tr_bills
+from pusula.finance import clemta, drive, tr_bills, transit
 from pusula.finance.providers import ADAPTERS, lexware, parasut, qnb, rexven
 from pusula.finance.providers.base import HTTP_TIMEOUT, AdapterResult, MissingEnvError, ProviderError
 from pusula.metrics import TZ
@@ -321,6 +321,8 @@ def refresh_alerts(now: datetime, send: Callable[[str, str], Any] | None = None)
         with connect() as conn:
             report["loans_notified"] = loans.notify(conn, now, send)
         with connect() as conn:
+            report["transit_notified"] = transit.notify(conn, now, send)
+        with connect() as conn:
             from pusula.churn import price_notify
 
             # Sipariş verisi bu senkronla tazelendi: ücretsize düşüp hâlâ premium fiyatında alanlar.
@@ -332,22 +334,37 @@ def refresh_alerts(now: datetime, send: Callable[[str, str], Any] | None = None)
 
 
 def sync_receivables(http: httpx.Client, now: datetime) -> dict[str, Any]:
-    """iyzico / Lidio'da bekleyen net tahsilat (AŞ, TL) → fin_receivables (günde bir satır)."""
+    """iyzico / Lidio'da bekleyen net tahsilat (AŞ, TL) → fin_receivables (günde bir satır).
+    Sağlayıcının ödediği ama bankada görünmeyen tutar da yazılır (transit)."""
     today = now.date()
     out: dict[str, Any] = {"ok": True}
     rows = []
-    for source, pending in (("lidio", rexven.lidio_pending), ("iyzico", rexven.iyzico_pending)):
+    for source in ("lidio", "iyzico"):
         try:
-            amount = pending(http, today)
+            amount, payouts = _provider_receivable(http, source, today)
+            row = FinReceivable(company_id="tr", source=source, as_of=today, amount=amount.quantize(Decimal("0.01")), notes="otomatik")
+            with connect() as conn:
+                row = transit.with_transit(conn, row, payouts, today)
         except Exception as exc:
             logger.warning("%s bekleyen tahsilat basarisiz (%s)", source, type(exc).__name__)
             out = {**out, "ok": False, source: short_error(exc)}
             continue
-        rows.append(FinReceivable(company_id="tr", source=source, as_of=today, amount=amount.quantize(Decimal("0.01")), notes="otomatik"))
-        out[source] = str(amount.quantize(Decimal("0.01")))
+        rows.append(row)
+        out[source] = str(row.amount)
+        if row.transit:
+            out[f"{source}_yolda"] = [f"{t.day}:{t.amount}{' gec' if t.late else ''}" for t in row.transit]
     with connect() as conn:
         store.save_receivables(conn, rows)
     return out
+
+
+def _provider_receivable(http: httpx.Client, source: str, today: date) -> tuple[Decimal, dict[date, Decimal]]:
+    """(bekleyen net tutar, ödeme günü → ödenen tutar)."""
+    if source == "lidio":
+        txs = rexven.lidio_transactions(http, today - timedelta(days=rexven.LIDIO_LOOKBACK_DAYS), today)
+        return rexven.lidio_pending_on(txs, today), rexven.lidio_payouts(txs)
+    days = rexven.iyzico_days(http, today - timedelta(days=rexven.IYZICO_LOOKBACK_DAYS), today)
+    return rexven.iyzico_pending_on(days, today), rexven.iyzico_payouts(days)
 
 
 def _sync_account(

@@ -371,6 +371,16 @@ def lidio_pending(client: httpx.Client, today: date) -> Decimal:
     return lidio_pending_on(lidio_transactions(client, today - timedelta(days=LIDIO_LOOKBACK_DAYS), today), today)
 
 
+def lidio_payouts(transactions: list[dict[str, Any]]) -> dict[date, Decimal]:
+    """Ödeme günü → o gün bankaya yatan net tutar (ödeme planındaki satırların toplamı)."""
+    out: dict[date, Decimal] = {}
+    for tx in transactions:
+        for row in (tx.get("paymentInfo") or {}).get("paybackTransactionList") or []:
+            day = _dotted_day(row["paybackDate"])
+            out[day] = out.get(day, Decimal("0")) + num(row.get("paybackAmount"))
+    return out
+
+
 IYZICO_LOOKBACK_DAYS = 40  # iyzico satıştan 3–9 gün sonra öder; iade sonraki ödemeden düşer
 
 IyzicoDay = tuple[list[dict[str, Any]], list[dict[str, Any]]]  # (işlemler, o gün yapılan ödemeler)
@@ -440,4 +450,13 @@ def iyzico_days(client: httpx.Client, start: date, end: date) -> dict[date, Iyzi
 
 def iyzico_pending(client: httpx.Client, today: date) -> Decimal:
     return iyzico_pending_on(iyzico_days(client, today - timedelta(days=IYZICO_LOOKBACK_DAYS), today), today)
+
+
+def iyzico_payouts(days: dict[date, IyzicoDay]) -> dict[date, Decimal]:
+    """Ödeme günü → bankaya yatan net tutar: o günün ödeme kayıtları, iade düşümü eksi."""
+    return {
+        d: sum((num(row.get("payoutAmount")) for row in payouts), Decimal("0"))
+        for d, (_, payouts) in days.items()
+        if payouts
+    }
 

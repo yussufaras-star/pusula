@@ -40,7 +40,7 @@ from pusula.finance.tax import TAX_CATEGORY, WALLET_CATEGORY, WALLET_COMPANIES, 
 
 ACCOUNT_COLUMNS = (
     "id, company_id, name, institution, type, currency, provider, provider_account_id,"
-    " credential_key, current_balance, balance_at, balance_entered_on, last_synced_at, sync_error,"
+    " credential_key, current_balance, balance_at, anchor_on, anchor_balance, last_synced_at, sync_error,"
     " sync_warning, active, sort, created_at"
 )
 SYNC_SOURCE = "finance_sync"
@@ -147,13 +147,11 @@ def insert_transactions(
     conn: psycopg.Connection, account: FinAccount, rows: Sequence[NewTx], source: str
 ) -> int:
     """Tek sorguda ekler; var olan external_id atlanır. Eklenen satır sayısı."""
-    return len(_insert(conn, account, rows, source))
+    return _insert(conn, account, rows, source)
 
 
-def _insert(
-    conn: psycopg.Connection, account: FinAccount, rows: Sequence[NewTx], source: str
-) -> list[tuple[date, Decimal]]:
-    """Eklenen satırların tarihi ve tutarı."""
+def _insert(conn: psycopg.Connection, account: FinAccount, rows: Sequence[NewTx], source: str) -> int:
+    """Eklenen satır sayısı."""
     if not rows:
         return []
     inserted = conn.execute(
@@ -168,7 +166,7 @@ def _insert(
             %s::date[], %s::numeric[], %s::text[], %s::text[], %s::text[], %s::text[], %s::text[]
         ) AS u(booked_at, amount, description, counterparty, cp, cat, ext)
         ON CONFLICT (account_id, external_id) DO NOTHING
-        RETURNING booked_at, amount
+        RETURNING id
         """,
         (
             account.id,
@@ -184,10 +182,22 @@ def _insert(
             [r.external_id for r in rows],
         ),
     ).fetchall()
-    return [(r[0], Decimal(r[1])) for r in inserted]
+    return len(inserted)
 
 
 # --- ekstre ------------------------------------------------------------------------
+
+
+def refresh_card_balance(conn: psycopg.Connection, account_id: int | None, now: datetime) -> None:
+    """Kart borcu = ekstredeki borç (yoksa 0) + o günden sonraki hareketler.
+    Her seferinde baştan toplanır; elle giriş ya da eski ekstre borcu şişiremez."""
+    conn.execute(
+        "UPDATE fin_accounts a SET balance_at = %s, current_balance = coalesce(a.anchor_balance, 0)"
+        " + (SELECT coalesce(sum(t.amount), 0) FROM fin_transactions t"
+        "    WHERE t.account_id = a.id AND (a.anchor_on IS NULL OR t.booked_at > a.anchor_on))"
+        " WHERE a.id = %s",
+        (now, account_id),
+    )
 
 
 @dataclass(frozen=True)
@@ -205,14 +215,14 @@ def import_statement(
     update_balance: bool,
     now: datetime,
     skip_ids: Set[str] = frozenset(),
+    card_debt: tuple[date, Decimal] | None = None,
 ) -> ImportResult:
     """Ekstre hareketlerini ekler; bakiye istenirse en geç satırdan güncellenir.
     skip_ids: başka kaynaktan zaten yazılmış satırlar (eklenmez, bakiyeye girer).
 
-    Kart ekstresinde bakiye sütunu yok: eklenen her hareket kart bakiyesine
-    işlenir (harcama borcu artırır, ödeme düşürür). Başlangıç borcu Hesaplar'da
-    bakiye olarak elle girilir (eksi = borç); girildiği gün ve öncesine ait
-    hareketler o borcun içinde sayılır, bakiyeye eklenmez."""
+    Kart borcu elle girilmez, her yüklemede baştan hesaplanır (refresh_card_balance).
+    card_debt: ekstrenin yazdığı borç (hesap kesim günü, eksi); daha yeniyse
+    başlangıç noktası olur."""
     rows = [
         classify(
             account,
@@ -228,16 +238,15 @@ def import_statement(
         for t in parsed.txs
         if t.external_id not in skip_ids
     ]
-    added = _insert(conn, account, rows, "csv")
-    inserted = len(added)
-    if account.type == "card" and added:
-        # Elle girilen borç o güne kadarki harcamaları içerir; eski ekstre ikinci kez eklenmez
-        entered = account.balance_entered_on
-        delta = sum((a for d, a in added if entered is None or d > entered), Decimal("0"))
-        conn.execute(
-            "UPDATE fin_accounts SET current_balance = current_balance + %s, balance_at = %s WHERE id = %s",
-            (delta, now, account.id),
-        )
+    inserted = _insert(conn, account, rows, "csv")
+    if account.type == "card":
+        if card_debt is not None:
+            conn.execute(
+                "UPDATE fin_accounts SET anchor_on = %s, anchor_balance = %s"
+                " WHERE id = %s AND (anchor_on IS NULL OR anchor_on <= %s)",
+                (card_debt[0], card_debt[1], account.id, card_debt[0]),
+            )
+        refresh_card_balance(conn, account.id, now)
     balance = parsed.last_balance if update_balance else None
     span = parsed.date_range
     if balance is not None and span is not None:
@@ -505,7 +514,10 @@ def load_wallets(conn: psycopg.Connection) -> list[FinWallet]:
 
 
 def load_receivables(conn: psycopg.Connection) -> list[FinReceivable]:
-    rows = _rows(conn, "SELECT company_id, source, as_of, amount, currency, notes FROM fin_receivables ORDER BY as_of")
+    rows = _rows(
+        conn,
+        "SELECT company_id, source, as_of, amount, currency, notes, in_transit, transit FROM fin_receivables ORDER BY as_of",
+    )
     return [FinReceivable(**r) for r in rows]
 
 
@@ -513,11 +525,14 @@ def save_receivables(conn: psycopg.Connection, rows: Sequence[FinReceivable]) ->
     """(şirket, kaynak, gün) başına bir satır; aynı gün yeniden yazılır."""
     for r in rows:
         conn.execute(
-            "INSERT INTO fin_receivables (company_id, source, as_of, amount, currency, notes)"
-            " VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (company_id, source, as_of)"
+            "INSERT INTO fin_receivables (company_id, source, as_of, amount, currency, notes, in_transit, transit)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (company_id, source, as_of)"
             " DO UPDATE SET amount = EXCLUDED.amount, currency = EXCLUDED.currency,"
-            " notes = EXCLUDED.notes, updated_at = now()",
-            (r.company_id, r.source, r.as_of, r.amount, r.currency, r.notes),
+            " notes = EXCLUDED.notes, in_transit = EXCLUDED.in_transit, transit = EXCLUDED.transit, updated_at = now()",
+            (
+                r.company_id, r.source, r.as_of, r.amount, r.currency, r.notes, r.in_transit,
+                Json([t.model_dump(mode="json") for t in r.transit]),
+            ),
         )
     return len(rows)
 
@@ -582,7 +597,7 @@ WRITABLE: dict[str, frozenset[str]] = {
     "fin_accounts": frozenset(
         {
             "company_id", "name", "institution", "type", "currency", "provider",
-            "provider_account_id", "credential_key", "current_balance", "balance_at", "balance_entered_on",
+            "provider_account_id", "credential_key", "current_balance", "balance_at",
             "active", "sort",
         }
     ),
