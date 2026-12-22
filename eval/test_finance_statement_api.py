@@ -114,15 +114,15 @@ def test_import_without_mapping_is_refused(client) -> None:
 
 
 class _Conn:
-    """import_statement için sahte bağlantı: INSERT eklenen tutarları döner, UPDATE'ler kaydedilir."""
+    """import_statement için sahte bağlantı: INSERT eklenen (tarih, tutar) döner, UPDATE'ler kaydedilir."""
 
-    def __init__(self, inserted: list[Decimal]) -> None:
+    def __init__(self, inserted: list[tuple]) -> None:
         self.inserted = inserted
         self.updates: list[tuple[str, tuple]] = []
 
     def execute(self, sql: str, params: tuple = ()):
         if sql.lstrip().startswith("INSERT"):
-            rows = [(a,) for a in self.inserted]
+            rows = list(self.inserted)
         else:
             self.updates.append((sql, params))
             rows = []
@@ -145,13 +145,40 @@ def test_card_import_moves_card_balance_by_inserted_rows() -> None:
         skipped=0,
     )
     # "c" zaten vardı: yalnız eklenen iki satır borca işlenir (−500 + 300)
-    conn = _Conn([Decimal("-500"), Decimal("300")])
+    conn = _Conn([(date(2026, 12, 1), Decimal("-500")), (date(2026, 12, 2), Decimal("300"))])
     result = store.import_statement(conn, card, parsed, [], False, datetime(2026, 12, 7, 12, 0))
     assert result.inserted == 2 and result.duplicates == 1 and result.balance is None
     moved = [p for sql, p in conn.updates if "current_balance = current_balance +" in sql]
     assert moved and moved[0][0] == Decimal("-200") and moved[0][2] == 7
 
     bank = card.model_copy(update={"type": "bank"})
-    conn = _Conn([Decimal("-500")])
+    conn = _Conn([(date(2026, 12, 1), Decimal("-500"))])
     store.import_statement(conn, bank, parsed, [], False, datetime(2026, 12, 7, 12, 0))
     assert not [sql for sql, _ in conn.updates if "current_balance = current_balance +" in sql]
+
+
+def test_card_history_before_entered_debt_is_not_added_again() -> None:
+    """Borç 2 Aralık'ta elle girildiyse o güne kadarki harcamalar içindedir; sonradan
+    yüklenen eski ekstre borcu ikinci kez büyütmez (Kuveyt kartı 1,3 M görünüyordu)."""
+    from datetime import date, datetime
+
+    from pusula.finance import store
+    from pusula.finance.statement import Parsed, ParsedTx
+
+    card = FinAccount(
+        id=7, company_id="tr", name="Kart", institution="Kuveyt", currency="TRY", provider="csv", type="card",
+        current_balance=Decimal("-1000"), balance_entered_on=date(2026, 12, 2),
+    )
+    parsed = Parsed(
+        txs=[
+            ParsedTx(date(2026, 12, 1), Decimal("-500"), "MARKET", None, 0, "a"),
+            ParsedTx(date(2026, 12, 2), Decimal("-200"), "YAKIT", None, 1, "b"),
+            ParsedTx(date(2026, 12, 3), Decimal("-50"), "KAHVE", None, 2, "c"),
+        ],
+        skipped=0,
+    )
+    conn = _Conn([(t.booked_at, t.amount) for t in parsed.txs])
+    result = store.import_statement(conn, card, parsed, [], False, datetime(2026, 12, 7, 12, 0))
+    assert result.inserted == 3
+    moved = [p for sql, p in conn.updates if "current_balance = current_balance +" in sql]
+    assert moved[0][0] == Decimal("-50")
