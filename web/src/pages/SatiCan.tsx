@@ -24,6 +24,8 @@ interface Knowledge {
   source: string | null;
   status: "onayli" | "taslak";
   origin_session: number | null;
+  // Birleşik ders: onaylanınca yerine geçtiği eski dersler (bir davranış, tek ders).
+  merges: number[] | null;
 }
 
 interface Persona {
@@ -523,6 +525,7 @@ function Brain({ data, refresh }: { data: Overview; refresh: () => void }) {
     });
 
   const drafts = data.knowledge.filter((k) => k.status === "taslak");
+  const titleOf = new Map(data.knowledge.map((k) => [k.id, k.title]));
   const live = data.live;
   const n = (v?: number) => (v === undefined ? "—" : v.toLocaleString("tr-TR"));
 
@@ -596,6 +599,7 @@ function Brain({ data, refresh }: { data: Overview; refresh: () => void }) {
           <div className="card-body">
             {drafts.map((k) => (
               <KnowledgeItem key={k.id} k={k} live={data.live} sections={data.sections} busy={busy}
+                replaces={(k.merges ?? []).map((id) => titleOf.get(id) ?? `#${id}`)}
                 onApprove={() => run(() => api("/api/satican/knowledge/approve", { method: "POST", body: JSON.stringify({ ids: [k.id] }) }))}
                 onEdit={() => edit(k)}
                 onRemove={() => run(() => api(`/api/satican/knowledge/${k.id}`, { method: "DELETE" }))} />
@@ -646,8 +650,9 @@ function fillLive(body: string, live: Live): string {
   }, body);
 }
 
-function KnowledgeItem({ k, live, sections, busy, onApprove, onEdit, onRemove }: {
+function KnowledgeItem({ k, live, sections, busy, replaces, onApprove, onEdit, onRemove }: {
   k: Knowledge;
+  replaces?: string[];
   live: Live;
   sections: Record<string, string>;
   busy: boolean;
@@ -663,6 +668,9 @@ function KnowledgeItem({ k, live, sections, busy, onApprove, onEdit, onRemove }:
         {k.source ? <span className="muted"> · {k.source}</span> : null}
       </div>
       <div style={{ whiteSpace: "pre-wrap" }}>{fillLive(k.body, live)}</div>
+      {replaces?.length ? (
+        <div className="muted">Onaylarsan şu dersler bunun içinde birleşir ve beyinden çıkar: {replaces.join(" · ")}</div>
+      ) : null}
       <div className="card-actions">
         {onApprove ? <button className="btn sm primary" disabled={busy} onClick={onApprove}>Onayla</button> : null}
         <button className="btn sm" disabled={busy} onClick={onEdit}>Düzenle</button>

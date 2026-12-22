@@ -411,3 +411,11 @@ def test_rep_extra_tabs_keep_rep_scope():
     assert panel_perms.clean_rep(["satis/satican-gorus"]) == ["satis/satican-gorus"] and panel_perms.clean_rep([]) is None
     with pytest.raises(ValueError):
         panel_perms.clean_rep(["satis/genel"])
+
+
+def test_lesson_body_counts_and_keeps_last_examples():
+    body = satican.lesson_body("Saat al.", ["a", "b", "c", "d"], 4, 2)
+    assert body.startswith("Onaylı ders var ama hata tekrarlandı; onaylarsan 2 eski ders")
+    m = satican._EXAMPLES.search(body)
+    assert m.group(1) == "4" and [x[2:] for x in m.group(2).splitlines()] == ["b", "c", "d"]
+    assert satican.lesson_body("Saat al.", ["a"], 1, 0).startswith("Doğrusu: Saat al.")
