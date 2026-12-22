@@ -147,6 +147,8 @@ def agent_config(prompt: str) -> dict[str, Any]:
                 # service_tier açıkça yazılır: PATCH birleştirir, denemeden kalan "fast" Sonnet'te 400 verdirir.
                 "prompt": {"prompt": prompt, "llm": LLM, "reasoning_effort": "none", "service_tier": "standard",
                            "temperature": 0.5, "timezone": "Europe/Istanbul",
+                           # Araçlar sırayla: önce yeni_aday, sonra not ve geri arama (aynı anda çağrılınca kayıt bulunamadı).
+                           "enable_parallel_tool_calls": False,
                            "built_in_tools": {"end_call": {"name": "end_call", "description": "",
                                                            "params": {"system_tool_type": "end_call"}}}},
             },
@@ -198,6 +200,9 @@ ZOHO_RULES = [
     "- Notlarda geçen kişisel bilgiyi (kimlik, adres, kart, IBAN, başka numara) asla söyleme.",
     "- Görüşme biterken not_ekle ile kısa bir özet yaz. Geri arama sözü verdiysen geri_arama_planla ile saati kaydet. "
     "Numara Zoho'da yoksa ve müşteri ilgiliyse önce yeni_aday ile kaydet.",
+    "- Araçları sırayla çağır: yeni_aday gerekiyorsa önce onu, sonra not_ekle ve geri_arama_planla.",
+    "- Araç kullandığını müşteriye anlatma ('kayıtlara bakıyorum', 'yeni adayı ekliyorum' deme). Gerekirse yalnız "
+    "'Notunuzu aldım, yarın on dörtte sizi arıyoruz' gibi sonucu söyle.",
     "- Araç 'hata' dönerse müşteriye teknik ayrıntı söyleme; notu aldığını söyle ve görüşmeye devam et.",
 ]
 
