@@ -1,11 +1,12 @@
 """Drive ekstre klasörü: klasör → hesap eşlemesi, yeni dosya seçimi, eksik ekstre hatırlatması."""
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import httpx
+import pytest
 
 from pusula.db.models import FinAccount
 from pusula.finance import drive, ocr, store
@@ -305,3 +306,71 @@ def test_import_file_drops_future_dates(monkeypatch) -> None:
     account = next(a for a in ACCOUNTS if a.id == 27)
     assert drive.import_file(None, account, "x.png", b"", [], NOW) == "ok"
     assert [t.booked_at.isoformat() for t in got[0].txs] == ["2026-12-07"]
+
+
+def test_kargo_folder_files_go_to_carrier_dump_import(monkeypatch) -> None:
+    from pusula.finance import carrier_dumps
+
+    db: dict[str, Any] = {"files": []}
+    dumps: list[tuple[str, bytes]] = []
+
+    def fake_dump(conn, filename, data):
+        if filename == "notlar.xlsx":
+            raise carrier_dumps.DumpError("Dosya adında kargo firması yok")
+        dumps.append((filename, data))
+        return carrier_dumps.DumpResult("ShipHunt", 3, 120, Decimal("10"), NOW.date())
+
+    sent: list[tuple[str, str]] = []
+    monkeypatch.setattr(drive, "access_token", lambda http: "t")
+    monkeypatch.setattr(drive, "connect", lambda: _Conn(db))
+    monkeypatch.setattr(drive, "import_file", lambda *a: pytest.fail("kargo dökümü ekstre gibi okunmamalı"))
+    monkeypatch.setattr(carrier_dumps, "import_dump", fake_dump)
+    monkeypatch.setattr(store, "load_accounts", lambda conn: ACCOUNTS)
+    monkeypatch.setattr(store, "load_companies", lambda conn: [])
+    monkeypatch.setattr(drive, "get_org_id", lambda: "org")
+    monkeypatch.setenv("GOOGLE_SERVICE_ACCOUNT_JSON", "{}")
+    monkeypatch.setenv("FIN_DRIVE_CLIQ_USERS", "burcu")
+    monkeypatch.setenv("FIN_DRIVE_FOLDER_ID", "root")
+    listing = {
+        "root": [{"id": "fk", "name": "Kargo", "mimeType": drive.FOLDER_MIME}],
+        "fk": [
+            {"id": "s", "name": "Shiphunt Aralık.csv", "mimeType": "text/csv", "modifiedTime": "2026-12-08T05:00:00Z"},
+            {"id": "n", "name": "notlar.xlsx", "mimeType": "x", "modifiedTime": "2026-12-08T06:00:00Z"},
+        ],
+    }
+    with httpx.Client(transport=_drive_transport(listing)) as http:
+        report = drive.sync_drive(http, NOW, send=lambda text, users: sent.append((text, users)))
+        again = drive.sync_drive(http, NOW + timedelta(hours=1), send=lambda text, users: sent.append((text, users)))
+    assert dumps == [("Shiphunt Aralık.csv", b"icerik-s")]
+    assert report["unmatched"] == [] and report["files"][0]["ok"].startswith("ShipHunt")
+    assert report["files"][1]["error"].startswith("Dosya adında")
+    assert sent and "notlar.xlsx" in sent[0][0]
+    # Kayıt adı kargo dökümü olduğunu taşır; ikinci senkron dosyaları yeniden okumaz
+    assert {f[2] for f in db["files"]} == {"kargo:Shiphunt Aralık.csv", "kargo:notlar.xlsx"}
+    assert again["files"] == []
+
+
+def test_kargo_dump_detects_carrier_from_file_name() -> None:
+    from pusula.finance import carrier_dumps
+
+    assert carrier_dumps.detect("Nestshipper Aspol 1-15 Aralık.xlsx") == ("nestshipper", "Aspol")
+    assert carrier_dumps.detect("nestshipper ATÖLYE aralık.xlsx") == ("nestshipper", "Atolye")
+    assert carrier_dumps.detect("Nestshipper Aralık.xlsx") is None  # hangi hesap belli değil
+    assert carrier_dumps.detect("Parknes DHL _ Aralık.xlsx") == ("parknes", "")
+    assert carrier_dumps.detect("Shipstation USA Aralık.xlsx") == ("shipstation", "")
+    assert carrier_dumps.detect("ekstre.xlsx") is None
+    assert drive.is_kargo_folder("Kargo dökümleri") and not drive.is_kargo_folder("Kuveyt Kart 7269")
+
+
+def test_older_panel_dump_does_not_override_newer_balance() -> None:
+    from pusula.finance import platforms
+
+    calls: list[str] = []
+
+    class Conn:
+        def execute(self, sql, params=()):
+            calls.append(sql)
+            return _Result([(1,)] if "day > %s" in sql else [])
+
+    platforms.save_panel_balance(Conn(), "Nestshipper", date(2026, 11, 16), Decimal("5"), "Nestshipper Aspol panel dökümü")
+    assert not [s for s in calls if s.startswith("DELETE") or s.startswith("INSERT")]

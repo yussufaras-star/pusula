@@ -35,6 +35,8 @@ export type AccountType = "bank" | "fintech" | "payment" | "card" | "shipping" |
 
 export interface Account {
   id: number;
+  /** Sağ tık notu: bakiyenin kaynağı ve zamanı */
+  kaynak?: string;
   company_id: CompanyId;
   name: string;
   institution: string;
@@ -157,6 +159,8 @@ export type SectionKey = "current_assets" | "noncurrent_assets" | "current_liabi
 
 export interface SnapshotLine {
   id: number;
+  /** Sağ tık notu: satırın kaynağı */
+  kaynak?: string;
   snapshot_id: number;
   side: "asset" | "liability";
   section: SectionKey;
@@ -991,7 +995,8 @@ export interface PlatformScreen {
       kullanilan: number;
       odenen: number;
       bakiye: number | null;
-      bakiye_kaynak: "elle" | null;
+      /** firma dökümü / Rexven admin / elle kaydının notu ve günü */
+      bakiye_kaynak: string | null;
       bakiye_gun: string | null;
       acilis: number;
     }[];
@@ -1022,6 +1027,8 @@ export interface PlatformScreen {
 /** Gelir tablosunun bir satırı: şirket başına tutar ve konsolide (giderler eksi). */
 export interface StatementLine {
   ad: string;
+  /** Sağ tık notu: satırın verisi ilk nereden geliyor */
+  kaynak?: string;
   not: string;
   /** baslik: bölüm adı · satir · ara: ara toplam · son: net kâr · bilgi: FAVÖK */
   tur: "baslik" | "satir" | "ara" | "son" | "bilgi";

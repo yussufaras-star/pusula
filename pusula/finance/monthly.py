@@ -207,6 +207,45 @@ def _pct(v: Decimal, base: Decimal) -> str:
     return _rate(v / base) if base else "—"
 
 
+# Satırın verisi ilk nereden geliyor (panelde sağ tık); ara toplamlar hesaplanır
+LINE_SOURCE = {
+    "Hizmet satışları": "CRM (Zoho) kazanılan satışlar + yurt dışı banka girişleri (Satış kategorisi)",
+    "Cüzdandan ödenen hizmet": "Rexven cüzdan hareketleri (iç API): girişimci cüzdanından kesilen hizmet bedeli",
+    "Yurt dışı hizmet satışı (banka)": "Banka hareketleri (Mercury, Wise, Revolut, Commerzbank API): Satış kategorisi",
+    "Yıllık üyelik ve LLC hizmetleri": "Banka hareketleri: üyelik hesabına gelen ödemeler",
+    "Hizmet satış iadesi": "Banka hareketleri: Hizmet iadesi kategorisi",
+    "Platform ürün satışları": "Rexven cüzdan hareketleri (iç API): satıcıdan alınan ürün, tasarım, hediye paketi",
+    "Rexven mağazaları satışları": "Rexven cüzdan hareketleri: Trendyol ve Amazon mağaza hakedişi düzeltmeleri",
+    "Kargo hizmet geliri": "Rexven cüzdan hareketleri: satıcıdan kesilen kargo",
+    "Affiliate gelirleri": "Banka hareketleri (Affiliate kategorisi) + Clemta tahakkuku",
+    "Clemta komisyonu (tahakkuk)": "Clemta API: açılan şirketler × komisyon oranı",
+    "Diğer affiliate": "Banka hareketleri: Affiliate kategorisi",
+    "Satış iadeleri": "Banka hareketleri: giriş türündeki kategoriye çıkış",
+    "Üretici maliyeti": "Rexven cüzdan hareketleri: üretici cüzdanına yazılan",
+    "Mağaza ürün maliyeti": "Rexven cüzdan hareketleri: mağaza siparişlerinin üretim maliyeti",
+    "Mağaza kargo maliyeti": "Kargo etiket dökümü (Rexven) + firma dökümü oranı",
+    "Kargo etiket maliyeti": "Kargo etiket dökümü (Rexven); döküm sonrası son 30 günün oranıyla tahmin",
+    "Amortisman": "Banka hareketleri: Demirbaş kategorisi, 36 aya yayılır",
+    "Diğer faaliyet gelirleri": "Banka hareketleri: Diğer giriş kategorisi",
+    "Finansman giderleri": "Banka hareketleri: Banka komisyonu kategorisi",
+    "Gelir vergisi (tahmini)": "Pusula hesabı: dönem kârı × şirketin oranı (Vergi sekmesi ayarları)",
+}
+
+
+def line_source(ad: str, tur: str, level: int, parent: str | None) -> str:
+    if tur in ("ara", "son", "bilgi"):
+        return "Pusula hesabı: üstteki satırlardan"
+    if ad in LINE_SOURCE:
+        return LINE_SOURCE[ad]
+    if parent == "Hizmet satışları":
+        return "CRM (Zoho): Kapandı Kazanıldı aşamasındaki satışlar, satış gününün kuruyla"
+    if ad == "Bu ayın birikmiş personel gideri":
+        return "Tahakkuk: personel listesi / bankadan maaş ödemesinin yıl ortalaması, geçen gün payıyla"
+    if ad.startswith("KDV") or ad.lower().startswith("kdv"):
+        return "Banka hareketleri: KDV ödemesi kategorisi"
+    return "Banka hareketleri: gider kategorisi (ödeyen şirkette); süren ayda sabit gider tahakkuku"
+
+
 def statement(
     p: dict[str, dict[str, Decimal]],
     companies: list[str],
@@ -222,19 +261,23 @@ def statement(
     sub = subtotals(p, companies)
     net = sum(sub["net_hasilat"].values(), ZERO)
     lines: list[dict[str, Any]] = []
+    parent: list[str | None] = [None]
 
     def add(ad: str, vals: dict[str, Decimal], tur: str = "satir", note: str = "", level: int = 0, git: str | None = None, sign: int = 1) -> None:
         values = {c: sign * vals.get(c, ZERO) or ZERO for c in companies}
         total = sum(values.values(), ZERO)
         if tur == "satir" and not any(values.values()):
             return
+        if not level:
+            parent[0] = ad
         lines.append({
             "ad": ad, "not": note, "tur": tur, "seviye": level, "git": git,
             "sirket": {c: float(round(v, 2)) for c, v in values.items()}, "toplam": float(round(total, 2)),
+            "kaynak": line_source(ad, tur, level, parent[0] if level else None),
         })
 
     def head(ad: str) -> None:
-        lines.append({"ad": ad, "not": "", "tur": "baslik", "seviye": 0, "git": None, "sirket": {}, "toplam": None})
+        lines.append({"ad": ad, "not": "", "tur": "baslik", "seviye": 0, "git": None, "sirket": {}, "toplam": None, "kaynak": ""})
 
     def margin(key: str) -> str:
         return f"marj {_pct(sum(sub[key].values(), ZERO), net)}"

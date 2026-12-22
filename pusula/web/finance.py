@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import logging
 import os
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
@@ -39,7 +40,7 @@ from pusula.db.models import (
     Money,
     SnapshotSection,
 )
-from pusula.finance import alerts, analytics, clemta, compass, drive, kpi, loans, payroll, platforms, reserve, store, tr_bills, views, weekly
+from pusula.finance import alerts, analytics, clemta, compass, drive, kpi, loans, payroll, platforms, reserve, sources, store, tr_bills, views, weekly
 from pusula.finance.fx import load_fx
 from pusula.finance.snapshot import (
     SECTION_BY_KEY,
@@ -78,6 +79,8 @@ def require_database() -> None:
 
 
 # Sıra önemli: yetki kontrolü yapılandırma hatasından önce gelir.
+logger = logging.getLogger(__name__)
+
 router = APIRouter(
     prefix="/api/finance",
     dependencies=[Depends(finance_user), Depends(require_database)],
@@ -347,9 +350,25 @@ def accounts(company: str = views.ALL) -> Any:
         )
         folders = drive.folder_status(conn)
     out = views.accounts_view(bundle, _scope(company, bundle.companies))
+    by_id = {a.id: a for a in bundle.accounts}
     for row in out["accounts"]:
         row["drive"] = folders.get(row["id"])
+        row["kaynak"] = sources.account_source(by_id[row["id"]], row["drive"])
     return jsonable_encoder(out)
+
+
+def _with_sources(conn: Any, view: dict[str, Any]) -> dict[str, Any]:
+    """Bilanço satırlarına sağ tık kaynak notu; okunamazsa bilanço notsuz döner."""
+    try:
+        accounts = {a.name: a for a in store.load_accounts(conn)}
+        folders = drive.folder_status(conn)
+    except Exception as exc:  # noqa: BLE001 — not yardımcı bilgi, bilançoyu durdurmasın
+        logger.warning("kaynak notu okunamadi (%s)", type(exc).__name__)
+        return view
+    for card in view.get("snapshots") or []:
+        for line in card.get("lines") or []:
+            line["kaynak"] = sources.line_source(line, accounts, folders)
+    return view
 
 
 @router.get("/overview")
@@ -452,7 +471,8 @@ def snapshots(company: str = views.ALL, week: str | None = None) -> Any:
     chosen = _day(week, "Hafta")
     with connect() as conn:
         companies, snaps, lines = _snapshot_data(conn)
-    return jsonable_encoder(views.snapshots_view(snaps, lines, _scope(company, companies), chosen))
+        view = _with_sources(conn, views.snapshots_view(snaps, lines, _scope(company, companies), chosen))
+    return jsonable_encoder(view)
 
 
 # Bu kadar saattir senkronlanmamış API hesabı anlık bilançoda uyarı olur
@@ -512,7 +532,8 @@ def snapshot_period(company: str = views.ALL, period: str = "ay", end: str | Non
             conn.rollback()
     built = [s for s in snaps if s.id in ids]
     week = max((s.week_date for s in built), default=None)
-    view = views.snapshots_view(built, lines, scope, week)
+    with connect() as conn:
+        view = _with_sources(conn, views.snapshots_view(built, lines, scope, week))
     return jsonable_encoder(
         {
             **view,
@@ -539,7 +560,8 @@ def snapshot_live(company: str = views.ALL) -> Any:
         scope = _scope(company, companies)
         accounts = store.load_accounts(conn)
         week, snaps, lines = _live_week(conn, scope, now.date())
-    view = views.snapshots_view(snaps, lines, scope, week)
+    with connect() as conn:
+        view = _with_sources(conn, views.snapshots_view(snaps, lines, scope, week))
     return jsonable_encoder({**view, "live": True, "as_of": now, "stale_accounts": _stale_accounts(accounts, scope, now)})
 
 

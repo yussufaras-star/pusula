@@ -1070,10 +1070,13 @@ def reconciliation(conn: psycopg.Connection, fx: FxTable, start: date, end: date
     for m in manual:
         if m["kind"] == "odeme" and a <= m["day"] <= b:
             paid[m["carrier"]] += usd(Decimal(m["amount"]), m["currency"], m["day"])
-    # Bakiye: elle girilen / firma panelinden gelen son değer
+    # Bakiye: elle girilen / firma panelinden gelen son değer; kaynak notu kaydın notları
+    from pusula.finance.sources import kargo_source
+
     for name, entries in current_balances(manual).items():
         d = max(m["day"] for m in entries)
-        balance[name] = (sum((usd(Decimal(m["amount"]), m["currency"], m["day"]) for m in entries), Decimal("0")), "elle", d)
+        note = kargo_source([(m["note"], m["day"]) for m in entries])
+        balance[name] = (sum((usd(Decimal(m["amount"]), m["currency"], m["day"]) for m in entries), Decimal("0")), note, d)
     return {"from": a, "until": b, "rows": reconcile(used, paid, balance), "manual": manual, "bills": bill_check(conn, a, b)}
 
 
@@ -1656,8 +1659,15 @@ def manual_balances(manual: Sequence[Mapping[str, Any]]) -> list[KargoBalance]:
 
 def save_panel_balance(conn: psycopg.Connection, carrier: str, day: date, amount: Decimal, note: str) -> None:
     """Firma panelinden gelen bakiye: aynı kaynağın eski kaydının ve aynı günlerdeki Rexven admin
-    bakiyesinin yerine geçer (Rexven ekranı firmanın tüm hesaplarını tek satırda gösterir)."""
+    bakiyesinin yerine geçer (Rexven ekranı firmanın tüm hesaplarını tek satırda gösterir).
+    Sonradan yüklenen eski döküm daha yeni bakiyeyi ezmez."""
     conn.execute(MANUAL_SQL)
+    newer = conn.execute(
+        "SELECT 1 FROM fin_kargo_manual WHERE carrier = %s AND kind = 'bakiye' AND note = %s AND day > %s",
+        (carrier, note, day),
+    ).fetchone()
+    if newer:
+        return
     conn.execute(
         "DELETE FROM fin_kargo_manual WHERE carrier = %s AND kind = 'bakiye'"
         " AND (note = %s OR (note LIKE 'Rexven admin%%' AND day BETWEEN %s AND %s))",

@@ -107,7 +107,7 @@ export function AccountsTab({ scope, meta, tick, reload }: TabProps) {
                         )}
                         {a.credential_key ? <div className="sub">anahtar eki {a.credential_key}</div> : null}
                       </td>
-                      <td className={`num${a.balance < 0 ? " neg" : ""}`}>
+                      <td className={`num${a.balance < 0 ? " neg" : ""}`} data-kaynak={a.kaynak}>
                         {money(a.balance, a.currency, 2)}
                         {a.type === "card" && a.balance < 0 ? <div className="sub">kart borcu</div> : null}
                       </td>

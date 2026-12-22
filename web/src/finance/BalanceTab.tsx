@@ -559,7 +559,7 @@ function LineRow({
   const [value, setValue] = useState(String(line.amount));
   useEffect(() => setValue(String(line.amount)), [line.amount]);
   return (
-    <div className="fin-bs-line">
+    <div className="fin-bs-line" data-kaynak={fromSheet ? "Finans takip tablosundan aktarılan satır" : line.kaynak}>
       <span className="fin-desc">
         {line.label} <span className="muted">· {fromSheet ? "tablo" : ORIGIN[line.origin]}</span>
       </span>

@@ -268,7 +268,7 @@ export function MonthlyCard({ tick, scope, compact = false }: { tick: number; sc
                     .join(" ");
                   const click = l.alt ? () => toggle(i) : to ? () => (window.location.hash = to) : undefined;
                   return (
-                    <tr key={i} className={cls || undefined} onClick={click} title={l.alt ? (open.has(i) ? "Kapat" : "Kırılımı aç") : to ? "Ayrıntıyı aç" : undefined}>
+                    <tr key={i} className={cls || undefined} onClick={click} data-kaynak={l.kaynak || undefined} title={l.alt ? (open.has(i) ? "Kapat" : "Kırılımı aç") : to ? "Ayrıntıyı aç" : undefined}>
                       <td>
                         {l.alt ? <span className="fin-st-caret">{open.has(i) ? "▾" : "▸"}</span> : null}
                         {strong ? <strong>{l.ad}</strong> : l.ad}

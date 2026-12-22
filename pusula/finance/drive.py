@@ -42,7 +42,7 @@ import psycopg
 
 from pusula.config import get_org_id
 from pusula.db.models import FinAccount, FinCompany
-from pusula.finance import ocr, store
+from pusula.finance import carrier_dumps, ocr, store
 from pusula.finance.statement import (
     Parsed,
     Sheet,
@@ -378,11 +378,11 @@ def folder_status(conn: psycopg.Connection) -> dict[int, dict[str, Any]]:
     if conn.execute("SELECT to_regclass('fin_drive_folders')").fetchone()[0] is None:
         return {}
     rows = conn.execute(
-        "SELECT f.account_id, f.folder_name, max(d.processed_at) FILTER (WHERE d.error IS NULL)"
-        " FROM fin_drive_folders f LEFT JOIN fin_drive_files d ON d.account_id = f.account_id"
-        " GROUP BY f.account_id, f.folder_name"
+        "SELECT f.account_id, f.folder_name, d.processed_at, d.name FROM fin_drive_folders f"
+        " LEFT JOIN LATERAL (SELECT processed_at, name FROM fin_drive_files"
+        "   WHERE account_id = f.account_id AND error IS NULL ORDER BY processed_at DESC LIMIT 1) d ON true"
     ).fetchall()
-    return {r[0]: {"folder": r[1], "last_file_at": r[2]} for r in rows}
+    return {r[0]: {"folder": r[1], "last_file_at": r[2], "last_file": r[3]} for r in rows}
 
 
 def _done(conn: psycopg.Connection, files: Sequence[dict[str, Any]]) -> set[tuple[str, str]]:
@@ -445,7 +445,7 @@ def store_notice(conn: psycopg.Connection, now: datetime) -> None:
 
 
 def notice_message(
-    stale: Sequence[FinAccount], errors: Sequence[tuple[str, str]], folder_url: str
+    stale: Sequence[FinAccount], errors: Sequence[tuple[str, str]], folder_url: str, kargo_days: int | None = None
 ) -> str:
     parts: list[str] = []
     if errors:
@@ -454,8 +454,75 @@ def notice_message(
     if stale:
         names = "\n".join(f"• {a.name}" for a in stale)
         parts.append(f"Drive'a 2 gündür ekstre yüklenmedi:\n{names}")
+    if kargo_days is not None:
+        parts.append(f"Kargo klasörüne {kargo_days} gündür firma dökümü yüklenmedi; kargo bakiyeleri eskiyor.")
     parts.append(f"Klasör: {folder_url}")
     return "\n\n".join(parts)
+
+
+KARGO_STALE_DAYS = 7
+
+
+def is_kargo_folder(name: str) -> bool:
+    """Firma panel dökümlerinin klasörü ("Kargo", "Kargo dökümleri")."""
+    return _fold_name(name).startswith("kargo")
+
+
+def _fold_name(name: str) -> str:
+    from pusula.finance.statement import _fold
+
+    return _fold(name)
+
+
+def kargo_stale_days(conn: psycopg.Connection, now: datetime) -> int | None:
+    """Son okunan kargo dökümünden bu yana gün; KARGO_STALE_DAYS'i geçmediyse None."""
+    row = conn.execute(
+        "SELECT max(processed_at) FROM fin_drive_files WHERE account_id IS NULL AND error IS NULL AND name LIKE 'kargo:%%'"
+    ).fetchone()
+    if row is None or row[0] is None:
+        return None
+    days = (now - row[0]).days
+    return days if days >= KARGO_STALE_DAYS else None
+
+
+def _sync_kargo(
+    folder: dict[str, Any],
+    children: Callable[[str, bool], list[dict[str, Any]]],
+    fetch: Callable[[dict[str, Any]], tuple[str, bytes]],
+    now: datetime,
+    report: dict[str, Any],
+    errors: list[tuple[str, str]],
+) -> None:
+    """Kargo klasöründeki yeni firma dökümleri (alt klasörler dahil, eskiden yeniye)."""
+    files = children(folder["id"], True)
+    for sub in children(folder["id"], False):
+        files += children(sub["id"], True)
+    files.sort(key=lambda f: f["modifiedTime"])
+    with connect() as conn:
+        done = _done(conn, files)
+    for file in files:
+        if (file["id"], file["modifiedTime"]) in done:
+            continue
+        # Kayıtta hesap yok; adın başı kargo dökümü olduğunu söyler (son okuma zamanı için)
+        record = {**file, "name": f"kargo:{file['name']}"[:300]}
+        entry: dict[str, Any] = {"kargo": file["name"]}
+        try:
+            name, data = fetch(file)
+            with connect() as conn:
+                result = carrier_dumps.import_dump(conn, name, data)
+                _record(conn, record, None, None, None, now)
+            entry["ok"] = result.summary()
+        except carrier_dumps.DumpError as exc:
+            with connect() as conn:
+                _record(conn, record, None, None, str(exc), now)
+            entry["error"] = str(exc)
+            errors.append((file["name"], str(exc)))
+            report["ok"] = False
+        except Exception as exc:  # noqa: BLE001 — bir dosyadaki hata diğerlerini durdurmasın
+            logger.warning("kargo dokumu okunamadi: %s (%s)", file["name"], type(exc).__name__)
+            entry["error"] = f"Beklenmeyen hata ({type(exc).__name__})"
+            report["ok"] = False
+        report["files"].append(entry)
 
 
 def sync_drive(
@@ -494,7 +561,12 @@ def sync_drive(
     mapped: dict[int, FinAccount] = {}
     folder_names: dict[int, str] = {}
     errors: list[tuple[str, str]] = []
+    kargo_folders = [f for f in folders if is_kargo_folder(f["name"])]
+    for folder in kargo_folders:
+        _sync_kargo(folder, children, fetch, now, report, errors)
     for folder in folders:
+        if folder in kargo_folders:
+            continue
         account = match_account(folder["name"], accounts)
         if account is None or account.id is None:
             report["unmatched"].append(folder["name"])
@@ -535,8 +607,9 @@ def sync_drive(
     with connect() as conn:
         save_folders(conn, folder_names, now)
         stale = stale_accounts(list(mapped.values()), last_files(conn), now)
+        kargo_days = kargo_stale_days(conn, now) if kargo_folders else None
     report["stale"] = [a.id for a in stale]
-    remind = bool(stale) and now.hour < 12 and not _notified_today(now)
+    remind = (bool(stale) or kargo_days is not None) and now.hour < 12 and not _notified_today(now)
     users = os.environ.get("FIN_DRIVE_CLIQ_USERS", "").strip() or os.environ.get("FIN_ALERT_CLIQ_USERS", "").strip()
     if users and (errors or remind):
         if send is None:
@@ -545,7 +618,7 @@ def sync_drive(
             send = post_cliq
         try:
             folder_url = f"https://drive.google.com/drive/folders/{root}"
-            send(notice_message(stale if remind else [], errors, folder_url), users)
+            send(notice_message(stale if remind else [], errors, folder_url, kargo_days if remind else None), users)
             report["notified"] = True
             if remind:
                 with connect() as conn:
