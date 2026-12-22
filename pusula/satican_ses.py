@@ -68,8 +68,36 @@ PHONE_STYLE = [
 FILLER_AFTER = 2.0
 FILLERS = ["Hı hı.", "Tamam.", "Anladım.", "Evet evet."]
 
-FIRST_MESSAGE = ("Merhaba, ben Can, Rexven'den arıyorum. Ücretsiz Etsy eğitimimize kaydolmuşsunuz. "
-                 "Baştan söyleyeyim, ben bir yapay zekâyım. Şu ana kadar izlediklerinizden en çok hangisi ilginizi çekti?")
+# Açılış sabit olarak gelen aramanınki: telefondan düşen arama bir şey taşımaz ve ElevenLabs eksik değişkenli
+# görüşmeyi hiç açmaz. Giden aramayı biz başlatırız, açılışı görüşme başında üzerine yazarız (first_message override).
+OPENINGS = {
+    "gelen": "Rexven, iyi günler, ben Can. Baştan söyleyeyim, ben bir yapay zekâyım. Sizi dinliyorum.",
+    "giden": ("Merhaba, ben Can, Rexven'den arıyorum. Ücretsiz Etsy eğitimimize kaydolmuşsunuz. "
+              "Baştan söyleyeyim, ben bir yapay zekâyım. Şu ana kadar izlediklerinizden en çok hangisi ilginizi çekti?"),
+}
+DEFAULT_DIRECTION = "gelen"
+
+DIRECTION_RULES = [
+    "## Gelen ve giden arama",
+    "Yönü kendi açılış cümlenden anla: 'Rexven'den arıyorum' dediysen giden, 'Sizi dinliyorum' dediysen gelen arama.",
+    "Gelen arama (seni müşteri aradı):",
+    "- Arayanı tanımadan satışa başlama. Önce neden aradığını dinle, sonra adını al: 'Size hitap edebilmek için "
+    "isminizi rica edebilir miyim?' 'Size nasıl yardımcı olabilirim?' deme; açılışta 'Sizi dinliyorum' dedin.",
+    "- Yeni müşteri adayı (reklam, video, Mehmet Bey'in eğitimi, tavsiye): arayan ilgili ve sıcak, kapanışı geciktirme. "
+    "'Bizi nereden duydunuz?' diye sor, sonra satış sırası aynı: teşhis, tek paket, değer, fiyat, kapanış.",
+    "- Mevcut üye (sipariş, panel, kargo, mentor, yenileme): satış yapma. Derdini bir cümleyle anla, ekip ve yönlendirme "
+    "bilgisindeki doğru kişiye yönlendir, not al; yenileme ve mentor için Nihat Bey. Teknik sorunu tahminle çözmeye "
+    "çalışma.",
+    "- Arayan satın almaya yakın bir şey söylerse ('taksitle olur', 'başlayalım') teşhisi uzatma: elindeki bilgiyle tek "
+    "paketi öner ve kapanışa geç. Cevap alamadığın soruyu tekrar sorma; gerekirse başka bir yoldan sor.",
+    "- Ekip adına kişili söz verme ('İsmail Bey sizi bugün arayacak' deme); 'Notunuzu ilgili arkadaşıma iletiyorum, "
+    "ekibimiz size dönecek' de ve gerekirse e-postayı ver.",
+    "- Şikâyet: önce dinle ve kabul et ('Bunu yaşamanız hiç hoş değil, haklısınız'), savunmaya geçme; not al, destek "
+    "yöneticisi İsmail Bey'e yönlendir.",
+    "- Tedarikçi, iş başvurusu, iş birliği, basın: kısa not al, ilgili e-postayı ver, kibarca kapat.",
+    "Giden arama (sen aradın): aramanın nedenini sen söyledin; müşteri seni beklemiyordu, ilk cevabını dinle ve "
+    "teşhisle devam et. Müsait olup olmadığını sorma.",
+]
 
 # Konuşmayı yazıya dökerken sık kaçan özel adlar.
 KEYWORDS = ["Rexven", "SatıCan", "Etsy", "Amazon", "Trendyol", "Hepsiburada", "Printify", "Printful", "Podbul",
@@ -78,7 +106,15 @@ KEYWORDS = ["Rexven", "SatıCan", "Etsy", "Amazon", "Trendyol", "Hepsiburada", "
 
 def agent_prompt(rows: list[dict[str, Any]], stats: dict[str, Any] | None = None, today: date | None = None) -> str:
     # Telefon kuralları başta: 90 bin karakterlik beynin sonunda kalınca ilk denemede çift soru sürdü.
-    return "\n".join(PHONE_RULES + [""] + PHONE_STYLE) + "\n\n" + satican.brain_text(rows, stats, today)
+    head = PHONE_RULES + [""] + DIRECTION_RULES + [""] + PHONE_STYLE
+    return "\n".join(head) + "\n\n" + satican.brain_text(rows, stats, today)
+
+
+def opening(direction: str) -> str:
+    """Yöne göre açılış cümlesi; gelen arama ajanın kendi açılışıdır."""
+    if direction not in OPENINGS:
+        raise ValueError(f"Bilinmeyen yön: {direction}")
+    return OPENINGS[direction]
 
 
 def agent_config(prompt: str) -> dict[str, Any]:
@@ -89,7 +125,7 @@ def agent_config(prompt: str) -> dict[str, Any]:
         "name": "SatıCan",
         "conversation_config": {
             "agent": {
-                "first_message": FIRST_MESSAGE,
+                "first_message": OPENINGS[DEFAULT_DIRECTION],
                 "language": v["language_code"],
                 # service_tier açıkça yazılır: PATCH birleştirir, denemeden kalan "fast" Sonnet'te 400 verdirir.
                 "prompt": {"prompt": prompt, "llm": LLM, "reasoning_effort": "none", "service_tier": "standard",
@@ -108,7 +144,9 @@ def agent_config(prompt: str) -> dict[str, Any]:
             "conversation": {"max_duration_seconds": 1800},
         },
         # Herkese açık bağlantı yok: deneme ElevenLabs panelinden ya da imzalı bağlantıyla yapılır.
-        "platform_settings": {"auth": {"enable_auth": True}},
+        # Giden aramada açılış görüşme başında değişir; başka hiçbir ayar dışarıdan ezilemez.
+        "platform_settings": {"auth": {"enable_auth": True},
+                              "overrides": {"conversation_config_override": {"agent": {"first_message": True}}}},
     }
 
 
@@ -153,7 +191,12 @@ def call_latency(detail: dict[str, Any]) -> dict[str, Any]:
     usage = ((((meta.get("charging") or {}).get("llm_usage") or {}).get("irreversible_generation") or {})
              .get("model_usage") or {})
     ordered = sorted(lat)
+    dv = ((detail.get("conversation_initiation_client_data") or {}).get("dynamic_variables") or {})
+    first = next((t.get("message") or "" for t in detail.get("transcript") or [] if t.get("role") == "agent"), "")
+    # Yön değişkeni gelmeden önceki görüşmeler hep giden açılışla başladı.
+    direction = dv.get("arama") or ("giden" if "arıyorum" in first else DEFAULT_DIRECTION)
     return {
+        "yon": direction,
         "id": detail.get("conversation_id"),
         "kim": detail.get("user_id"),
         "model": next(iter(usage), None),
