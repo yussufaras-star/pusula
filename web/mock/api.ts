@@ -543,6 +543,18 @@ function overviewWeeks(n: number) {
 export function mockApi(method: string, url: string): unknown {
   const path = url.split("?")[0];
   if (path === "/api/me") return { ...ME, perms: [...SALES_KEYS, ...FIN_KEYS, "kullanicilar"] };
+  if (path === "/api/satican-gorus/calls" || path === "/api/satican/agent/calls")
+    return {
+      iyi: 1, orta: 2,
+      calls: [
+        { id: "conv_ornek1", yon: "gelen", kim: "yusuf.aras@rexven.com", model: "claude-sonnet-5-5", baslangic: 1797932400, sure_sn: 835,
+          cevaplar: [1.23, 1.83, 1.91, 1.53, 1.53, 1.48, 1.41, 1.48, 3.33, 1.67, 2.19, 1.41, 1.38, 1.56, 1.59], medyan: 1.56, en_uzun: 3.33,
+          hizli_oran: 0, maliyet_usd: 1.42, puanlanir: true, oturum: 32, sonar: 2.8, ders: 10 },
+        { id: "conv_ornek2", yon: "giden", kim: null, model: "claude-sonnet-5-5", baslangic: 1797928800, sure_sn: 100,
+          cevaplar: [1.5, 1, 1.1, 1.3, 1.3, 1.1], medyan: 1.3, en_uzun: 1.5, hizli_oran: 0, maliyet_usd: 0.18,
+          puanlanir: false, oturum: null, sonar: null, ders: null },
+      ],
+    };
   if (path === "/api/users" && method === "GET") return USERS;
   if (path === "/api/usage") return { gun: 7, olcum_basi: "2026-11-01T00:00:00+03:00", kisiler: [] };
   if (path === "/api/users" || path === "/api/users/password")

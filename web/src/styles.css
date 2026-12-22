@@ -7124,7 +7124,21 @@ section.ct-card .ct-manage {
 .sc-now .muted { flex-basis: 100%; }
 .sc-voice-log { margin-top: 10px; max-height: 320px; overflow-y: auto; border-top: 1px solid var(--border); padding-top: 8px; }
 .sc-voice-log p { margin: 6px 0; overflow-wrap: anywhere; }
-.sc-calls { margin-top: 14px; }
+.sc-calls { margin-top: 0; }
+/* SatıCan'la Görüş: yön seçimi iki kart; görüşme sürerken kilitli. */
+.sc-dirs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.sc-dir { display: flex; gap: 12px; align-items: flex-start; text-align: left; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--ink); cursor: pointer; font: inherit; }
+.sc-dir:hover:not(:disabled) { border-color: var(--accent); }
+.sc-dir.on { border-color: var(--accent); background: var(--accent-soft); }
+.sc-dir:disabled { cursor: default; opacity: 0.7; }
+.sc-dir-ico { flex: none; margin-top: 2px; color: var(--muted); }
+.sc-dir.on .sc-dir-ico { color: var(--accent); }
+.sc-dir-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sc-dir-text strong { font-size: 15px; }
+.sc-dir-hint { font-size: 12.5px; color: var(--ink-2); margin-top: 4px; }
+.sc-start { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 14px; }
+.sc-state { overflow-wrap: anywhere; }
+@media (max-width: 720px) { .sc-dirs { grid-template-columns: 1fr; } }
 .sc-calls h3 { font-size: 13px; margin: 0 0 8px; }
 @media (max-width: 720px) {
   .sc-road { flex-wrap: wrap; }
