@@ -179,7 +179,8 @@ class FinAccount(BaseModel):
     credential_key: CredentialKey | None = None
     current_balance: Money = Decimal("0")
     balance_at: datetime | None = None
-    balance_entered_on: date | None = None  # kart: elle girilen borcun günü
+    anchor_on: date | None = None  # kart: ekstredeki borcun günü (hesap kesim)
+    anchor_balance: Money | None = None  # o günkü borç (eksi)
     last_synced_at: datetime | None = None
     sync_error: str | None = None
     sync_warning: str | None = None
@@ -344,6 +345,14 @@ Rate = Annotated[Decimal, Field(ge=0, le=1, max_digits=6, decimal_places=4)]
 ReceivableSource = Literal["iyzico", "lidio"]
 
 
+class TransitPayout(BaseModel):
+    """Sağlayıcının ödediği, bankada henüz görünmeyen bir ödeme günü."""
+
+    day: date
+    amount: Money
+    late: bool = False  # beklenen sürede bankaya düşmedi
+
+
 class FinReceivable(BaseModel):
     """fin_receivables: ödeme kuruluşunda bekleyen net tahsilat (günlük)."""
 
@@ -353,6 +362,8 @@ class FinReceivable(BaseModel):
     amount: Money
     currency: Currency = "TRY"
     notes: str = ""
+    in_transit: Money = Decimal("0")  # ödendi, bankaya düşmedi
+    transit: list[TransitPayout] = Field(default_factory=list)
 
 
 class FinWallet(BaseModel):

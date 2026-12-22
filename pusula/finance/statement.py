@@ -436,6 +436,24 @@ def card_signs(parsed: Parsed) -> Parsed:
     return Parsed(txs=txs, skipped=parsed.skipped)
 
 
+_CARD_DEBT = re.compile(r"toplam borcunuz\s*:?\s*(-?[\d.]+,\d{2})")
+_CARD_CUT = re.compile(r"hesap kesim tarihi\s*:?\s*(\d{1,2}[./]\d{1,2}[./]\d{4})")
+
+
+def card_statement_debt(texts: Sequence[str]) -> tuple[date, Decimal] | None:
+    """Dönem ekstresinin yazdığı kart borcu: (hesap kesim günü, eksi borç).
+    Garanti PDF: "Hesap Kesim Tarihi 17/12/2026 … Toplam Borcunuz 199.778,41 TL".
+    Dönem içi döküm ve ekran görüntüsünde bu satırlar yoktur → None."""
+    text = _fold(" ".join(texts))
+    debt, cut = _CARD_DEBT.search(text), _CARD_CUT.search(text)
+    if debt is None or cut is None:
+        return None
+    amount, day = parse_number(debt[1]), parse_date(cut[1])
+    if amount is None or day is None:
+        return None
+    return day, -abs(amount)
+
+
 # Ekstrenin özet satırları hareket değildir: Garanti kart ekstresindeki "Açık Provizyon İşlemler"
 # bekleyen harcamaların toplamıdır (ileri tarihli, artı); tek tek satırları zaten ekstrede.
 _SUMMARY = re.compile(r"acik provizyon|donem borcu|asgari odeme tutari|onceki donem (?:borcu|bakiye)")

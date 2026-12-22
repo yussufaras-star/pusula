@@ -28,12 +28,13 @@ import base64
 import json
 import logging
 import html
+import io
 import os
 import re
 import time
 from collections.abc import Callable, Sequence
 from decimal import Decimal
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -49,6 +50,7 @@ from pusula.finance.statement import (
     StatementMapping,
     apply_mapping,
     card_signs,
+    card_statement_debt,
     find_header,
     guess_mapping,
     read_rows,
@@ -281,8 +283,8 @@ def import_file(
     companies: Sequence[FinCompany],
     now: datetime,
 ) -> store.ImportResult:
-    """Dosya → hareketler → panel yüklemesiyle aynı içe aktarma. Kart ekstresinde
-    bakiye yoktur; banka ekstresinde son satırın bakiyesi yazılır."""
+    """Dosya → hareketler → panel yüklemesiyle aynı içe aktarma. Banka ekstresinde
+    son satırın bakiyesi yazılır; kartta borç ekstreden hesaplanır (card_debt)."""
     sheet, mapping = read_any(filename, data, bank=account.type != "card")
     parsed = apply_mapping(sheet, mapping)
     # İleri tarihli satır OCR'ın yanlış okuduğu tarihtir (2026 → 2028, 11.12 → 19.12; destek #31)
@@ -292,7 +294,28 @@ def import_file(
     if not parsed.txs:
         raise StatementError("Dosyada okunabilen hareket yok")
     skip = known_ids(conn, account, parsed)
-    return store.import_statement(conn, account, parsed, companies, account.type != "card", now, skip)
+    debt = card_debt(data) if account.type == "card" else None
+    return store.import_statement(conn, account, parsed, companies, account.type != "card", now, skip, debt)
+
+
+def card_debt(data: bytes) -> tuple[date, Decimal] | None:
+    """Kart dönem ekstresinin (PDF) yazdığı borç; görsel ve tablo dökümünde yok.
+    Düz metin okunur (Garanti ekstresi düzen kipinde boş çıkar); olmazsa OCR."""
+    if not data.startswith(b"%PDF"):
+        return None
+    from pypdf import PdfReader
+
+    try:
+        text = "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(data)).pages)
+    except Exception:  # pypdf bozuk dosyada çeşitli hatalar fırlatır
+        return None
+    found = card_statement_debt([text])
+    if found is not None or text.strip():
+        return found
+    try:
+        return card_statement_debt(ocr.pdf_texts(data))
+    except (StatementError, ocr.OcrUnavailable):
+        return None
 
 
 def read_any(filename: str, data: bytes, bank: bool) -> tuple[Sheet, StatementMapping]:

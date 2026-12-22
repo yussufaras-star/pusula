@@ -114,29 +114,27 @@ def test_import_without_mapping_is_refused(client) -> None:
 
 
 class _Conn:
-    """import_statement için sahte bağlantı: INSERT eklenen (tarih, tutar) döner, UPDATE'ler kaydedilir."""
+    """import_statement için sahte bağlantı: INSERT eklenen satır kimliklerini döner, UPDATE'ler kaydedilir."""
 
-    def __init__(self, inserted: list[tuple]) -> None:
+    def __init__(self, inserted: int) -> None:
         self.inserted = inserted
         self.updates: list[tuple[str, tuple]] = []
 
     def execute(self, sql: str, params: tuple = ()):
         if sql.lstrip().startswith("INSERT"):
-            rows = list(self.inserted)
+            rows = [(i,) for i in range(self.inserted)]
         else:
             self.updates.append((sql, params))
             rows = []
         return type("R", (), {"fetchall": lambda self: rows, "fetchone": lambda self: None})()
 
 
-def test_card_import_moves_card_balance_by_inserted_rows() -> None:
-    from datetime import date, datetime
+def _card_parsed():
+    from datetime import date
 
-    from pusula.finance import store
     from pusula.finance.statement import Parsed, ParsedTx
 
-    card = FinAccount(id=7, company_id="tr", name="Kart", institution="Garanti", currency="TRY", provider="csv", type="card")
-    parsed = Parsed(
+    return Parsed(
         txs=[
             ParsedTx(date(2026, 12, 1), Decimal("-500"), "MARKET", None, 0, "a"),
             ParsedTx(date(2026, 12, 2), Decimal("300"), "Kart Ödemesi", None, 1, "b"),
@@ -144,41 +142,67 @@ def test_card_import_moves_card_balance_by_inserted_rows() -> None:
         ],
         skipped=0,
     )
-    # "c" zaten vardı: yalnız eklenen iki satır borca işlenir (−500 + 300)
-    conn = _Conn([(date(2026, 12, 1), Decimal("-500")), (date(2026, 12, 2), Decimal("300"))])
-    result = store.import_statement(conn, card, parsed, [], False, datetime(2026, 12, 7, 12, 0))
+
+
+def test_card_balance_is_recomputed_from_transactions_not_incremented() -> None:
+    """Kart borcu her yüklemede baştan toplanır; elle giriş ya da artırım yok."""
+    from datetime import datetime
+
+    from pusula.finance import store
+
+    card = FinAccount(id=7, company_id="tr", name="Kart", institution="Kuveyt", currency="TRY", provider="csv", type="card")
+    conn = _Conn(2)
+    result = store.import_statement(conn, card, _card_parsed(), [], False, datetime(2026, 12, 7, 12, 0))
     assert result.inserted == 2 and result.duplicates == 1 and result.balance is None
-    moved = [p for sql, p in conn.updates if "current_balance = current_balance +" in sql]
-    assert moved and moved[0][0] == Decimal("-200") and moved[0][2] == 7
+    sqls = [sql for sql, _ in conn.updates]
+    assert not [q for q in sqls if "current_balance = current_balance +" in q]
+    refresh = [p for q, p in conn.updates if "coalesce(a.anchor_balance, 0)" in q]
+    assert refresh and refresh[0][1] == 7
+    assert not [q for q in sqls if "anchor_on = %s" in q]
 
     bank = card.model_copy(update={"type": "bank"})
-    conn = _Conn([(date(2026, 12, 1), Decimal("-500"))])
-    store.import_statement(conn, bank, parsed, [], False, datetime(2026, 12, 7, 12, 0))
-    assert not [sql for sql, _ in conn.updates if "current_balance = current_balance +" in sql]
+    conn = _Conn(1)
+    store.import_statement(conn, bank, _card_parsed(), [], False, datetime(2026, 12, 7, 12, 0))
+    assert not [q for q, _ in conn.updates if "anchor_balance" in q]
 
 
-def test_card_history_before_entered_debt_is_not_added_again() -> None:
-    """Borç 2 Aralık'ta elle girildiyse o güne kadarki harcamalar içindedir; sonradan
-    yüklenen eski ekstre borcu ikinci kez büyütmez (Kuveyt kartı 1,3 M görünüyordu)."""
+def test_card_statement_debt_becomes_anchor_only_when_newer() -> None:
     from datetime import date, datetime
 
     from pusula.finance import store
-    from pusula.finance.statement import Parsed, ParsedTx
 
-    card = FinAccount(
-        id=7, company_id="tr", name="Kart", institution="Kuveyt", currency="TRY", provider="csv", type="card",
-        current_balance=Decimal("-1000"), balance_entered_on=date(2026, 12, 2),
+    card = FinAccount(id=7, company_id="tr", name="Kart", institution="Garanti", currency="TRY", provider="csv", type="card")
+    conn = _Conn(0)
+    store.import_statement(
+        conn, card, _card_parsed(), [], False, datetime(2026, 12, 18, 12, 0), card_debt=(date(2026, 12, 17), Decimal("-199778.41"))
     )
-    parsed = Parsed(
-        txs=[
-            ParsedTx(date(2026, 12, 1), Decimal("-500"), "MARKET", None, 0, "a"),
-            ParsedTx(date(2026, 12, 2), Decimal("-200"), "YAKIT", None, 1, "b"),
-            ParsedTx(date(2026, 12, 3), Decimal("-50"), "KAHVE", None, 2, "c"),
-        ],
-        skipped=0,
+    anchor = [(q, p) for q, p in conn.updates if "anchor_on = %s" in q]
+    assert anchor and anchor[0][1] == (date(2026, 12, 17), Decimal("-199778.41"), 7, date(2026, 12, 17))
+    assert "anchor_on IS NULL OR anchor_on <= %s" in anchor[0][0]
+    # Yeni satır olmasa da borç yeniden hesaplanır
+    assert [p for q, p in conn.updates if "coalesce(a.anchor_balance, 0)" in q]
+
+
+def test_manual_card_balance_is_refused(client, monkeypatch) -> None:
+    card = {"id": 7, "company_id": "tr", "name": "Kart", "institution": "Kuveyt", "currency": "TRY", "provider": "csv", "type": "card"}
+    monkeypatch.setattr(web_finance.store, "load_row", lambda conn, table, row_id: card)
+    saved: list[dict] = []
+    monkeypatch.setattr(web_finance.store, "update_row", lambda conn, table, row_id, values: saved.append(values) or True)
+    response = client.patch("/api/finance/accounts/7", json={"current_balance": "-1000"})
+    assert response.status_code == 400 and not saved
+    response = client.patch("/api/finance/accounts/7", json={"name": "Kuveyt kart"})
+    assert response.status_code == 200 and "current_balance" not in saved[0]
+
+
+def test_card_statement_debt_reads_garanti_period_statement() -> None:
+    from datetime import date
+
+    from pusula.finance.statement import card_statement_debt
+
+    text = (
+        "Kart Limiti 500.000,00 TL\nHesap Kesim Tarihi 17/12/2026\nÖdeme Bilgileri\n"
+        "Son Ödeme Tarihi 22/12/2026\nToplam Borcunuz 199.778,41 TL\nMinimum Ödeme Tutarı 19.978,00 TL"
     )
-    conn = _Conn([(t.booked_at, t.amount) for t in parsed.txs])
-    result = store.import_statement(conn, card, parsed, [], False, datetime(2026, 12, 7, 12, 0))
-    assert result.inserted == 3
-    moved = [p for sql, p in conn.updates if "current_balance = current_balance +" in sql]
-    assert moved[0][0] == Decimal("-50")
+    assert card_statement_debt([text]) == (date(2026, 12, 17), Decimal("-199778.41"))
+    # Dönem içi döküm ve ekran görüntüsü borç yazmaz
+    assert card_statement_debt(["Açık Provizyon İşlemler 18/12/2026 SAPANCA -2.926,16"]) is None

@@ -557,9 +557,12 @@ ALTER TABLE fin_accounts DROP CONSTRAINT IF EXISTS fin_accounts_provider_check;
 ALTER TABLE fin_accounts ADD CONSTRAINT fin_accounts_provider_check
     CHECK (provider IN ('mercury', 'wise', 'stripe', 'revolut', 'kuveytturk', 'garanti', 'rexven', 'kontoflux', 'csv', 'manual'));
 
--- Kart borcu elle girildiği gün. O gün ve öncesindeki ekstre hareketleri girilen
--- borcun içindedir, sonradan yüklense de bakiyeye bir daha eklenmez.
-ALTER TABLE fin_accounts ADD COLUMN IF NOT EXISTS balance_entered_on date;
+-- Kart borcu elle girilmez, ekstreden hesaplanır. Ekstre borcu yazıyorsa
+-- (Garanti "Toplam Borcunuz", hesap kesim günü) o borç + sonraki hareketler;
+-- yazmıyorsa (Kuveyt ekran görüntüsü) ilk hareketten bu yana toplam.
+ALTER TABLE fin_accounts DROP COLUMN IF EXISTS balance_entered_on;
+ALTER TABLE fin_accounts ADD COLUMN IF NOT EXISTS anchor_on date;
+ALTER TABLE fin_accounts ADD COLUMN IF NOT EXISTS anchor_balance numeric(18, 2);
 
 CREATE TABLE IF NOT EXISTS fin_categories (
     id    text PRIMARY KEY,
@@ -950,6 +953,11 @@ CREATE TABLE IF NOT EXISTS fin_receivables (
     updated_at  timestamptz NOT NULL DEFAULT now(),
     UNIQUE (company_id, source, as_of)
 );
+-- Sağlayıcının ödendi dediği ama bankaya (Kuveyt Ana Hesap) düşmeyen tutar:
+-- alacak olarak kalır, para havada kaybolmaz. transit: [{day, amount, late}].
+ALTER TABLE fin_receivables ADD COLUMN IF NOT EXISTS in_transit numeric(18, 2) NOT NULL DEFAULT 0;
+ALTER TABLE fin_receivables ADD COLUMN IF NOT EXISTS transit jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE fin_receivables ADD COLUMN IF NOT EXISTS notified_at timestamptz;
 
 -- Vergi ayarı (şirket başına). Kâr = bugünkü net varlık − yıl başı net
 -- varlık + kâr dağıtımı − konulan sermaye; senaryolar bu kârı ortaklık /
