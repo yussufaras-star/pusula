@@ -7149,3 +7149,28 @@ section.ct-card .ct-manage {
   .sc-road { flex-wrap: wrap; }
   .sc-step { flex: 1 1 calc(25% - 4px); }
 }
+
+/* Sağ tık kaynak notu (SourceMenu) */
+.src-tip {
+  position: fixed;
+  z-index: 1000;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 4px 16px rgba(11, 11, 11, 0.12);
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.src-tip-head {
+  margin-bottom: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+

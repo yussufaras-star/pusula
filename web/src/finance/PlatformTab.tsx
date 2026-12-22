@@ -821,9 +821,14 @@ function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void 
                   <td className="num">{money(r.kullanilan)}</td>
                   <td className="num">{r.odenen ? money(r.odenen) : "—"}</td>
                   <td className={`num ${r.odenen - r.kullanilan < 0 ? "neg" : ""}`}>{money(r.odenen - r.kullanilan)}</td>
-                  <td className="num" title={r.bakiye_kaynak ? `Elle · ${day(r.bakiye_gun)}` : "Bakiye yok"}>
+                  <td className="num" data-kaynak={r.bakiye_kaynak ?? "Bakiye kaydı yok"}>
                     {r.bakiye === null ? "—" : money(r.bakiye)}
-                    {r.bakiye_kaynak ? <span className="muted"> · elle</span> : null}
+                    {r.bakiye_kaynak ? (
+                      <span className="muted">
+                        {" "}
+                        · {kargoTag(r.bakiye_kaynak)} {r.bakiye_gun ? dayS(r.bakiye_gun) : ""}
+                      </span>
+                    ) : null}
                   </td>
                   <td className="num">
                     <strong>{money(r.acilis)}</strong>
@@ -1337,4 +1342,11 @@ function RealMarginCard({ data }: { data: PlatformScreen }) {
       </div>
     </section>
   );
+}
+
+/** Kargo bakiyesinin kaynağının kısa adı; tam not sağ tıkta. */
+function kargoTag(source: string): string {
+  if (/dökümü|ledger/i.test(source)) return "döküm";
+  if (/rexven admin/i.test(source)) return "admin";
+  return "elle";
 }

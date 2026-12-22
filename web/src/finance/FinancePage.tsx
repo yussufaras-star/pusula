@@ -15,6 +15,7 @@ import { CompassTab } from "./CompassTab";
 import { ProjectionTab } from "./ProjectionTab";
 import { RecurringTab } from "./RecurringTab";
 import { SeyirTab } from "./SeyirTab";
+import { SourceMenu } from "./SourceMenu";
 import { TaxTab } from "./TaxTab";
 import { AlertsTab } from "./AlertsTab";
 import type { Meta, Scope, SyncReport } from "./types";
@@ -101,6 +102,7 @@ export function FinancePage({ tab, alerts = false }: { tab: FinanceTab; alerts?:
 
   return (
     <>
+      <SourceMenu />
       <div className="page-head">
         <div>
           <span className="fin-eyebrow">Finans · {RHYTHM[tab]}</span>

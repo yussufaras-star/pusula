@@ -262,7 +262,8 @@ def test_live_snapshot_is_built_then_rolled_back(env, monkeypatch) -> None:
     monkeypatch.setattr(web_finance.store, "load_accounts", lambda c: accounts)
     body = client.get("/api/finance/snapshots/live?company=all").json()
     assert created == [(date(2026, 11, 9), ["llc", "tr"])]  # hesapsız GmbH'ye bilanço açılmaz
-    assert conn.calls == ["DELETE", "ROLLBACK"]
+    # Kurulan hafta geri alınır; sonrasında yalnız kaynak notu okunur, hiçbir şey yazılmaz
+    assert conn.calls[:2] == ["DELETE", "ROLLBACK"] and set(conn.calls[2:]) <= {"SELECT"}
     assert body["live"] is True
     assert [a["name"] for a in body["stale_accounts"]] == ["Eski"]
 
