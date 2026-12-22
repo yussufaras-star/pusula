@@ -278,11 +278,25 @@ function RoadmapCard({ roadmap, refresh }: { roadmap: Roadmap; refresh: () => vo
 type Line = { who: "SatıCan" | "Siz"; text: string };
 // Gelen: müşteri Rexven'i arar (telefon hattının varsayılanı); giden: SatıCan eğitime kaydolan kişiyi arar.
 type Direction = "gelen" | "giden";
-const DIRECTION_LABEL: Record<Direction, string> = { gelen: "Gelen arama", giden: "Giden arama" };
+const DIRECTION_LABEL: Record<Direction, string> = { gelen: "Inbound", giden: "Outbound" };
+const DIRECTION_SUB: Record<Direction, string> = { gelen: "Gelen arama", giden: "Giden arama" };
 const DIRECTION_HINT: Record<Direction, string> = {
-  gelen: "Siz Rexven'i arıyorsunuz: yeni müşteri, üye, şikâyet ya da tedarikçi olabilirsiniz",
-  giden: "SatıCan sizi ücretsiz Etsy eğitimine kaydolmuş biri gibi arar",
+  gelen: "Siz Rexven'i ararsınız: yeni müşteri, üye, şikâyet ya da tedarikçi olabilirsiniz.",
+  giden: "SatıCan sizi ücretsiz Etsy eğitimine kaydolmuş biri gibi arar.",
 };
+
+// Telefon + ok: gelen aramada ok telefona doğru, giden aramada dışarı.
+function DirectionIcon({ dir }: { dir: Direction }) {
+  const arrow = dir === "gelen" ? ["M21 3l-6 6", "M15 4v5h5"] : ["M15 9l6-6", "M16 3h5v5"];
+  return (
+    <svg className="sc-dir-ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M5 4h3l2 5-2.5 1.5a11 11 0 0 0 6 6L15 14l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z" />
+      {arrow.map((d) => (
+        <path key={d} d={d} />
+      ))}
+    </svg>
+  );
+}
 type Session = { endSession: () => Promise<void>; getId: () => string };
 
 // Sesli deneme: tarayıcı mikrofonla SatıCan'ın ElevenLabs ajanına bağlanır (WebRTC). Anahtar sunucuda kalır;
@@ -336,34 +350,48 @@ function VoiceTry({ base, userId }: { base: string; userId: string }) {
     await session.current?.endSession();
   };
 
+  const live = status !== "kapalı";
   return (
-    <section className="card">
-      <div className="card-head">
-        <h2>SatıCan'la Görüş</h2>
-        <span className="hint">{DIRECTION_HINT[dir]} · müşteri rolünü siz oynarsınız · kulaklık önerilir</span>
-        {status === "kapalı" ? (
-          <div className="seg" role="tablist" aria-label="Arama yönü">
+    <>
+      <section className="card">
+        <div className="card-head">
+          <h2>Yeni görüşme</h2>
+          <span className="hint">Müşteri rolünü siz oynarsınız · kulaklık önerilir</span>
+        </div>
+        <div className="card-body">
+          <div className="sc-dirs" role="radiogroup" aria-label="Arama yönü">
             {(Object.keys(DIRECTION_LABEL) as Direction[]).map((d) => (
-              <button key={d} role="tab" aria-selected={dir === d} className={dir === d ? "on" : ""} onClick={() => setDir(d)}>
-                {DIRECTION_LABEL[d]}
+              <button
+                key={d}
+                role="radio"
+                aria-checked={dir === d}
+                className={`sc-dir${dir === d ? " on" : ""}`}
+                disabled={live}
+                onClick={() => setDir(d)}
+              >
+                <DirectionIcon dir={d} />
+                <span className="sc-dir-text">
+                  <strong>{DIRECTION_LABEL[d]}</strong>
+                  <span className="muted">{DIRECTION_SUB[d]}</span>
+                  <span className="sc-dir-hint">{DIRECTION_HINT[d]}</span>
+                </span>
               </button>
             ))}
           </div>
-        ) : null}
-        {status === "kapalı" ? (
-          <button className="btn sm primary" onClick={start}>Görüşmeyi başlat</button>
-        ) : (
-          <button className="btn sm" disabled={status === "bağlanıyor"} onClick={stop}>Görüşmeyi bitir</button>
-        )}
-      </div>
-      <div className="card-body">
-        {status !== "kapalı" || lines.length || msg ? (
-          <>
-          <div className="sc-now">
-            <strong>
-              {status === "bağlanıyor" ? "Bağlanıyor…" : status === "açık" ? (speaking ? "SatıCan konuşuyor" : "Sizi dinliyor") : "Görüşme bitti"}
-            </strong>
-            {convId ? <span className="muted"> · görüşme {convId}</span> : null}
+          <div className="sc-start">
+            {live ? (
+              <button className="btn" disabled={status === "bağlanıyor"} onClick={stop}>Görüşmeyi bitir</button>
+            ) : (
+              <button className="btn primary" onClick={start}>Görüşmeyi başlat</button>
+            )}
+            {live || lines.length ? (
+              <span className="sc-state">
+                <strong>
+                  {status === "bağlanıyor" ? "Bağlanıyor…" : status === "açık" ? (speaking ? "SatıCan konuşuyor" : "Sizi dinliyor") : "Görüşme bitti"}
+                </strong>
+                {convId ? <span className="muted"> · görüşme {convId}</span> : null}
+              </span>
+            ) : null}
           </div>
           {lines.length ? (
             <div className="sc-voice-log">
@@ -373,11 +401,14 @@ function VoiceTry({ base, userId }: { base: string; userId: string }) {
             </div>
           ) : null}
           {msg ? <div className="banner">{msg}</div> : null}
-          </>
-        ) : null}
-        <CallTimes key={callsKey} path={`${base}/calls`} />
-      </div>
-    </section>
+        </div>
+      </section>
+      <section className="card">
+        <div className="card-body">
+          <CallTimes key={callsKey} path={`${base}/calls`} />
+        </div>
+      </section>
+    </>
   );
 }
 
@@ -419,18 +450,18 @@ function CallTimes({ path }: { path: string }) {
         ) : null}
       </h3>
       {data.calls.length ? (
-        <table className="board">
+        <div className="table-wrap">
+          <table className="board">
           <thead>
-            <tr><th>Ne zaman</th><th>Yön</th><th>Kim</th><th>Süre</th><th>Model</th><th>Ortanca</th><th>En uzun</th><th>1 sn altı</th><th>Her cevap</th><th>SONAR-41</th><th>Maliyet</th></tr>
+            <tr><th>Ne zaman</th><th>Yön</th><th>Kim</th><th>Süre</th><th>Ortanca</th><th>En uzun</th><th>1 sn altı</th><th>Her cevap</th><th>SONAR-41</th><th>Maliyet</th></tr>
           </thead>
           <tbody>
             {data.calls.map((c) => (
-              <tr key={c.id} title={c.id}>
+              <tr key={c.id} title={`${c.id} · ${c.model ?? "model yok"}`}>
                 <td>{c.baslangic ? callWhen(c.baslangic) : "-"}</td>
-                <td>{c.yon === "gelen" ? "Gelen" : "Giden"}</td>
+                <td>{DIRECTION_LABEL[c.yon]}</td>
                 <td>{c.kim ? c.kim.split("@")[0] : "-"}</td>
                 <td>{c.sure_sn != null ? `${Math.floor(c.sure_sn / 60)}:${String(c.sure_sn % 60).padStart(2, "0")}` : "-"}</td>
-                <td>{c.model ?? "-"}</td>
                 <td><span className={`badge ${tone(c.medyan)}`}>{c.medyan != null ? sec(c.medyan) : "-"}</span></td>
                 <td>{c.en_uzun != null ? sec(c.en_uzun) : "-"}</td>
                 <td>{c.hizli_oran != null ? `%${Math.round(c.hizli_oran * 100)}` : "-"}</td>
@@ -445,6 +476,7 @@ function CallTimes({ path }: { path: string }) {
             ))}
           </tbody>
         </table>
+          </div>
       ) : (
         <div className="muted">Henüz görüşme yok.</div>
       )}
