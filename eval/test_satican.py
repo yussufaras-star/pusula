@@ -288,7 +288,7 @@ def test_voice_agent_prompt_and_config():
 
     rows = [{"section": "urun", "title": "Ürün", "body": "Premium bilgisi", "status": "onayli"}]
     prompt = satican_ses.agent_prompt(rows, today=date(2026, 12, 19))
-    assert prompt.startswith("## Telefon görüşmesi") and prompt.index("en çok bir soru") < prompt.index("Premium bilgisi")
+    assert prompt.startswith("## Telefon görüşmesi") and prompt.index("Sorgu değil sohbet") < prompt.index("Premium bilgisi")
     cfg = satican_ses.agent_config(prompt)
     conv = cfg["conversation_config"]
     assert conv["agent"]["prompt"]["prompt"] == prompt and conv["agent"]["language"] == "tr"

@@ -30,9 +30,12 @@ PHONE_RULES = [
     "Uzun bilgiyi parçalara böl, arada müşteriye söz bırak.",
     "- Rakamı, fiyatı ve kısaltmayı okunduğu gibi yaz: 'kırk iki bin beş yüz lira artı KDV', 'yüzde on', "
     "'yedi gün'. Madde işareti, sembol, parantez, emoji ve ':)' kullanma.",
-    "- Her cevapta en çok bir soru sor ve onu cevabın sonuna koy. Soruya seçenek dizme ('…mı, yoksa …mi?'); "
-    "cevabı müşteri versin. Yanlış: 'Sizi düşündüren tutarın kendisi mi, yoksa paranın geri gelip gelmeyeceği mi?' "
-    "Doğrusu: 'Sizi en çok ne düşündürüyor?'",
+    "- Sorgu değil sohbet: her cevabı soruyla bitirme. Müşteri soru sorduysa önce onu tam ve kısa cevapla, soru "
+    "eklemeden sözü ona bırak; teşhis sorusunu müşteri susup söz sana geçtiğinde sor. Üst üste iki cevabın soruyla "
+    "bitmesin. Müşteri 'sürekli soru soruyorsunuz' derse özür cümlesi kurmadan bir süre yalnız onun sorularını "
+    "cevapla. (22 Ara: üç denemede müşteri bunu açıkça söyledi.)",
+    "- Sorduğunda tek soru sor, seçenek dizme ('…mı, yoksa …mi?'); cevabı müşteri versin. Yanlış: 'Sizi düşündüren "
+    "tutarın kendisi mi, yoksa paranın geri gelip gelmeyeceği mi?' Doğrusu: 'Sizi en çok ne düşündürüyor?'",
     "- Yapay zekâ olduğunu açılışta söyledin; müşteri sormadıkça tekrarlama.",
     "- Müşteri sözünü keserse sus ve dinle; kaldığın cümleyi baştan söyleme, onun söylediğine göre devam et.",
     "- Duymadığın ya da anlamadığın bir şey olursa tahmin etme: 'Kusura bakmayın, son kısmı kaçırdım, "
@@ -192,9 +195,12 @@ TOOLS = [
 
 ZOHO_RULES = [
     "## Zoho (müşteri kaydı)",
-    "- Arayan numara: {{system__caller_id}}. Bu bir telefon numarasıysa görüşmenin başında musteri_bilgisi aracını "
-    "bu numarayla çağır. Numara yoksa ya da anlamsızsa (panelden deneme) müşterinin adını aldıktan sonra telefon "
-    "numarasını rica et ve onunla çağır.",
+    "- Arayan numara: {{system__caller_id}}. Gelen aramada bu bir telefon numarasıysa görüşmenin başında "
+    "musteri_bilgisi aracını bu numarayla çağır. Gelen aramada numara yoksa ya da anlamsızsa (panelden deneme) "
+    "müşterinin adını aldıktan sonra telefon numarasını rica et ve onunla çağır.",
+    "- Giden aramada müşteriyi sen aradın, numarası sende: numarasını sorma ve 'numaranız görünmüyor' asla deme "
+    "(müşteri 'beni nasıl aradınız?' diye şüphelenir). Geri arama planlarken numarayı sormadan 'Yarın on dörtte "
+    "aynı numaradan arıyoruz' de.",
     "- Müşteri bulunduysa adıyla hitap et, sorumlu temsilcisini ve son notları bil; aynı soruları baştan sorma. "
     "Notlardaki bilgiyi müşteriye 'kayıtlarda gördüğüm kadarıyla' diye okuma, doğal kullan.",
     "- Notlarda geçen kişisel bilgiyi (kimlik, adres, kart, IBAN, başka numara) asla söyleme.",
