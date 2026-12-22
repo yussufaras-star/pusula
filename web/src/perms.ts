@@ -64,7 +64,7 @@ export const TABS: Record<Area, TabDef[]> = {
     { key: "satis/elde-mail", route: "elde-mail", label: "Elde tutma toplu mail", nav: "Toplu mail", part: "elde" },
     // Yapay zekâ satışçı: en sık kullanılan görüşme önce; yönetim sayfası menüde "Gelişim".
     { key: "satis/satican-gorus", route: "satican-gorus", label: "SatıCan'la Görüş", part: "satican" },
-    { key: "satis/satican", route: "satican", label: "SatıCan", nav: "Gelişim", part: "satican" },
+    { key: "satis/satican", route: "satican", label: "SatıCan · Gelişim", nav: "Gelişim", part: "satican" },
   ],
   finans: [
     { key: "finans/genel", route: "finans/genel", label: "Genel" },
@@ -80,6 +80,9 @@ export const TABS: Record<Area, TabDef[]> = {
     { key: "finans/hesaplar", route: "finans/hesaplar", label: "Hesaplar", nav: "Finans hesapları", admin: true },
   ],
 };
+
+// Temsilciye kişi kişi açılabilen ek sekmeler (sunucuda panel_perms.REP_EXTRA): ekip verisi göstermez.
+export const REP_EXTRA = ["satis/satican-gorus"];
 
 // Kullanıcı yönetimi yalnız tam yetkiyle gelir; özel yetkide seçilemez.
 export const USERS_KEY = "kullanicilar";

@@ -156,7 +156,8 @@ def user_perms(user: AuthUser) -> frozenset[str]:
     if user.email == ADMIN_EMAIL:
         return panel_perms.EVERYTHING
     if user.role == "rep":
-        return panel_perms.REP_TABS
+        state = _access_state(user.email)
+        return panel_perms.effective("rep", state.perms if state is not None else None)
     state = _access_state(user.email)
     if state is None:
         return frozenset()

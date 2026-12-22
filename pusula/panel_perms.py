@@ -36,6 +36,8 @@ SATICAN = "satis/satican"
 # SatıCan'la Görüş: yalnız sesli görüşme; beyne dokunmaz. Yusuf temsilcilere açana kadar yalnız yetki verilen görür.
 SATICAN_TALK = "satis/satican-gorus"
 REP_TABS = SALES - {SALES_OVERVIEW, "satis/ceo", "satis/elde-tutma", RETENTION_CALLS, "satis/elde-mail", SATICAN, SATICAN_TALK}
+# Temsilciye kişi kişi açılabilen ek sekmeler: ekip verisi göstermez, temsilci yine yalnız kendi verisini görür.
+REP_EXTRA = frozenset({SATICAN_TALK})
 
 # /api/finance/<ilk parça> → sekme. Listede olmayan uç (meta, şirketler,
 # senkron, kart paylaşımı) finansta herhangi bir sekmesi olana açıktır.
@@ -74,7 +76,7 @@ def effective(role: str, perms: Iterable[str] | None, *, main_admin: bool = Fals
     if main_admin:
         return EVERYTHING
     if role == "rep":
-        return REP_TABS
+        return REP_TABS | (frozenset(perms or ()) & REP_EXTRA)
     if perms is None:
         return SALES | {USERS} | (FINANCE if legacy_finance else frozenset())
     perms = set(perms)
@@ -94,6 +96,15 @@ def clean(perms: Iterable[str]) -> list[str]:
     if not chosen:
         raise ValueError("En az bir sekme seçin")
     return sorted(chosen)
+
+
+def clean_rep(perms: Iterable[str] | None) -> list[str] | None:
+    """Temsilcinin ek sekmeleri: yalnız REP_EXTRA'dakiler; hiç yoksa None (eski temsilci kaydı gibi)."""
+    chosen = set(perms or ())
+    unknown = chosen - REP_EXTRA
+    if unknown:
+        raise ValueError(f"Temsilciye açılamaz: {', '.join(sorted(unknown))}")
+    return sorted(chosen) or None
 
 
 def can_grant(granter: frozenset[str], wanted: frozenset[str]) -> bool:
