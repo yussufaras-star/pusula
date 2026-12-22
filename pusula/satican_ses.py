@@ -15,6 +15,7 @@ from typing import Any
 import httpx
 
 from pusula import satican
+from pusula.config import panel_url
 from pusula.metrics import TZ
 
 API = "https://api.elevenlabs.io"
@@ -121,7 +122,7 @@ KEYWORDS = ["Rexven", "SatıCan", "Etsy", "Amazon", "Trendyol", "Hepsiburada", "
 
 def agent_prompt(rows: list[dict[str, Any]], stats: dict[str, Any] | None = None, today: date | None = None) -> str:
     # Telefon kuralları başta: 90 bin karakterlik beynin sonunda kalınca ilk denemede çift soru sürdü.
-    head = PHONE_RULES + [""] + DIRECTION_RULES + [""] + PHONE_STYLE
+    head = PHONE_RULES + [""] + DIRECTION_RULES + [""] + ZOHO_RULES + [""] + PHONE_STYLE
     return "\n".join(head) + "\n\n" + satican.brain_text(rows, stats, today)
 
 
@@ -166,16 +167,83 @@ def agent_config(prompt: str) -> dict[str, Any]:
     }
 
 
+# Zoho araçları: ajan görüşme sırasında Pusula'daki /api/satican-arac uçlarını çağırır (pusula/web/satican_arac.py).
+_PHONE = {"type": "string", "description": "Müşterinin telefon numarası, yalnız rakam ve başta + (ör. +905321234567)"}
+_NOTE = {"type": "string", "description": "Kısa, olgusal Türkçe not: müşteri ne istedi, ne konuşuldu, sonraki adım"}
+TOOLS = [
+    {"name": "musteri_bilgisi", "yol": "musteri",
+     "description": "Telefon numarasından müşteriyi Zoho'da bulur: adı, üye mi aday mı, sorumlu temsilcisi, durumu, son "
+                    "notları ve yaklaşan randevuları. Görüşmenin başında bir kez çağır.",
+     "properties": {"telefon": _PHONE}},
+    {"name": "not_ekle", "yol": "not",
+     "description": "Görüşmenin özetini müşterinin Zoho kaydına not olarak yazar. Görüşme biterken bir kez çağır.",
+     "properties": {"telefon": _PHONE, "not": _NOTE}},
+    {"name": "geri_arama_planla", "yol": "geri-arama",
+     "description": "Müşteriyle kararlaştırılan saatte, Zoho'daki sorumlu temsilcisine geri arama görevi açar.",
+     "properties": {"telefon": _PHONE,
+                    "zaman": {"type": "string", "description": "İstanbul saatiyle YYYY-AA-GGTSS:DD (ör. 2026-12-23T14:00)"},
+                    "not": _NOTE}},
+    {"name": "yeni_aday", "yol": "yeni-aday",
+     "description": "Zoho'da bulunmayan yeni müşteri adayını kaydeder. Yalnız musteri_bilgisi 'bulunamadı' dediyse çağır.",
+     "properties": {"ad": {"type": "string", "description": "Müşterinin adı soyadı"}, "telefon": _PHONE, "not": _NOTE}},
+]
+
+ZOHO_RULES = [
+    "## Zoho (müşteri kaydı)",
+    "- Arayan numara: {{system__caller_id}}. Bu bir telefon numarasıysa görüşmenin başında musteri_bilgisi aracını "
+    "bu numarayla çağır. Numara yoksa ya da anlamsızsa (panelden deneme) müşterinin adını aldıktan sonra telefon "
+    "numarasını rica et ve onunla çağır.",
+    "- Müşteri bulunduysa adıyla hitap et, sorumlu temsilcisini ve son notları bil; aynı soruları baştan sorma. "
+    "Notlardaki bilgiyi müşteriye 'kayıtlarda gördüğüm kadarıyla' diye okuma, doğal kullan.",
+    "- Notlarda geçen kişisel bilgiyi (kimlik, adres, kart, IBAN, başka numara) asla söyleme.",
+    "- Görüşme biterken not_ekle ile kısa bir özet yaz. Geri arama sözü verdiysen geri_arama_planla ile saati kaydet. "
+    "Numara Zoho'da yoksa ve müşteri ilgiliyse önce yeni_aday ile kaydet.",
+    "- Araç 'hata' dönerse müşteriye teknik ayrıntı söyleme; notu aldığını söyle ve görüşmeye devam et.",
+]
+
+
+def _tool_config(spec: dict[str, Any], tool_key: str) -> dict[str, Any]:
+    return {"tool_config": {
+        "type": "webhook", "name": spec["name"], "description": spec["description"],
+        "response_timeout_secs": 10,
+        "api_schema": {"url": f"{panel_url()}/api/satican-arac/{spec['yol']}", "method": "POST",
+                       "request_headers": {"X-SatiCan-Key": tool_key},
+                       "request_body_schema": {"type": "object", "properties": spec["properties"],
+                                               "required": list(spec["properties"])}},
+    }}
+
+
+def ensure_tools(key: str, tool_key: str) -> list[str]:
+    """Araçları adlarına göre oluşturur ya da günceller; ajanın tool_ids listesi."""
+    headers = {"xi-api-key": key}
+    r = httpx.get(f"{API}/v1/convai/tools", headers=headers, timeout=30)
+    r.raise_for_status()
+    have = {t["tool_config"]["name"]: t["id"] for t in r.json().get("tools", [])}
+    ids = []
+    for spec in TOOLS:
+        body = _tool_config(spec, tool_key)
+        if spec["name"] in have:
+            r = httpx.patch(f"{API}/v1/convai/tools/{have[spec['name']]}", headers=headers, json=body, timeout=30)
+        else:
+            r = httpx.post(f"{API}/v1/convai/tools", headers=headers, json=body, timeout=30)
+        r.raise_for_status()
+        ids.append(r.json()["id"])
+    return ids
+
+
 def sync_agent() -> dict[str, Any]:
-    """Ajanı güncel beyinle eşitler; anahtar yoksa sessizce atlar."""
+    """Ajanı güncel beyinle eşitler; anahtar yoksa sessizce atlar. Araç anahtarı yoksa araçlara dokunmaz."""
     key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
     if not key:
         return {"eşitlendi": False, "neden": "ELEVENLABS_API_KEY yok"}
     prompt = agent_prompt(satican.load_knowledge(), satican.live_stats())
-    r = httpx.patch(f"{API}/v1/convai/agents/{AGENT_ID}", headers={"xi-api-key": key},
-                    json=agent_config(prompt), timeout=60)
+    config = agent_config(prompt)
+    tool_key = os.environ.get("SATICAN_ARAC_KEY", "").strip()
+    if tool_key:
+        config["conversation_config"]["agent"]["prompt"]["tool_ids"] = ensure_tools(key, tool_key)
+    r = httpx.patch(f"{API}/v1/convai/agents/{AGENT_ID}", headers={"xi-api-key": key}, json=config, timeout=60)
     r.raise_for_status()
-    return {"eşitlendi": True, "karakter": len(prompt)}
+    return {"eşitlendi": True, "karakter": len(prompt), "araç": bool(tool_key)}
 
 
 def conversation_token() -> str:
