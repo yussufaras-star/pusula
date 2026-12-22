@@ -557,6 +557,10 @@ ALTER TABLE fin_accounts DROP CONSTRAINT IF EXISTS fin_accounts_provider_check;
 ALTER TABLE fin_accounts ADD CONSTRAINT fin_accounts_provider_check
     CHECK (provider IN ('mercury', 'wise', 'stripe', 'revolut', 'kuveytturk', 'garanti', 'rexven', 'kontoflux', 'csv', 'manual'));
 
+-- Kart borcu elle girildiği gün. O gün ve öncesindeki ekstre hareketleri girilen
+-- borcun içindedir, sonradan yüklense de bakiyeye bir daha eklenmez.
+ALTER TABLE fin_accounts ADD COLUMN IF NOT EXISTS balance_entered_on date;
+
 CREATE TABLE IF NOT EXISTS fin_categories (
     id    text PRIMARY KEY,
     name  text NOT NULL,

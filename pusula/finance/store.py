@@ -40,7 +40,7 @@ from pusula.finance.tax import TAX_CATEGORY, WALLET_CATEGORY, WALLET_COMPANIES, 
 
 ACCOUNT_COLUMNS = (
     "id, company_id, name, institution, type, currency, provider, provider_account_id,"
-    " credential_key, current_balance, balance_at, last_synced_at, sync_error,"
+    " credential_key, current_balance, balance_at, balance_entered_on, last_synced_at, sync_error,"
     " sync_warning, active, sort, created_at"
 )
 SYNC_SOURCE = "finance_sync"
@@ -150,8 +150,10 @@ def insert_transactions(
     return len(_insert(conn, account, rows, source))
 
 
-def _insert(conn: psycopg.Connection, account: FinAccount, rows: Sequence[NewTx], source: str) -> list[Decimal]:
-    """Eklenen satırların tutarları."""
+def _insert(
+    conn: psycopg.Connection, account: FinAccount, rows: Sequence[NewTx], source: str
+) -> list[tuple[date, Decimal]]:
+    """Eklenen satırların tarihi ve tutarı."""
     if not rows:
         return []
     inserted = conn.execute(
@@ -166,7 +168,7 @@ def _insert(conn: psycopg.Connection, account: FinAccount, rows: Sequence[NewTx]
             %s::date[], %s::numeric[], %s::text[], %s::text[], %s::text[], %s::text[], %s::text[]
         ) AS u(booked_at, amount, description, counterparty, cp, cat, ext)
         ON CONFLICT (account_id, external_id) DO NOTHING
-        RETURNING amount
+        RETURNING booked_at, amount
         """,
         (
             account.id,
@@ -182,7 +184,7 @@ def _insert(conn: psycopg.Connection, account: FinAccount, rows: Sequence[NewTx]
             [r.external_id for r in rows],
         ),
     ).fetchall()
-    return [Decimal(r[0]) for r in inserted]
+    return [(r[0], Decimal(r[1])) for r in inserted]
 
 
 # --- ekstre ------------------------------------------------------------------------
@@ -209,7 +211,8 @@ def import_statement(
 
     Kart ekstresinde bakiye sütunu yok: eklenen her hareket kart bakiyesine
     işlenir (harcama borcu artırır, ödeme düşürür). Başlangıç borcu Hesaplar'da
-    bakiye olarak elle girilir (eksi = borç)."""
+    bakiye olarak elle girilir (eksi = borç); girildiği gün ve öncesine ait
+    hareketler o borcun içinde sayılır, bakiyeye eklenmez."""
     rows = [
         classify(
             account,
@@ -225,12 +228,15 @@ def import_statement(
         for t in parsed.txs
         if t.external_id not in skip_ids
     ]
-    amounts = _insert(conn, account, rows, "csv")
-    inserted = len(amounts)
-    if account.type == "card" and amounts:
+    added = _insert(conn, account, rows, "csv")
+    inserted = len(added)
+    if account.type == "card" and added:
+        # Elle girilen borç o güne kadarki harcamaları içerir; eski ekstre ikinci kez eklenmez
+        entered = account.balance_entered_on
+        delta = sum((a for d, a in added if entered is None or d > entered), Decimal("0"))
         conn.execute(
             "UPDATE fin_accounts SET current_balance = current_balance + %s, balance_at = %s WHERE id = %s",
-            (sum(amounts, Decimal("0")), now, account.id),
+            (delta, now, account.id),
         )
     balance = parsed.last_balance if update_balance else None
     span = parsed.date_range
@@ -576,7 +582,7 @@ WRITABLE: dict[str, frozenset[str]] = {
     "fin_accounts": frozenset(
         {
             "company_id", "name", "institution", "type", "currency", "provider",
-            "provider_account_id", "credential_key", "current_balance", "balance_at",
+            "provider_account_id", "credential_key", "current_balance", "balance_at", "balance_entered_on",
             "active", "sort",
         }
     ),

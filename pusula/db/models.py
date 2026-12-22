@@ -179,6 +179,7 @@ class FinAccount(BaseModel):
     credential_key: CredentialKey | None = None
     current_balance: Money = Decimal("0")
     balance_at: datetime | None = None
+    balance_entered_on: date | None = None  # kart: elle girilen borcun günü
     last_synced_at: datetime | None = None
     sync_error: str | None = None
     sync_warning: str | None = None

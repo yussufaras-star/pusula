@@ -772,13 +772,22 @@ def uncategorized(
 # --- yazma: hesap --------------------------------------------------------------------
 
 
+def _balance_stamp(account: FinAccount) -> dict[str, Any]:
+    """Elle girilen bakiyenin zamanı; kartta o günün hareketleri borca dahil sayılır."""
+    now = _now()
+    stamp: dict[str, Any] = {"balance_at": now}
+    if account.type == "card":
+        stamp["balance_entered_on"] = now.date()
+    return stamp
+
+
 @router.post("/accounts")
 def create_account(payload: dict[str, Any] = Body(...)) -> Any:
     _writable("fin_accounts", payload)
     account = merged(FinAccount, None, payload)
     values = _values(account, payload)
     if "current_balance" in values:
-        values["balance_at"] = _now()
+        values.update(_balance_stamp(account))
     with connect() as conn, db_errors():
         new_id = store.insert_row(conn, "fin_accounts", values)
     return {"id": new_id}
@@ -796,7 +805,7 @@ def patch_account(account_id: int, payload: dict[str, Any] = Body(...)) -> Any:
         if "current_balance" in values:
             if account.provider in API_PROVIDERS:
                 raise HTTPException(status_code=400, detail="API hesabının bakiyesi senkronla güncellenir")
-            values["balance_at"] = _now()
+            values.update(_balance_stamp(account))
         store.update_row(conn, "fin_accounts", account_id, values)
     return {"id": account_id}
 
