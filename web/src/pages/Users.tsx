@@ -3,7 +3,7 @@ import { Fragment, useState } from "react";
 import { api, ApiError, usePolling } from "../api";
 import { Modal } from "../finance/ui";
 import { minutes } from "../format";
-import { AREA_LABEL, FULL, TABS, USERS_KEY, type Area } from "../perms";
+import { AREA_LABEL, FULL, REP_EXTRA, TABS, USERS_KEY, type Area } from "../perms";
 import type { Me } from "../types";
 
 type Role = "rep" | "admin";
@@ -98,6 +98,8 @@ function areaSummary(keys: Set<string>): string[] {
   });
 }
 
+const tabLabel = (key: string) => TABS.satis.find((t) => t.key === key)?.label ?? key;
+
 function AccessCell({ r }: { r: UserRow | null }) {
   if (!hasAccess(r)) return <span className="muted">{r ? "Erişimi kapalı" : "Erişimi yok"}</span>;
   if (r.ana || r.perms?.includes(FULL))
@@ -106,6 +108,7 @@ function AccessCell({ r }: { r: UserRow | null }) {
     return (
       <>
         <span className="badge neutral">Temsilci</span> <span className="muted">yalnız kendi verisi</span>
+        {r.perms?.length ? <span className="muted"> · + {r.perms.map(tabLabel).join(", ")}</span> : null}
       </>
     );
   return (
@@ -375,6 +378,8 @@ function AccessModal({
   const [chosen, setChosen] = useState<Set<string>>(
     new Set(r && r.active && r.role === "admin" && !r.perms?.includes(FULL) ? r.effective.filter((k) => k !== USERS_KEY) : []),
   );
+  // Temsilcinin ek sekmeleri (ör. SatıCan'la Görüş): temsilci kalır, yalnız bu sekmeler eklenir.
+  const [extras, setExtras] = useState<Set<string>>(new Set(r && r.role === "rep" ? r.perms ?? [] : []));
   const canFull = ALL_KEYS.every((k) => granter.has(k)) && granter.has(USERS_KEY);
   const existing = hasAccess(r);
 
@@ -387,7 +392,7 @@ function AccessModal({
 
   const ready = level !== "custom" || chosen.size > 0;
   const save = () =>
-    level === "rep" ? onSave("rep", null) : level === "full" ? onSave("admin", [FULL]) : onSave("admin", [...chosen].sort());
+    level === "rep" ? onSave("rep", extras.size ? [...extras].sort() : null) : level === "full" ? onSave("admin", [FULL]) : onSave("admin", [...chosen].sort());
 
   const LEVELS: { key: Level; title: string; text: string; disabled?: string }[] = [
     {
@@ -421,6 +426,35 @@ function AccessModal({
             </label>
           ))}
         </div>
+
+        {level === "rep" ? (
+          <fieldset className="area-pick">
+            <legend>
+              <strong>Ek sekmeler</strong>
+              <span className="muted">temsilci kalır, yalnız kendi verisini görür</span>
+            </legend>
+            <div className="tab-picks">
+              {REP_EXTRA.map((k) => (
+                <label key={k} className={granter.has(k) ? undefined : "muted"} title={granter.has(k) ? undefined : "Sizde bu sekme yok"}>
+                  <input
+                    type="checkbox"
+                    checked={extras.has(k)}
+                    disabled={!granter.has(k)}
+                    onChange={(e) =>
+                      setExtras((prev) => {
+                        const next = new Set(prev);
+                        if (e.target.checked) next.add(k);
+                        else next.delete(k);
+                        return next;
+                      })
+                    }
+                  />
+                  {tabLabel(k)}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ) : null}
 
         {level === "custom" ? (
           <div className="area-picks">

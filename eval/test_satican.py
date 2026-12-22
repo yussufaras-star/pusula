@@ -402,3 +402,12 @@ def test_tool_endpoints_need_key(monkeypatch):
     monkeypatch.setenv("SATICAN_ARAC_KEY", "dogru")
     assert client.post("/api/satican-arac/musteri", json={"telefon": "05321234567"},
                        headers={"X-SatiCan-Key": "yanlis"}).status_code == 401
+
+
+def test_rep_extra_tabs_keep_rep_scope():
+    reps = panel_perms.effective("rep", ["satis/satican-gorus"])
+    assert panel_perms.SATICAN_TALK in reps and panel_perms.SATICAN not in reps and "satis/genel" not in reps
+    assert panel_perms.effective("rep", ["satis/genel"]) == panel_perms.REP_TABS
+    assert panel_perms.clean_rep(["satis/satican-gorus"]) == ["satis/satican-gorus"] and panel_perms.clean_rep([]) is None
+    with pytest.raises(ValueError):
+        panel_perms.clean_rep(["satis/genel"])

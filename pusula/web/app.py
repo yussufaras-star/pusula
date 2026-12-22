@@ -454,7 +454,13 @@ def _access(body: AddUserBody, who: dict[str, Any], user: AuthUser) -> list[str]
     if body.role == "rep":
         if who["category"] != "sales":
             raise HTTPException(status_code=400, detail="Temsilci rolü yalnız Zoho'da satış ekibindeki kişiye verilir")
-        return None
+        try:
+            extras = panel_perms.clean_rep(body.perms)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if extras and not panel_perms.can_grant(user_perms(user), frozenset(extras)):
+            raise HTTPException(status_code=403, detail="Sizde olmayan bir yetkiyi veremezsiniz")
+        return extras
     try:
         perms = None if body.perms is None else panel_perms.clean(body.perms)
     except ValueError as exc:
