@@ -586,7 +586,7 @@ def grading_prompt(persona: str, transcript: str, info: dict[str, Any] | None = 
     """Deneme görüşmesinin SONAR-41 analiz girdisi (temsilcilerin görüşmeleriyle aynı biçim)."""
     p = info or persona_info(persona)
     return "\n".join([
-        f"Tür: Telefon görüşmesi (giden) · {p.get('tur', 'SatıCan antrenmanı, sanal müşteri')}",
+        f"Tür: Telefon görüşmesi ({p.get('yon', 'giden')}) · {p.get('tur', 'SatıCan antrenmanı, sanal müşteri')}",
         "Temsilci: SatıCan",
         f"Müşteri: {p['ad']} ({p['durum']})",
         "Temsilcinin CRM'e girdiği sonuç: girilmemiş",

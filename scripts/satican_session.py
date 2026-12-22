@@ -168,14 +168,16 @@ def main() -> None:
             d = out / c["id"]
             d.mkdir(parents=True, exist_ok=True)
             (d / "transkript.txt").write_text(c["metin"], encoding="utf-8")
-            (d / "girdi.txt").write_text(satican.grading_prompt(f"{satican.VOICE_PERSONA}{c['id']}", c["metin"]),
+            persona = f"{satican.VOICE_PERSONA}{c['id']}"
+            info = {**satican.persona_info(persona), "yon": c["yon"]}
+            (d / "girdi.txt").write_text(satican.grading_prompt(persona, c["metin"], info),
                                          encoding="utf-8")
         if calls:
             (out / "hakem.md").write_text(conversations.ANALYSIS_SYSTEM, encoding="utf-8")
             (out / "schema.json").write_text(json.dumps(conversations.ANALYSIS_SCHEMA, ensure_ascii=False, indent=1),
                                              encoding="utf-8")
         for c in calls:
-            print(f"{satican.VOICE_PERSONA}{c['id']} · {c['sure_sn']} sn · ortanca cevap {c['medyan']} sn")
+            print(f"{satican.VOICE_PERSONA}{c['id']} · {c['yon']} · {c['sure_sn']} sn · ortanca cevap {c['medyan']} sn")
         print(f"{len(calls)} sesli görüşme puanlanacak: {out}")
         return
     if args.cmd == "personas":

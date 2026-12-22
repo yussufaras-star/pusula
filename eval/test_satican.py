@@ -291,7 +291,13 @@ def test_voice_agent_prompt_and_config():
     cfg = satican_ses.agent_config(prompt)
     conv = cfg["conversation_config"]
     assert conv["agent"]["prompt"]["prompt"] == prompt and conv["agent"]["language"] == "tr"
-    assert "yapay zekâyım" in conv["agent"]["first_message"]
+    # Açılış yöne göre değişkenle gelir; telefon hattından düşen arama değişken taşımaz, varsayılan gelen arama.
+    assert "Sizi dinliyorum" in conv["agent"]["first_message"] and "{{" not in conv["agent"]["first_message"]
+    assert cfg["platform_settings"]["overrides"]["conversation_config_override"]["agent"] == {"first_message": True}
+    assert all("yapay zekâyım" in v for v in satican_ses.OPENINGS.values())
+    assert "{{" not in prompt and "Gelen arama" in prompt
+    with pytest.raises(ValueError):
+        satican_ses.opening("bilinmeyen")
     assert conv["tts"]["voice_id"] == satican.VOICE["voice_id"]
     assert cfg["platform_settings"]["auth"]["enable_auth"] is True
 

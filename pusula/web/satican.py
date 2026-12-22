@@ -90,9 +90,13 @@ def _sync_agent() -> None:
 
 
 @router.get("/agent/token")
-def agent_token() -> Any:
+def agent_token(yon: str = satican_ses.DEFAULT_DIRECTION) -> Any:
     try:
-        return {"token": satican_ses.conversation_token()}
+        first = satican_ses.opening(yon)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    try:
+        return {"token": satican_ses.conversation_token(), "acilis": first}
     except LookupError as exc:
         raise HTTPException(status_code=503, detail="Sesli deneme için ELEVENLABS_API_KEY Vercel'e eklenmeli") from exc
     except httpx.HTTPError as exc:

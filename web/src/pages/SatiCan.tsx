@@ -276,6 +276,13 @@ function RoadmapCard({ roadmap, refresh }: { roadmap: Roadmap; refresh: () => vo
 }
 
 type Line = { who: "SatıCan" | "Siz"; text: string };
+// Gelen: müşteri Rexven'i arar (telefon hattının varsayılanı); giden: SatıCan eğitime kaydolan kişiyi arar.
+type Direction = "gelen" | "giden";
+const DIRECTION_LABEL: Record<Direction, string> = { gelen: "Gelen arama", giden: "Giden arama" };
+const DIRECTION_HINT: Record<Direction, string> = {
+  gelen: "Siz Rexven'i arıyorsunuz: yeni müşteri, üye, şikâyet ya da tedarikçi olabilirsiniz",
+  giden: "SatıCan sizi ücretsiz Etsy eğitimine kaydolmuş biri gibi arar",
+};
 type Session = { endSession: () => Promise<void>; getId: () => string };
 
 // Sesli deneme: tarayıcı mikrofonla SatıCan'ın ElevenLabs ajanına bağlanır (WebRTC). Anahtar sunucuda kalır;
@@ -287,6 +294,7 @@ function VoiceTry({ base, userId }: { base: string; userId: string }) {
   const [convId, setConvId] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [callsKey, setCallsKey] = useState(0);
+  const [dir, setDir] = useState<Direction>("gelen");
   const session = useRef<Session | null>(null);
 
   const start = async () => {
@@ -296,11 +304,12 @@ function VoiceTry({ base, userId }: { base: string; userId: string }) {
     setStatus("bağlanıyor");
     try {
       await navigator.mediaDevices.getUserMedia({ audio: true });
-      const { token } = await api<{ token: string }>(`${base}/token`);
+      const { token, acilis } = await api<{ token: string; acilis: string }>(`${base}/token?yon=${dir}`);
       const { Conversation } = await import("@elevenlabs/client");
       const conv = await Conversation.startSession({
         conversationToken: token,
         userId,
+        overrides: { agent: { firstMessage: acilis } },
         connectionType: "webrtc",
         onConnect: () => setStatus("açık"),
         onDisconnect: () => {
@@ -331,9 +340,16 @@ function VoiceTry({ base, userId }: { base: string; userId: string }) {
     <section className="card">
       <div className="card-head">
         <h2>SatıCan'la Görüş</h2>
-        <span className="hint">
-          SatıCan sizi ücretsiz Etsy eğitimine kaydolmuş biri gibi arar; müşteri rolünü siz oynarsınız · kulaklık önerilir
-        </span>
+        <span className="hint">{DIRECTION_HINT[dir]} · müşteri rolünü siz oynarsınız · kulaklık önerilir</span>
+        {status === "kapalı" ? (
+          <div className="seg" role="tablist" aria-label="Arama yönü">
+            {(Object.keys(DIRECTION_LABEL) as Direction[]).map((d) => (
+              <button key={d} role="tab" aria-selected={dir === d} className={dir === d ? "on" : ""} onClick={() => setDir(d)}>
+                {DIRECTION_LABEL[d]}
+              </button>
+            ))}
+          </div>
+        ) : null}
         {status === "kapalı" ? (
           <button className="btn sm primary" onClick={start}>Görüşmeyi başlat</button>
         ) : (
@@ -367,6 +383,7 @@ function VoiceTry({ base, userId }: { base: string; userId: string }) {
 
 type Call = {
   id: string;
+  yon: Direction;
   kim: string | null;
   model: string | null;
   baslangic: number | null;
@@ -404,12 +421,13 @@ function CallTimes({ path }: { path: string }) {
       {data.calls.length ? (
         <table className="board">
           <thead>
-            <tr><th>Ne zaman</th><th>Kim</th><th>Süre</th><th>Model</th><th>Ortanca</th><th>En uzun</th><th>1 sn altı</th><th>Her cevap</th><th>SONAR-41</th><th>Maliyet</th></tr>
+            <tr><th>Ne zaman</th><th>Yön</th><th>Kim</th><th>Süre</th><th>Model</th><th>Ortanca</th><th>En uzun</th><th>1 sn altı</th><th>Her cevap</th><th>SONAR-41</th><th>Maliyet</th></tr>
           </thead>
           <tbody>
             {data.calls.map((c) => (
               <tr key={c.id} title={c.id}>
                 <td>{c.baslangic ? callWhen(c.baslangic) : "-"}</td>
+                <td>{c.yon === "gelen" ? "Gelen" : "Giden"}</td>
                 <td>{c.kim ? c.kim.split("@")[0] : "-"}</td>
                 <td>{c.sure_sn != null ? `${Math.floor(c.sure_sn / 60)}:${String(c.sure_sn % 60).padStart(2, "0")}` : "-"}</td>
                 <td>{c.model ?? "-"}</td>
