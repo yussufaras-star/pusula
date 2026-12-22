@@ -33,16 +33,28 @@ def find(phone: str) -> dict[str, Any] | None:
     """Telefona göre kayıt: {"module", "id", "ad", "sahip_id", "sahip", "durum"}; yoksa None."""
     e164 = _clean_phone(phone)
     for module in MODULES:
-        r = _request("GET", f"/crm/v7/{module}/search",
-                     params={"phone": e164, "fields": "id,Full_Name,Owner,Lead_Status,Customer_Status"})
+        r = _request("GET", f"/crm/v7/{module}/search", params={"phone": e164, "fields": _FIELDS})
         rows = r.json().get("data", []) if r.status_code == 200 else []
         if rows:
-            row = rows[0]
-            owner = row.get("Owner") or {}
-            return {"module": module, "id": row["id"], "ad": row.get("Full_Name") or "",
-                    "sahip_id": owner.get("id"), "sahip": owner.get("name") or "",
-                    "durum": row.get("Customer_Status") or row.get("Lead_Status") or ""}
+            return _record(module, rows[0])
+    # Arama dizini yeni açılan kaydı bir-iki dakika görmüyor (SatıCan adayı açıp hemen geri arama yazar);
+    # doğrudan sorgu hemen görür.
+    for module in MODULES:
+        hit = next(coql(f"select id from {module} where Phone = '{e164}' or Mobile = '{e164}'"), None)
+        if hit:
+            r = _request("GET", f"/crm/v7/{module}/{hit['id']}", params={"fields": _FIELDS})
+            return _record(module, r.json()["data"][0])
     return None
+
+
+_FIELDS = "id,Full_Name,Owner,Lead_Status,Customer_Status"
+
+
+def _record(module: str, row: dict[str, Any]) -> dict[str, Any]:
+    owner = row.get("Owner") or {}
+    return {"module": module, "id": row["id"], "ad": row.get("Full_Name") or "",
+            "sahip_id": owner.get("id"), "sahip": owner.get("name") or "",
+            "durum": row.get("Customer_Status") or row.get("Lead_Status") or ""}
 
 
 _TAG = re.compile(r"<[^>]+>")
