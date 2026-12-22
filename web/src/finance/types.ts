@@ -1039,7 +1039,11 @@ export interface StatementLine {
 }
 
 export interface MonthlyResult {
+  /** Dönemin son ayı; tek ayda dönemin kendisi */
   month: string;
+  /** Dönemin ilk ayı ve ay sayısı */
+  first_month?: string;
+  ay_sayisi?: number;
   from: string;
   until: string;
   devam: boolean;

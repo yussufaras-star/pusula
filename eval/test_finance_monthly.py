@@ -141,3 +141,31 @@ def test_tax_rate_zero_without_profit() -> None:
     s = FinTaxSettings(company_id="llc", structure="ccorp")
     assert monthly.tax_rate(s, D("-5")) == 0
     assert monthly.tax_rate(s, D("1200000")) == D("0.21")
+
+
+def test_months_between_spans_year_boundary() -> None:
+    assert monthly.months_between(date(2025, 11, 1), date(2026, 2, 1)) == [
+        date(2025, 11, 1), date(2025, 12, 1), date(2026, 1, 1), date(2026, 2, 1)
+    ]
+    assert monthly.months_between(date(2026, 3, 15), date(2026, 3, 1)) == [date(2026, 3, 1)]
+
+
+def test_period_months_counts_ongoing_month_by_elapsed_days() -> None:
+    from decimal import Decimal
+
+    months = monthly.months_between(date(2026, 10, 1), date(2026, 12, 1))
+    assert monthly.period_months(months, date(2026, 12, 31)) == Decimal(3)
+    # 22 Aralık: 2 tam ay + 22/31
+    assert monthly.period_months(months, date(2026, 12, 22)) == Decimal(2) + Decimal(22) / Decimal(31)
+
+
+def test_company_tax_annualizes_llc_profit_over_period(monkeypatch) -> None:
+    from decimal import Decimal
+
+    seen: list[Decimal] = []
+    monkeypatch.setattr(monthly.store, "load_tax_settings", lambda conn, c: None)
+    monkeypatch.setattr(monthly, "tax_rate", lambda settings, yearly: seen.append(yearly) or Decimal("0.2"))
+    tax, rate = monthly.company_tax(None, "llc", Decimal("300"), Decimal(3))
+    assert seen == [Decimal("1200")] and tax == Decimal("60") and rate == Decimal("0.2")
+    # TR/GmbH yasal oran, dönem uzunluğundan bağımsız
+    assert monthly.company_tax(None, "tr", Decimal("100"), Decimal(12))[1] == Decimal("0.25")
