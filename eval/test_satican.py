@@ -292,10 +292,11 @@ def test_voice_agent_prompt_and_config():
     conv = cfg["conversation_config"]
     assert conv["agent"]["prompt"]["prompt"] == prompt and conv["agent"]["language"] == "tr"
     # Açılış yöne göre değişkenle gelir; telefon hattından düşen arama değişken taşımaz, varsayılan gelen arama.
-    assert "Sizi dinliyorum" in conv["agent"]["first_message"] and "{{" not in conv["agent"]["first_message"]
+    assert conv["agent"]["first_message"].startswith("Merhaba, burası Rexven") and "{" not in conv["agent"]["first_message"]
+    assert conv["agent"]["prompt"]["timezone"] == "Europe/Istanbul"
     assert cfg["platform_settings"]["overrides"]["conversation_config_override"]["agent"] == {"first_message": True}
     assert all("yapay zekâyım" in v for v in satican_ses.OPENINGS.values())
-    assert "{{" not in prompt and "Gelen arama" in prompt
+    assert "{{system__time}}" in prompt and prompt.count("{{") == 1 and "Gelen arama" in prompt
     with pytest.raises(ValueError):
         satican_ses.opening("bilinmeyen")
     assert conv["tts"]["voice_id"] == satican.VOICE["voice_id"]
@@ -362,3 +363,14 @@ def test_voice_style_and_fillers():
     turn = satican_ses.agent_config(prompt)["conversation_config"]["turn"]
     assert turn["turn_timeout"] == 3.0 and turn["soft_timeout_config"]["timeout_seconds"] == 2.0
     assert satican.style_issues("Temsilci: Dur bakayım, bi saniye.")[0]["yanlis"].startswith("Dur bakayım")
+
+
+def test_opening_greets_by_istanbul_hour():
+    from pusula import satican_ses
+    from pusula.metrics import TZ
+
+    at = lambda h: datetime(2026, 12, 22, h, 30, tzinfo=TZ)
+    assert satican_ses.opening("gelen", at(9)).startswith("Günaydın, burası Rexven, ben Can.")
+    assert satican_ses.opening("gelen", at(14)).startswith("İyi günler, burası Rexven")
+    assert satican_ses.opening("giden", at(20)).startswith("İyi akşamlar, ben Can, Rexven'den arıyorum.")
+    assert satican_ses.greeting(at(2)) == "İyi akşamlar"

@@ -9,12 +9,13 @@ Talimatta bugünün tarihi ve canlı rakamlar olduğu için her sabah, beyin de�
 from __future__ import annotations
 
 import os
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 import httpx
 
 from pusula import satican
+from pusula.metrics import TZ
 
 API = "https://api.elevenlabs.io"
 AGENT_ID = "agent_2901ma73g2pyeppv4wegg684ffgj"
@@ -70,14 +71,28 @@ FILLERS = ["Hı hı.", "Tamam.", "Anladım.", "Evet evet."]
 
 # Açılış sabit olarak gelen aramanınki: telefondan düşen arama bir şey taşımaz ve ElevenLabs eksik değişkenli
 # görüşmeyi hiç açmaz. Giden aramayı biz başlatırız, açılışı görüşme başında üzerine yazarız (first_message override).
+# {selam} görüşme başında saate göre dolar; ajanın kendi (sabit) açılışında saatsiz "Merhaba" kalır.
 OPENINGS = {
-    "gelen": "Rexven, iyi günler, ben Can. Baştan söyleyeyim, ben bir yapay zekâyım. Sizi dinliyorum.",
-    "giden": ("Merhaba, ben Can, Rexven'den arıyorum. Ücretsiz Etsy eğitimimize kaydolmuşsunuz. "
-              "Baştan söyleyeyim, ben bir yapay zekâyım. Şu ana kadar izlediklerinizden en çok hangisi ilginizi çekti?"),
+    "gelen": ("{selam}, burası Rexven, ben Can. Baştan söyleyeyim, ben bir yapay zekâyım; Rexven'i ve e-ticareti "
+              "çok iyi biliyorum. Buyurun, sizi dinliyorum."),
+    "giden": ("{selam}, ben Can, Rexven'den arıyorum. Ücretsiz Etsy eğitimimize kaydolmuşsunuz. Baştan söyleyeyim, "
+              "ben bir yapay zekâyım; Rexven'i ve e-ticareti çok iyi biliyorum. Şu ana kadar izlediklerinizden en çok "
+              "hangisi ilginizi çekti?"),
 }
 DEFAULT_DIRECTION = "gelen"
 
+
+def greeting(now: datetime | None = None) -> str:
+    """İstanbul saatine göre selam: 06-11 günaydın, 11-18 iyi günler, kalanı iyi akşamlar."""
+    hour = (now or datetime.now(TZ)).astimezone(TZ).hour
+    return "Günaydın" if 6 <= hour < 11 else "İyi günler" if 11 <= hour < 18 else "İyi akşamlar"
+
+
 DIRECTION_RULES = [
+    "## Saat",
+    "Şu an İstanbul saati: {{system__time}}. Selamda ve vedada saate uy: 06-11 'günaydın', 11-18 'iyi günler', "
+    "18'den sonra 'iyi akşamlar'. Geri arama saati önerirken de bu saati esas al.",
+    "",
     "## Gelen ve giden arama",
     "Yönü kendi açılış cümlenden anla: 'Rexven'den arıyorum' dediysen giden, 'Sizi dinliyorum' dediysen gelen arama.",
     "Gelen arama (seni müşteri aradı):",
@@ -110,11 +125,11 @@ def agent_prompt(rows: list[dict[str, Any]], stats: dict[str, Any] | None = None
     return "\n".join(head) + "\n\n" + satican.brain_text(rows, stats, today)
 
 
-def opening(direction: str) -> str:
-    """Yöne göre açılış cümlesi; gelen arama ajanın kendi açılışıdır."""
+def opening(direction: str, now: datetime | None = None) -> str:
+    """Yöne ve saate göre açılış cümlesi (görüşme başında ajanın açılışının üzerine yazılır)."""
     if direction not in OPENINGS:
         raise ValueError(f"Bilinmeyen yön: {direction}")
-    return OPENINGS[direction]
+    return OPENINGS[direction].format(selam=greeting(now))
 
 
 def agent_config(prompt: str) -> dict[str, Any]:
@@ -125,11 +140,12 @@ def agent_config(prompt: str) -> dict[str, Any]:
         "name": "SatıCan",
         "conversation_config": {
             "agent": {
-                "first_message": OPENINGS[DEFAULT_DIRECTION],
+                # Telefondan düşen arama için saatsiz selam; panel ve giden arama saate göre üzerine yazar.
+                "first_message": OPENINGS[DEFAULT_DIRECTION].format(selam="Merhaba"),
                 "language": v["language_code"],
                 # service_tier açıkça yazılır: PATCH birleştirir, denemeden kalan "fast" Sonnet'te 400 verdirir.
                 "prompt": {"prompt": prompt, "llm": LLM, "reasoning_effort": "none", "service_tier": "standard",
-                           "temperature": 0.5,
+                           "temperature": 0.5, "timezone": "Europe/Istanbul",
                            "built_in_tools": {"end_call": {"name": "end_call", "description": "",
                                                            "params": {"system_tool_type": "end_call"}}}},
             },
