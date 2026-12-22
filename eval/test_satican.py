@@ -1,5 +1,6 @@
 """SatıCan: beyin talimatı, deneme görüşmesi denetimi, dersler, karne ve yetki."""
 
+import re
 from datetime import date, datetime
 
 import pytest
@@ -296,7 +297,8 @@ def test_voice_agent_prompt_and_config():
     assert conv["agent"]["prompt"]["timezone"] == "Europe/Istanbul"
     assert cfg["platform_settings"]["overrides"]["conversation_config_override"]["agent"] == {"first_message": True}
     assert all("yapay zekâyım" in v for v in satican_ses.OPENINGS.values())
-    assert "{{system__time}}" in prompt and prompt.count("{{") == 1 and "Gelen arama" in prompt
+    # Yalnız ElevenLabs sistem değişkenleri: eksik değişkenli görüşme hiç açılmaz.
+    assert set(re.findall(r"{{(\w+)}}", prompt)) == {"system__time", "system__caller_id"} and "Gelen arama" in prompt
     with pytest.raises(ValueError):
         satican_ses.opening("bilinmeyen")
     assert conv["tts"]["voice_id"] == satican.VOICE["voice_id"]
@@ -374,3 +376,29 @@ def test_opening_greets_by_istanbul_hour():
     assert satican_ses.opening("gelen", at(14)).startswith("İyi günler, burası Rexven")
     assert satican_ses.opening("giden", at(20)).startswith("İyi akşamlar, ben Can, Rexven'den arıyorum.")
     assert satican_ses.greeting(at(2)) == "İyi akşamlar"
+
+
+def test_zoho_note_cleaning_and_callback_time():
+    from pusula import satican_zoho
+    from pusula.metrics import TZ
+
+    note = "<p>TC: 14314199350, Adres: Sincan</p><p>Premium istiyor, 0532 123 45 67 arayın</p>"
+    assert satican_zoho.clean_note(note) == "Premium istiyor, [numara] arayın"
+    now = datetime(2026, 12, 22, 13, 0, tzinfo=TZ)
+    assert satican_zoho.parse_when("2026-12-23T14:00", now).hour == 14
+    for bad in ("2026-12-21T10:00", "2027-06-01T10:00", "yarın ikide"):
+        with pytest.raises(ValueError):
+            satican_zoho.parse_when(bad, now)
+
+
+def test_tool_endpoints_need_key(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from pusula.web.app import app
+
+    client = TestClient(app)
+    monkeypatch.delenv("SATICAN_ARAC_KEY", raising=False)
+    assert client.post("/api/satican-arac/musteri", json={"telefon": "05321234567"}).status_code == 503
+    monkeypatch.setenv("SATICAN_ARAC_KEY", "dogru")
+    assert client.post("/api/satican-arac/musteri", json={"telefon": "05321234567"},
+                       headers={"X-SatiCan-Key": "yanlis"}).status_code == 401
