@@ -64,7 +64,7 @@ BEHAVIORS: dict[str, dict[str, str]] = {
     "B10": {
         "dim": "K2",
         "name": "İhtiyaca bağlı paket önerme",
-        "def": "Teşhisten sonra duyduğu hedef ve duruma göre tek paketi (Plus, Premium ya da Pro) gerekçesiyle önerir; ihtiyaç netleşmeden paket ve fiyat saymaz, iki paketi yan yana dizip seçimi müşteriye bırakmaz (ikinci paketi yalnız müşteri sorarsa ya da bütçe engeli çıkarsa anlatır); özellik listesi okumaz."
+        "def": "Teşhisten sonra duyduğu hedef ve duruma göre tek paketi (Plus, Premium ya da Pro) gerekçesiyle önerir; ihtiyaç netleşmeden paket ve fiyat saymaz, iki paketi yan yana dizip seçimi müşteriye bırakmaz (ikinci paketi yalnız müşteri sorarsa ya da deneyimli müşteride bütçe engeli çıkarsa anlatır; sıfırdan başlayanı mentorsuz pakete indirmez); özellik listesi okumaz."
     },
     "B11": {
         "dim": "K2",
@@ -129,7 +129,7 @@ BEHAVIORS: dict[str, dict[str, str]] = {
     "B23": {
         "dim": "K3",
         "name": "Finansman ve ödeme itirazı",
-        "def": "Ödeme engelinde alternatif yollar arar ve sunar."
+        "def": "Ödeme engelinde alternatif yollar arar ve sunar: önce kartla taksit ve aylık karşılık; sıfırdan başlayan müşteriyi mentorsuz pakete ya da ücretsiz üyeliğe indirmez, daha uygun paketi yalnız deneyimli müşteriye ya da müşteri sorarsa önerir."
     },
     "B24": {
         "dim": "K3",
@@ -306,7 +306,7 @@ _RETENTION: dict[str, tuple[str, str]] = {
     "B20": ("Fiyat itirazında önce değer", "Yenileme fiyatı itirazında indirime koşmaz, önce aldığı ve alacağı değeri yeniden kurar."),
     "B21": ("Sonuç alamama itirazı", "\"İşe yaramadı / satış yapamadım\" itirazını müşteriyi suçlamadan dinler, nedenini anlar ve somut bir çözüm adımı önerir."),
     "B22": ("Erteleme ve kampanya bekleme itirazı", "Ara vermenin ya da beklemenin maliyetini ve riskini dürüstçe gösterir."),
-    "B23": ("Finansman ve ödeme itirazı", "Ödeme engelinde taksit ya da daha uygun paket gibi alternatif yolları arar ve sunar."),
+    "B23": ("Finansman ve ödeme itirazı", "Ödeme engelinde önce taksit ve aylık karşılık gibi yolları arar; satışı henüz oturmamış, mentora ihtiyacı süren üyeyi mentorsuz pakete indirmez, daha uygun paketi yalnız buna ihtiyacı olmayan ya da soran üyeye önerir."),
     "B24": ("Karşılıksız taviz vermeme", "İndirim, süre uzatma ya da ek hizmet vermeden önce yenileme taahhüdü ister."),
     "B25": ("Rakip teklif karşısında sakin kalma", "Rakip teklif duyunca panik ve fiyat yarışına girmez."),
     "B26": ("Yenileme sinyallerini fark etme", "Yeni dönem planı, ödeme, paket farkı ve devam soruları gibi sinyalleri yakalar."),

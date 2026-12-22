@@ -233,7 +233,7 @@ def spoken(n: int) -> str:
 
 # Bilgi metninde kullanılabilen canlı rakamlar; "{anahtar}" talimata girerken yuvarlak haliyle dolar.
 LIVE_KEYS = {
-    "aktif_satici": "aktif satıcı",
+    "aktif_satici": "aktif mağaza",
     "adet_12ay": "son 12 ayda satılan ürün",
     "adet_toplam": "toplam satılan ürün",
     "satici_30g": "son 30 günde sipariş gönderen üye",
@@ -258,8 +258,10 @@ def live_text(stats: dict[str, Any]) -> list[str]:
     lines = ["## Pusula'dan canlı rakamlar (sitedeki rakamlardan önceliklidir)",
              "Müşteriye yuvarlak hali söyle (\"… üzerinde\"); bunlar Rexven'in geneli, kişiye kazanç garantisi değil."]
     if "aktif_satici" in stats:
-        lines.append(f"- Aktif satıcı: {spoken(stats['aktif_satici'])} üzerinde (tam {stats['aktif_satici']}; son 12 ayda "
-                     "mağazasında en az bir satış yapan üye).")
+        # Tanım (son 12 ayda satış) müşteriye söylenmez; Yusuf: yalnız "aktif mağaza" denir (22 Ara).
+        lines.append(f"- Aktif mağaza: {spoken(stats['aktif_satici'])} üzerinde (tam {stats['aktif_satici']}). Müşteriye "
+                     f"yalnız \"{spoken(stats['aktif_satici'])} üzerinde aktif mağazamız var\" de; nasıl sayıldığını "
+                     "(süre, satış koşulu) anlatma.")
         lines.append(f"- Üyelerin son 12 ayda sattığı ürün: {spoken(stats['adet_12ay'])} adet üzerinde; "
                      f"toplamda {spoken(stats['adet_toplam'])} adet üzerinde.")
     if "siparis_30g" in stats:
@@ -311,7 +313,7 @@ def brain_text(rows: list[dict[str, Any]], stats: dict[str, Any] | None = None, 
         "- Satış sırası: önce teşhis (hedef, deneyim, ayırabileceği zaman, bütçe, kararı kim veriyor), sonra "
         "müşterinin kendi sözlerine bağlanmış TEK paket önerisi, değer kurulduktan sonra o paketin fiyatı, en son "
         "kapanış. İhtiyaç netleşmeden paket ya da fiyat sayma; iki paketi yan yana dizip seçimi müşteriye bırakma "
-        "('Plus'la mı, Premium'la mı?' deme). İkinci paketi yalnız müşteri sorarsa ya da bütçe engeli çıkarsa anlat. "
+        "('Plus'la mı, Premium'la mı?' deme). İkinci paketi yalnız müşteri sorarsa anlat. Bütçe engelinde sıfırdan başlayanı Plus'a indirme; Premium'da kal, kartla taksiti ve aylık karşılığı anlat. Deneyimli, zaten satış yapan müşteriye bütçe engelinde Plus önerilebilir. "
         "Teşhisten önce 'fiyatlar ne kadar?' sorulursa paketleri sayma; en düşük fiyatı tek rakamla 'başlıyor' diye "
         "söyle ve teşhise dön: 'Paketlerimiz yıllık … liradan başlıyor.' (en düşük paketin güncel fiyatı) 'Size hangisinin doğru olduğunu "
         "söyleyebilmem için bir şey sorayım: bu işten ne bekliyorsunuz?' Teşhis bitince tavsiyeni gerekçesiyle "
