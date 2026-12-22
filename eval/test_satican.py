@@ -63,7 +63,8 @@ def test_live_numbers_in_brain():
     assert [satican.spoken(n) for n in (1042, 717654, 1082443, 129473, 762)] == ["1.000", "710 bin", "1 milyon", "120 bin", "762"]
     text = satican.brain_text([], {"aktif_satici": 1042, "adet_12ay": 717654, "adet_toplam": 1082443,
                                    "satici_30g": 762, "siparis_30g": 129473})
-    assert "Aktif satıcı: 1.000 üzerinde (tam 1042" in text
+    line = next(x for x in text.splitlines() if x.startswith("- Aktif mağaza"))
+    assert "1.000 üzerinde (tam 1042" in line and "12 ay" not in line
     assert "710 bin adet" in text and "762 üye" in text
     assert "canlı rakamlar" not in satican.brain_text([], {})
     assert satican.order_pace(133153) == {"siparis_saniye": 20, "siparis_gunluk": 4438}

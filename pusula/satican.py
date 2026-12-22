@@ -233,7 +233,7 @@ def spoken(n: int) -> str:
 
 # Bilgi metninde kullanılabilen canlı rakamlar; "{anahtar}" talimata girerken yuvarlak haliyle dolar.
 LIVE_KEYS = {
-    "aktif_satici": "aktif satıcı",
+    "aktif_satici": "aktif mağaza",
     "adet_12ay": "son 12 ayda satılan ürün",
     "adet_toplam": "toplam satılan ürün",
     "satici_30g": "son 30 günde sipariş gönderen üye",
@@ -258,8 +258,10 @@ def live_text(stats: dict[str, Any]) -> list[str]:
     lines = ["## Pusula'dan canlı rakamlar (sitedeki rakamlardan önceliklidir)",
              "Müşteriye yuvarlak hali söyle (\"… üzerinde\"); bunlar Rexven'in geneli, kişiye kazanç garantisi değil."]
     if "aktif_satici" in stats:
-        lines.append(f"- Aktif satıcı: {spoken(stats['aktif_satici'])} üzerinde (tam {stats['aktif_satici']}; son 12 ayda "
-                     "mağazasında en az bir satış yapan üye).")
+        # Tanım (son 12 ayda satış) müşteriye söylenmez; Yusuf: yalnız "aktif mağaza" denir (22 Ara).
+        lines.append(f"- Aktif mağaza: {spoken(stats['aktif_satici'])} üzerinde (tam {stats['aktif_satici']}). Müşteriye "
+                     f"yalnız \"{spoken(stats['aktif_satici'])} üzerinde aktif mağazamız var\" de; nasıl sayıldığını "
+                     "(süre, satış koşulu) anlatma.")
         lines.append(f"- Üyelerin son 12 ayda sattığı ürün: {spoken(stats['adet_12ay'])} adet üzerinde; "
                      f"toplamda {spoken(stats['adet_toplam'])} adet üzerinde.")
     if "siparis_30g" in stats:

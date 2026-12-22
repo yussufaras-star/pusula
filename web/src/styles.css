@@ -640,12 +640,24 @@ select {
   gap: 8px;
   align-items: center;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .week-step {
   display: flex;
   gap: 4px;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* "· analiz yok" eklenen uzun hafta adı dar ekranda taşmasın: seçici daralır. */
+.week-step select {
+  min-width: 0;
+  flex: 1 1 auto;
+  max-width: 100%;
+  text-overflow: ellipsis;
 }
 
 .week-step .btn {
