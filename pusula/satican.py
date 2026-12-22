@@ -140,6 +140,8 @@ ALTER TABLE satican_knowledge ENABLE ROW LEVEL SECURITY;
 ALTER TABLE satican_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE satican_sessions ADD COLUMN IF NOT EXISTS ref_conv bigint;
 ALTER TABLE satican_sessions ADD COLUMN IF NOT EXISTS benchmark numeric;
+-- Birleşik ders taslağı onaylanınca bu dersler beyinden çıkar (bir davranış, tek ders).
+ALTER TABLE satican_knowledge ADD COLUMN IF NOT EXISTS merges bigint[];
 CREATE TABLE IF NOT EXISTS satican_blind (
     id          bigserial PRIMARY KEY,
     org_id      text NOT NULL DEFAULT 'rexven',
@@ -164,7 +166,7 @@ CREATE TABLE IF NOT EXISTS satican_roadmap (
 ALTER TABLE satican_roadmap ENABLE ROW LEVEL SECURITY;
 """
 
-KNOWLEDGE_COLS = "id, section, title, body, source, status, origin_session, created_by, created_at, updated_at"
+KNOWLEDGE_COLS = "id, section, title, body, source, status, origin_session, created_by, created_at, updated_at, merges"
 
 _ready = False
 
@@ -359,13 +361,14 @@ def load_knowledge(section: str | None = None) -> list[dict[str, Any]]:
 
 
 def add_knowledge(*, section: str, title: str, body: str, source: str | None = None, status: str = "taslak",
-                  origin_session: int | None = None, created_by: str | None = None, conn: Any = None) -> int:
+                  origin_session: int | None = None, created_by: str | None = None, conn: Any = None,
+                  merges: list[int] | None = None) -> int:
     _check(section, status)
     if not title.strip() or not body.strip():
         raise ValueError("Başlık ve içerik gerekli")
-    sql = """INSERT INTO satican_knowledge (org_id, section, title, body, source, status, origin_session, created_by)
-             VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id"""
-    params = (get_org_id(), section, title.strip(), body.strip(), source, status, origin_session, created_by)
+    sql = """INSERT INTO satican_knowledge (org_id, section, title, body, source, status, origin_session, created_by, merges)
+             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id"""
+    params = (get_org_id(), section, title.strip(), body.strip(), source, status, origin_session, created_by, merges)
     if conn is not None:
         return conn.execute(sql, params).fetchone()[0]
     with connect() as own:
@@ -396,6 +399,14 @@ def approve(ids: list[int]) -> int:
             """UPDATE satican_knowledge SET status = 'onayli', updated_at = now()
                WHERE id = ANY(%s) AND org_id = %s AND active AND status = 'taslak'""",
             (ids, get_org_id()),
+        )
+        # Birleşik ders onaylanınca yerine geçtiği eski dersler çıkar.
+        conn.execute(
+            """UPDATE satican_knowledge SET active = false, updated_at = now()
+               WHERE org_id = %s AND id IN (SELECT unnest(merges) FROM satican_knowledge
+                                            WHERE id = ANY(%s) AND org_id = %s AND status = 'onayli')
+                 AND NOT id = ANY(%s)""",
+            (get_org_id(), ids, get_org_id(), ids),
         )
         conn.commit()
     return cur.rowcount
@@ -618,8 +629,51 @@ def draft_lessons(analysis: dict[str, Any]) -> list[dict[str, str]]:
             body = row["dogrusu"].strip()
             if row.get("alinti"):
                 body = f"Yanlış: \"{row['alinti']}\"\nDoğrusu: {body}"
-            out.append({"title": f"{row['kod']} {b['name']}", "body": body})
+            out.append({"title": f"{row['kod']} {b['name']}", "body": body, "kod": row["kod"],
+                        "alinti": row.get("alinti") or "", "dogrusu": row["dogrusu"].strip()})
     return out
+
+
+# Bir davranış, tek ders: aynı hata yeni madde açmaz; bekleyen taslağa örnek olarak eklenir, onaylı ders varsa
+# taslak onu güncelleyen öneri olur (onaylanınca eski ders çıkar). Taslakta en çok bu kadar örnek tutulur.
+LESSON_EXAMPLES = 3
+_EXAMPLES = re.compile(r"Örnekler \((\d+) görüşme\):\n((?:- .*\n?)*)")
+
+
+def lesson_body(dogrusu: str, examples: list[str], count: int, replaces: int) -> str:
+    head = (f"Onaylı ders var ama hata tekrarlandı; onaylarsan {replaces} eski ders bunun yerine geçer.\n"
+            if replaces else "")
+    lines = "\n".join(f"- {e}" for e in examples[-LESSON_EXAMPLES:])
+    return f"{head}Doğrusu: {dogrusu}\nÖrnekler ({count} görüşme):\n{lines}"
+
+
+def merge_lesson(conn: Any, lesson: dict[str, Any], *, direction: str | None, source: str, session_id: int,
+                 created_by: str | None) -> int:
+    """Dersi davranışın (ve yönün) tek taslağına ekler; yoksa açar. Taslak id'si."""
+    title = f"{lesson['title']} · {DIRECTION_TITLE[direction]}" if direction in DIRECTION_TITLE else lesson["title"]
+    example = (f"Yanlış: \"{lesson['alinti']}\" ({source})" if lesson.get("alinti") else f"({source})")
+    dogrusu = lesson.get("dogrusu") or lesson["body"]
+    kod = lesson.get("kod")
+    org = get_org_id()
+    draft = conn.execute(
+        "SELECT id, body FROM satican_knowledge WHERE org_id = %s AND active AND status = 'taslak' AND section = 'ders' "
+        "AND title = %s ORDER BY id LIMIT 1", (org, title)).fetchone()
+    # Aynı davranışın onaylı dersleri: yönsüz eski dersler de aynı davranışı anlatır.
+    approved = [r[0] for r in conn.execute(
+        "SELECT id, title FROM satican_knowledge WHERE org_id = %s AND active AND status = 'onayli' AND section = 'ders' "
+        "AND split_part(title, ' ', 1) = %s", (org, kod)).fetchall()
+        if r[1] == title or " · " not in r[1]] if kod else []
+    if draft is None:
+        body = lesson_body(dogrusu, [example], 1, len(approved))
+        return add_knowledge(section="ders", title=title, body=body, source=source, origin_session=session_id,
+                             created_by=created_by, conn=conn, merges=approved or None)
+    m = _EXAMPLES.search(draft[1])
+    count = int(m.group(1)) + 1 if m else 2
+    old = [ln[2:] for ln in (m.group(2).splitlines() if m else []) if ln.startswith("- ")]
+    body = lesson_body(dogrusu, old + [example], count, len(approved))
+    conn.execute("UPDATE satican_knowledge SET body = %s, merges = %s, updated_at = now() WHERE id = %s",
+                 (body, approved or None, draft[0]))
+    return draft[0]
 
 
 def prepare(persona: str, transcript: str, analysis: dict[str, Any]) -> dict[str, Any]:
@@ -657,10 +711,9 @@ def save_session(persona: str, transcript: str, analysis: dict[str, Any], *, cre
              ready["score"], json.dumps(ready["dims"]), len(ready["lessons"]), note, created_by,
              ready["ref_conv"], ready["benchmark"]),
         ).fetchone()[0]
+        source = f"{'sesli görüşme' if persona.startswith(VOICE_PERSONA) else 'antrenman'} #{session_id}"
         for lesson in ready["lessons"]:
-            title = f"{lesson['title']} · {DIRECTION_TITLE[direction]}" if direction in DIRECTION_TITLE else lesson["title"]
-            add_knowledge(section="ders", title=title, body=lesson["body"], source=f"{'sesli görüşme' if persona.startswith(VOICE_PERSONA) else 'antrenman'} #{session_id}",
-                          origin_session=session_id, created_by=created_by, conn=conn)
+            merge_lesson(conn, lesson, direction=direction, source=source, session_id=session_id, created_by=created_by)
         conn.commit()
     return {"id": session_id, "score": ready["score"], "lessons": len(ready["lessons"]), "benchmark": ready["benchmark"]}
 
