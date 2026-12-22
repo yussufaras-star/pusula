@@ -11,6 +11,7 @@ const PATHS: Record<string, string[]> = {
   "elde-gorusmeler": ["M5 4h3l2 5-2.5 1.5a11 11 0 0 0 6 6L15 14l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z"],
   "elde-mail": ["M3 6h18v12H3z", "m3 7 9 6 9-6"],
   satican: ["M6 8h12v11H6z", "M12 4v4", "M10 13h.01", "M14 13h.01", "M10 16h4", "M3 12v3", "M21 12v3"],
+  "satican-gorus": ["M4 14v-2a8 8 0 0 1 16 0v2", "M4 14h3v6H5a1 1 0 0 1-1-1z", "M20 14h-3v6h2a1 1 0 0 0 1-1z"],
   "finans/genel": ["M4 4h7v7H4z", "M13 4h7v7h-7z", "M4 13h7v7H4z", "M13 13h7v7h-7z"],
   "finans/seyir": ["M6 3h11a2 2 0 0 1 2 2v16H8a2 2 0 0 1-2-2z", "M6 19a2 2 0 0 1 2-2h11", "m10 8 1.5 1.5L15 6", "M10 13h5"],
   "finans/uyarilar": ["M6 16V11a6 6 0 0 1 12 0v5l2 2H4z", "M10 21h4"],

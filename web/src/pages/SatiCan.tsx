@@ -163,8 +163,8 @@ export function SatiCanPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>SatıCan</h1>
-          <div className="sub">Rexven'in yapay zekâ satışçısı · beyni, antrenmanı ve SONAR-41 karnesi</div>
+          <h1>Gelişim</h1>
+          <div className="sub">SatıCan, Rexven'in yapay zekâ satışçısı · yol haritası, beyni, antrenmanı ve SONAR-41 karnesi</div>
         </div>
         <div className="seg" role="tablist" aria-label="SatıCan">
           {(Object.keys(VIEW_LABEL) as View[]).map((v) => (
