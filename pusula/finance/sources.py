@@ -67,6 +67,9 @@ def line_source(line: Mapping[str, Any], accounts: Mapping[str, FinAccount], dri
     if origin == "account":
         a = accounts.get(str(line.get("label")))
         return account_source(a, drive.get(a.id) if a.id is not None else None) if a else "Hesap bakiyesi"
+    if str(line.get("label") or "").startswith("Clemta affiliate"):
+        return ("Clemta API: REXVEN koduyla açılan şirketler × şirket başı komisyon (Startup Law ödemelerinin ortalaması)"
+                " − Startup Law'dan gelen ödemeler; yeni şirket ya da yeni ödemeyle değişir")
     return LINE_ORIGIN.get(str(origin), str(origin))
 
 
