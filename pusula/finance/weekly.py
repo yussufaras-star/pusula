@@ -116,6 +116,46 @@ def last_closed_week(today: date) -> date:
     return sunday - timedelta(days=6)
 
 
+CLOSURES_SQL = """
+CREATE TABLE IF NOT EXISTS fin_manual_closures (
+    company_id text NOT NULL,
+    label      text NOT NULL,
+    closed_on  date NOT NULL,
+    closed_by  text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (company_id, label)
+);
+ALTER TABLE fin_manual_closures ENABLE ROW LEVEL SECURITY;
+"""
+
+
+def load_closures(conn: psycopg.Connection) -> dict[tuple[str, str], date]:
+    """Kapandı denen elle satırlar: (şirket, etiket) → kapanış günü."""
+    conn.execute(CLOSURES_SQL)
+    return {(c, label): d for c, label, d in conn.execute("SELECT company_id, label, closed_on FROM fin_manual_closures").fetchall()}
+
+
+def close_manual(conn: psycopg.Connection, company_id: str, label: str, day: date | None, by: str) -> None:
+    """Elle satırı kapat (day) ya da kapanışı geri al (None)."""
+    conn.execute(CLOSURES_SQL)
+    if day is None:
+        conn.execute("DELETE FROM fin_manual_closures WHERE company_id = %s AND label = %s", (company_id, label))
+        return
+    conn.execute(
+        "INSERT INTO fin_manual_closures (company_id, label, closed_on, closed_by) VALUES (%s, %s, %s, %s)"
+        " ON CONFLICT (company_id, label) DO UPDATE SET closed_on = EXCLUDED.closed_on, closed_by = EXCLUDED.closed_by",
+        (company_id, label, day, by),
+    )
+
+
+def open_manual(lines: Sequence[FinSnapshotLine], company_id: str, end: date, closed: dict[tuple[str, str], date]) -> list[FinSnapshotLine]:
+    """Bilanço tarihinde (end) hâlâ açık elle satırlar: kapanış günü bilanço tarihinden sonraysa kalır."""
+    return [
+        line for line in lines
+        if not (line.origin == "manual" and (company_id, line.label) in closed and closed[(company_id, line.label)] <= end)
+    ]
+
+
 def create_week(
     conn: psycopg.Connection,
     week_date: date,
@@ -177,6 +217,7 @@ def create_week(
     tax_settings = {c: store.load_tax_settings(conn, c) for c in ids}
     # Anlık bilançoda bugün, geçmiş haftada bilanço tarihi
     salaries = payroll_due(conn, as_of or today)
+    closed = load_closures(conn)
     created: list[int] = []
     for company_id in ids:
         previous: list[FinSnapshotLine] = []
@@ -186,6 +227,8 @@ def create_week(
             prev = previous_snapshot(existing, company_id, week_date)
             if prev and prev.id is not None:
                 previous = store.load_snapshot_lines(conn, [prev.id])
+        # Tahsil edilen / ödenen elle satır kapanıştan sonraki bilançolara taşınmaz
+        previous = open_manual(previous, company_id, end, closed)
         ic = intercompany_balances(company_id, ic_txs, fx_table, end, names)
         own = [t for t in txs if t.company_id == company_id]
         balances = (

@@ -275,3 +275,19 @@ def test_mail_summary_has_structure_ratios_and_no_greeting() -> None:
 
 def test_mail_summary_without_snapshots() -> None:
     assert mail_summary(WEEK, [], [], {}) == "12 Eki 2026 haftası için bilanço yok."
+
+
+def test_closed_manual_line_not_carried_after_closing_day() -> None:
+    """Tahsil edilen elle alacak kapanıştan sonra biten bilançoya taşınmaz; önceki haftada kalır."""
+    from pusula.db.models import FinSnapshotLine
+    from pusula.finance import weekly
+
+    def line(label, origin="manual"):
+        return FinSnapshotLine(id=1, snapshot_id=1, side="asset", group_name="Diğer alacaklar", label=label,
+                               amount=Decimal("100"), currency="USD", origin=origin, section="current_assets", sort=0)
+
+    lines = [line("Müşteri alacağı"), line("Stok"), line("Müşteri alacağı", origin="account")]
+    closed = {("tr", "Müşteri alacağı"): date(2026, 12, 22)}
+    assert [l.label for l in weekly.open_manual(lines, "tr", date(2026, 12, 20), closed)] == ["Müşteri alacağı", "Stok", "Müşteri alacağı"]
+    assert [(l.label, l.origin) for l in weekly.open_manual(lines, "tr", date(2026, 12, 27), closed)] == [("Stok", "manual"), ("Müşteri alacağı", "account")]
+    assert len(weekly.open_manual(lines, "llc", date(2026, 12, 27), closed)) == 3

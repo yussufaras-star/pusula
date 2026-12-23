@@ -1135,6 +1135,22 @@ def patch_line(line_id: int, payload: dict[str, Any] = Body(...)) -> Any:
     return {"id": line_id}
 
 
+class LineClose(BaseModel):
+    company_id: str
+    label: str = Field(min_length=1, max_length=300)
+    day: date | None = None
+
+
+@router.post("/snapshot-lines/close")
+def close_line(body: LineClose, user: AuthUser = Depends(finance_user)) -> Any:
+    """Elle satır kapandı (alacak tahsil edildi, borç ödendi): o günden sonra biten haftalara ve anlık
+    bilançoya taşınmaz; day boşsa kapanış geri alınır. Biten haftanın bilançosu yeniden kurulur."""
+    with connect() as conn, db_errors():
+        weekly.close_manual(conn, body.company_id, body.label, body.day, user.full_name or user.email)
+        weekly.refresh_closed_week(conn, _now().date())
+    return {"ok": True}
+
+
 @router.delete("/snapshot-lines/{line_id}")
 def delete_line(line_id: int) -> Any:
     return _delete("fin_snapshot_lines", line_id)

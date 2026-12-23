@@ -1360,3 +1360,15 @@ WITH t AS (
 )
 UPDATE fin_transactions f SET category_id = m.cat
 FROM m WHERE f.id = m.id AND m.cat IS NOT NULL AND f.category_id IS DISTINCT FROM m.cat;
+
+-- Elle bilanço satırı kapandı (alacak tahsil edildi, borç ödendi): closed_on'dan sonra biten
+-- haftalara ve anlık bilançoya kopyalanmaz; önceki haftalar olduğu gibi kalır.
+CREATE TABLE IF NOT EXISTS fin_manual_closures (
+    company_id text NOT NULL,
+    label      text NOT NULL,
+    closed_on  date NOT NULL,
+    closed_by  text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (company_id, label)
+);
+ALTER TABLE fin_manual_closures ENABLE ROW LEVEL SECURITY;

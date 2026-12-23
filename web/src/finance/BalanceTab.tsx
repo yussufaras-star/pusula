@@ -237,6 +237,7 @@ export function BalanceTab({ scope, meta, tick }: TabProps) {
               readOnly={readOnly}
               note={periodic ? "dönem sonu · kaydedilmez" : undefined}
               prevLabel={prevLabel}
+              closable={!periodic}
             />
           ))}
         </>
@@ -394,6 +395,7 @@ function SnapshotView({
   readOnly = false,
   note = "anlık · kaydedilmez",
   prevLabel = "önceki hafta",
+  closable = false,
 }: {
   snap: SnapshotCard;
   meta: Meta;
@@ -402,6 +404,8 @@ function SnapshotView({
   readOnly?: boolean;
   note?: string;
   prevLabel?: string;
+  /** Elle satır "kapandı" denebilir (haftalık ve anlık bilanço; dönem sonu değil) */
+  closable?: boolean;
 }) {
   // Kesinleşmiş ya da anlık (kaydedilmeyen) bilanço değiştirilemez
   const frozen = snap.locked || readOnly;
@@ -455,6 +459,11 @@ function SnapshotView({
                       fromSheet={readOnly && l.origin === "manual"}
                       onSave={(amount) => call(`/api/finance/snapshot-lines/${l.id}`, "PATCH", { amount })}
                       onDelete={() => call(`/api/finance/snapshot-lines/${l.id}`, "DELETE")}
+                      onClose={
+                        l.origin === "manual" && !snap.locked && closable
+                          ? (day) => call("/api/finance/snapshot-lines/close", "POST", { company_id: snap.company_id, label: l.label, day })
+                          : undefined
+                      }
                     />
                   ))}
               </div>
@@ -549,19 +558,44 @@ function LineRow({
   fromSheet = false,
   onSave,
   onDelete,
+  onClose,
 }: {
   line: SnapshotLine;
   locked: boolean;
   fromSheet?: boolean;
   onSave: (amount: string) => void;
   onDelete: () => void;
+  /** Elle satır kapandı (tahsil edildi / ödendi): o günden sonraki bilançolara taşınmaz */
+  onClose?: (day: string) => void;
 }) {
   const [value, setValue] = useState(String(line.amount));
+  const [closing, setClosing] = useState<string | null>(null);
   useEffect(() => setValue(String(line.amount)), [line.amount]);
   return (
     <div className="fin-bs-line" data-kaynak={fromSheet ? "Finans takip tablosundan aktarılan satır" : line.kaynak}>
       <span className="fin-desc">
         {line.label} <span className="muted">· {fromSheet ? "tablo" : ORIGIN[line.origin]}</span>
+        {onClose ? (
+          closing === null ? (
+            <button
+              className="btn sm"
+              title="Alacak tahsil edildi ya da borç ödendi: bu günden sonraki bilançolara taşınmaz, önceki haftalar değişmez"
+              onClick={() => setClosing(istanbulToday())}
+            >
+              Kapandı
+            </button>
+          ) : (
+            <span className="fin-bs-edit">
+              <input className="f-input sm" type="date" value={closing} onChange={(e) => setClosing(e.target.value)} aria-label="Kapanış günü" />
+              <button className="btn sm primary" disabled={!closing} onClick={() => onClose(closing)}>
+                Kaydet
+              </button>
+              <button className="btn sm" onClick={() => setClosing(null)}>
+                Vazgeç
+              </button>
+            </span>
+          )
+        ) : null}
       </span>
       {locked ? (
         <span className="num">{money(line.amount, line.currency, 2)}</span>
