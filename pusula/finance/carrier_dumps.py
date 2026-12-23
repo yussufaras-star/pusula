@@ -234,7 +234,7 @@ def import_balance(conn: psycopg.Connection, kind: str, account: str, filename: 
             return DumpResult(PARKNES, 0, 0, ledger[1], ledger[0])
     found = panel_balance(lines, kind in DEBT_KINDS)
     if found is None:
-        # Rexven admin tablosundan kırpılmış satır ("ShipStation DE $674,36")
+        # Rexven admin tablosundan kırpılmış satır ("ShipStation DE $123,45")
         rows = [r for r in admin_balances(lines) if r[0] == carrier]
         if kind == "shipstation":
             rows = [r for r in rows if r[1].endswith(f"({account})" if account and account != "US" else "Bakiyeleri")]
