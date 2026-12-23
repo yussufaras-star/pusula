@@ -396,6 +396,9 @@ def test_current_balances_newest_source_wins_per_account() -> None:
         bal(8, ss, date(2026, 12, 23), "20", admin + " (UK)"), bal(9, ss, date(2026, 12, 23), "45", ss + " US panel ekranı"),
     ]
     assert sorted(m["amount"] for m in platforms.current_balances(rows)[ss]) == [D("20"), D("30"), D("45")]
+    # aynı hesabın eski dökümü yeni ekran görüntüsüyle toplanmaz
+    rows = [bal(10, "ShipHunt", date(2026, 11, 30), "900", "ShipHunt panel dökümü"), bal(11, "ShipHunt", date(2026, 12, 23), "700", "ShipHunt panel ekranı")]
+    assert [m["amount"] for m in platforms.current_balances(rows)["ShipHunt"]] == [D("700")]
 
 def test_parse_inkteo_labels_and_refunds_on_chicago_day() -> None:
     from datetime import datetime

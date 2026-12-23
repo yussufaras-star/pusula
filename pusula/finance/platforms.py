@@ -1642,10 +1642,10 @@ def balance_account(carrier: str, note: str) -> str:
 
 
 def current_balances(manual: Sequence[Mapping[str, Any]]) -> dict[str, list[Mapping[str, Any]]]:
-    """Firma başına güncel bakiye kayıtları: her kaynağın (not) en son kaydı. Firmanın hesapları ayrı
-    kaynaktır (ShipStation ABD/DE/UK, Nestshipper Aspol/Atölye) ve farklı günde bitebilir; toplanır.
-    Rexven admin ekranı ile firmanın kendi paneli (döküm, ekran görüntüsü) aynı hesabı gösterir:
-    hesapta ikisi de varsa yalnız en yeni gün sayılır, aynı günse firmanın paneli."""
+    """Firma başına güncel bakiye: hesap başına (ShipStation ABD/DE/UK, Nestshipper Aspol/Atölye ayrı)
+    en yeni günün kaydı; hesaplar farklı günde bitebilir, toplanır. Aynı hesabın eski kaydı başka
+    kaynaktan (döküm, ekran görüntüsü, Rexven admin) olsa da sayılmaz; aynı gün hem admin hem firmanın
+    paneli varsa firmanın paneli. Hesapta aynı gün birden çok panel kaynağı varsa her birinin sonu."""
     latest: dict[tuple[str, str], Mapping[str, Any]] = {}
     for m in manual:
         if m["kind"] != "bakiye":
@@ -1653,16 +1653,15 @@ def current_balances(manual: Sequence[Mapping[str, Any]]) -> dict[str, list[Mapp
         key = (m["carrier"], m["note"])
         if key not in latest or (m["day"], m["id"]) > (latest[key]["day"], latest[key]["id"]):
             latest[key] = m
-    groups: dict[tuple[str, str], dict[bool, list[Mapping[str, Any]]]] = defaultdict(lambda: {True: [], False: []})
+    accounts: dict[tuple[str, str], list[Mapping[str, Any]]] = defaultdict(list)
     for (carrier, note), m in latest.items():
-        groups[(carrier, balance_account(carrier, note))][str(note or "").startswith(ADMIN_NOTE)].append(m)
+        accounts[(carrier, balance_account(carrier, note))].append(m)
     out: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
-    for (carrier, _account), sides in groups.items():
-        admin, other = sides[True], sides[False]
-        if admin and other:
-            out[carrier] += admin if max(m["day"] for m in admin) > max(m["day"] for m in other) else other
-        else:
-            out[carrier] += admin or other
+    for (carrier, _account), entries in accounts.items():
+        newest = max(m["day"] for m in entries)
+        today = [m for m in entries if m["day"] == newest]
+        panel = [m for m in today if not str(m["note"] or "").startswith(ADMIN_NOTE)]
+        out[carrier] += panel or today
     return dict(out)
 
 
