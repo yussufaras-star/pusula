@@ -372,6 +372,22 @@ def test_current_balances_sums_latest_entry_per_account() -> None:
     assert sorted(m["amount"] for m in got) == [D("300"), D("500")]  # hesap başına son kayıt, farklı günler toplanır
 
 
+
+def test_current_balances_newest_source_wins_between_admin_and_dump() -> None:
+    """Rexven admin ekranı firmanın tüm hesaplarını gösterir: dökümle toplanmaz, yeni olan sayılır."""
+    def bal(i, day, amount, note):
+        return {"id": i, "carrier": "Nestshipper", "kind": "bakiye", "day": day, "amount": D(amount), "currency": "USD", "note": note}
+
+    dumps = [bal(1, date(2026, 11, 30), "900", "Nestshipper Aspol panel dökümü"), bal(2, date(2026, 11, 30), "500", "Nestshipper Atolye panel dökümü")]
+    admin = [bal(3, date(2026, 12, 23), "4344.87", "Rexven admin · Kargo Wallet Bakiyeleri (Aspol)"),
+             bal(4, date(2026, 12, 23), "3542.90", "Rexven admin · Kargo Wallet Bakiyeleri (Atolye)")]
+    got = platforms.current_balances(dumps + admin)["Nestshipper"]
+    assert sorted(m["amount"] for m in got) == [D("3542.90"), D("4344.87")]
+    # sonra gelen döküm admin kaydının yerine geçer
+    later = bal(5, date(2026, 12, 30), "1000", "Nestshipper Aspol panel dökümü")
+    got = platforms.current_balances(dumps + admin + [later])["Nestshipper"]
+    assert sorted(m["amount"] for m in got) == [D("500"), D("1000")]
+
 def test_parse_inkteo_labels_and_refunds_on_chicago_day() -> None:
     from datetime import datetime
 

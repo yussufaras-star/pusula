@@ -1630,9 +1630,14 @@ def save_carrier_labels(conn: psycopg.Connection, carrier: str, labels: Mapping[
     return len(labels)
 
 
+ADMIN_NOTE = "Rexven admin"
+
+
 def current_balances(manual: Sequence[Mapping[str, Any]]) -> dict[str, list[Mapping[str, Any]]]:
     """Firma başına güncel bakiye kayıtları: her kaynağın (not) en son kaydı. Firmanın hesapları ayrı
-    kaynaktır (ShipStation ABD/DE/UK, Nestshipper Aspol/Atölye) ve farklı günde bitebilir; toplanır."""
+    kaynaktır (ShipStation ABD/DE/UK, Nestshipper Aspol/Atölye) ve farklı günde bitebilir; toplanır.
+    Rexven admin ekranı firmanın tüm hesaplarını gösterir: firmada hem admin hem panel dökümü / elle
+    kaydı varsa yalnız en yeni günü olan taraf sayılır (iki kaynak aynı bakiyeyi iki kez saymasın)."""
     latest: dict[tuple[str, str], Mapping[str, Any]] = {}
     for m in manual:
         if m["kind"] != "bakiye":
@@ -1640,10 +1645,18 @@ def current_balances(manual: Sequence[Mapping[str, Any]]) -> dict[str, list[Mapp
         key = (m["carrier"], m["note"])
         if key not in latest or (m["day"], m["id"]) > (latest[key]["day"], latest[key]["id"]):
             latest[key] = m
-    out: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
-    for (carrier, _note), m in latest.items():
-        out[carrier].append(m)
-    return dict(out)
+    groups: dict[str, dict[bool, list[Mapping[str, Any]]]] = defaultdict(lambda: {True: [], False: []})
+    for (carrier, note), m in latest.items():
+        groups[carrier][str(note or "").startswith(ADMIN_NOTE)].append(m)
+    out: dict[str, list[Mapping[str, Any]]] = {}
+    for carrier, sides in groups.items():
+        admin, other = sides[True], sides[False]
+        if admin and other:
+            newest = max(m["day"] for m in admin) >= max(m["day"] for m in other)
+            out[carrier] = admin if newest else other
+        else:
+            out[carrier] = admin or other
+    return out
 
 
 def manual_balances(manual: Sequence[Mapping[str, Any]]) -> list[KargoBalance]:
