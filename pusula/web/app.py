@@ -37,7 +37,7 @@ from pusula.churn import load_churn
 from pusula.config import get_org_id
 from pusula.paket import load_paket
 from pusula.kamp_premium import load_kamp_premium
-from pusula.reco import SEGMENTS as RECO_SEGMENTS, load_reco
+from pusula.reco import SEGMENTS as RECO_SEGMENTS, get_pricing, load_reco, save_pricing, validate_pricing
 from pusula.hourly_nudges import run_hourly_nudges
 from pusula.lead_ciro import GRANS, load_lead_ciro
 from pusula.lead_channels import DIMS as CHANNEL_DIMS, load_lead_channels
@@ -1103,6 +1103,7 @@ def reco(
     segment: str = "satiyor_yenilememis",
     bit_from: date | None = None,
     bit_to: date | None = None,
+    mentor: str | None = None,
     user: AuthUser = Depends(admin_user),
 ) -> Any:
     """Re-Co yenileme analizi (yönetici): satıyor/yeniledi grupları ve seçilen grubun listesi.
@@ -1114,10 +1115,29 @@ def reco(
         raise HTTPException(status_code=400, detail="Başlangıç tarihi bitişten sonra olamaz")
     today = _now().date()
     return cache.cached(
-        ("reco", owner, segment, bit_from, bit_to, today.isoformat(), data_as_of()),
+        ("reco", owner, segment, bit_from, bit_to, mentor, today.isoformat(), data_as_of()),
         REPORT_TTL,
-        lambda: jsonable_encoder(load_reco(today, owner or None, segment, bit_from, bit_to)),
+        lambda: jsonable_encoder(load_reco(today, owner or None, segment, bit_from, bit_to, mentor or None)),
     )
+
+
+@app.get("/api/reco/fiyat")
+def reco_pricing(user: AuthUser = Depends(admin_user)) -> Any:
+    """Yenileme teklif kademeleri ve paket payları (yönetici panelden girer)."""
+    require_database()
+    return jsonable_encoder({"fiyat": get_pricing()})
+
+
+@app.put("/api/reco/fiyat")
+def reco_pricing_save(body: dict[str, Any], user: AuthUser = Depends(admin_user)) -> Any:
+    require_database()
+    try:
+        pricing = validate_pricing(body)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    save_pricing(pricing, user.email)
+    cache.clear()
+    return {"ok": True}
 
 
 @app.get("/api/churn")

@@ -444,6 +444,20 @@ export interface CommissionDeals {
   deals: CommissionDeal[];
 }
 
+// pusula/reco.py reco_pricing: yenileme kademeleri ve paket payları (0,10 = %10).
+export interface RecoTier {
+  ust: number;
+  indirim: number;
+  tutar: number;
+}
+
+export interface RecoPricing {
+  tiers: RecoTier[];
+  markup: { freemium: number; plus: number; premium: number };
+  updated_by?: string | null;
+  updated_at?: string | null;
+}
+
 // pusula/reco.py load_reco.
 export interface RecoSegment {
   key: "satiyor_yenilememis" | "satiyor_yenilemis" | "satmiyor";
@@ -467,6 +481,12 @@ export interface RecoItem {
   gun: number | null;
   son1_satis: number | null;
   toplam_satis: number | null;
+  // Mağaza kaydının sahibi (Store Growth Owner).
+  mentor?: string | null;
+  // Son 1 yıllık satışa göre yenileme kademesi; 10.000 üstü null.
+  teklif?: { indirim: number; tutar: number } | null;
+  // Yıllık üretici maliyeti ve Premium'un Freemium / Plus'a göre avantajı (TL).
+  avantaj?: { uretim: number; freemium_fark: number; plus_fark: number } | null;
 }
 
 export interface RecoPayload {
@@ -474,6 +494,12 @@ export interface RecoPayload {
   owner?: string | null;
   owners?: [string, number][];
   bu_ay?: { owner: string; satis: number; ciro: number }[];
+  mentor?: string | null;
+  mentors?: [string, number][];
+  // Üretici maliyetinin kapsadığı gün (365'ten kısaysa yıllığa çevrilir).
+  uretim_gun?: number | null;
+  // Yenileme fiyatları girilmiş mi (yoksa teklif ve avantaj boş).
+  fiyat_var?: boolean;
   segments?: RecoSegment[];
   toplam?: number;
   liste?: RecoItem[];

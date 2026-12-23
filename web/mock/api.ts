@@ -647,6 +647,10 @@ export function mockApi(method: string, url: string): unknown {
       kaybedilen: Array.from({ length: 5 }, (_, i) => ({ contact_id: `k${i}`, musteri: `Eski Müşteri ${i + 1}`, sahip: "Burcu Özkan",
         paket: "Rexven-Plus", son_satis: "2025-10-02", satis_sayisi: 1, vade: "2026-10-02", gecen_gun: 12 + i })) };
   }
+  if (path === "/api/reco/fiyat") {
+    return { fiyat: { tiers: [{ ust: 1000, indirim: 50, tutar: 12000 }, { ust: 5000, indirim: 25, tutar: 24000 }],
+      markup: { freemium: 0.25, plus: 0.18, premium: 0.1 }, updated_by: "admin@example.com", updated_at: "2026-12-23T09:00:00Z" } };
+  }
   if (path === "/api/reco") {
     const seg = (key: string, label: string, musteri: number, reco: number) => ({
       key, label, musteri, abonelik_bitmis: Math.round(musteri * 0.2), bitis_30: Math.round(musteri * 0.08),
@@ -659,8 +663,10 @@ export function mockApi(method: string, url: string): unknown {
       segments: [seg("satiyor_yenilememis", "Satıyor · yenilememiş", 520, 0), seg("satiyor_yenilemis", "Satıyor · yenilemiş", 180, 210), seg("satmiyor", "Satmıyor", 480, 35)],
       toplam: 1180,
       liste: Array.from({ length: 8 }, (_, i) => ({ contact_id: String(i), name: `Müşteri ${i + 1}`, owner: i % 2 ? "Nihat Kemer" : "Burcu Özkan",
-        paket: "Premium", abonelik_bit: `2026-${i < 4 ? "10" : "11"}-${String(10 + i * 2).padStart(2, "0")}`, gun: i * 6 - 5, son1_satis: 300 - i * 20, toplam_satis: 800 - i * 50 })),
-      liste_toplam: 520,
+        paket: "Premium", abonelik_bit: `2026-${i < 4 ? "10" : "11"}-${String(10 + i * 2).padStart(2, "0")}`, gun: i * 6 - 5, son1_satis: 300 - i * 20, toplam_satis: 800 - i * 50,
+        mentor: i % 3 ? "Mentor A" : "Mentor B", teklif: i === 7 ? null : { indirim: 50, tutar: 12000 },
+        avantaj: i === 5 ? null : { uretim: 236000 - i * 9000, freemium_fark: 23600 - i * 900, plus_fark: 11800 - i * 450 } })),
+      liste_toplam: 520, mentor: null, mentors: [["Mentor A", 193], ["Mentor B", 149], ["Mentor C", 148], ["Mentor D", 130]], uretim_gun: 175, fiyat_var: true,
     };
   }
   if (path === "/api/commission/deals") {
