@@ -56,6 +56,8 @@ def account_source(a: FinAccount, drive: Mapping[str, Any] | None = None) -> str
     if a.type == "card" and a.provider == "csv":
         base = f"ekstredeki borç ({_when(a.anchor_on)}) + sonraki hareketler" if a.anchor_on else "ilk hareketten bu yana hareketlerin toplamı"
         return f"{head} · kart borcu: {base}"
+    if a.type == "card" and a.provider == "mercury":
+        return f"{head} · kart borcu: kesinleşmiş borç + bekleyen (pending) harcamalar · {_when(a.balance_at)}"
     return f"{head} · bakiye {_when(a.balance_at)}"
 
 

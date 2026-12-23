@@ -9,12 +9,15 @@ GET /api/v1/credit'teki id. Kredi hesabının GET /account/{id} ucu yoktur
 (404); bakiye kredi listesinden gelir (borç eksi). Hareketler banka
 hesaplarıyla aynı uçtan, harcama eksi işaretli.
 Yalnız kesinleşmiş (postedAt dolu) hareketler alınır; bekleyen hareket
-iptal olabileceği için yazılmaz. Bakiye currentBalance (kesinleşmiş).
+iptal olabileceği için yazılmaz. Bakiye currentBalance (kesinleşmiş); kredi
+kartında bekleyen (pending) harcamalar da borca eklenir, çünkü Mercury
+ekranındaki borç onları içerir ve harcama yapılmıştır. Kesinleşince aynı
+id ile hareket olarak gelir; iptal olursa bir sonraki senkronda borçtan düşer.
 """
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from urllib.parse import quote
 
@@ -36,6 +39,8 @@ BASE = "https://api.mercury.com/api/v1"
 PAGE = 500
 MAX_PAGES = 100
 SKIP_STATUSES = {"failed", "cancelled", "pending"}
+# Kartta bekleyen harcama için geriye bakılan en az gün (son senkron daha yeniyse)
+PENDING_DAYS = 30
 
 
 CREDIT = "credit"
@@ -60,13 +65,16 @@ def fetch(account: FinAccount, since: datetime, client: httpx.Client) -> Adapter
     account_id = quote(provider_id(account), safe="")
     headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
 
-    if account.type == "card" or provider_id(account) == CREDIT:
+    card = account.type == "card" or provider_id(account) == CREDIT
+    if card:
         account_id, balance = _credit(client, headers, provider_id(account))
+        since = min(since, datetime.now(since.tzinfo) - timedelta(days=PENDING_DAYS))
     else:
         info = request_json(client, "Mercury", "GET", f"{BASE}/account/{account_id}", headers=headers)
         balance = num(info.get("currentBalance", info.get("availableBalance")))
 
     txs: list[NormTx] = []
+    pending = Decimal("0")
     for page in range(MAX_PAGES):
         data = request_json(
             client,
@@ -78,7 +86,10 @@ def fetch(account: FinAccount, since: datetime, client: httpx.Client) -> Adapter
         )
         rows = data.get("transactions") or []
         for row in rows:
-            if str(row.get("status") or "").lower() in SKIP_STATUSES or not row.get("postedAt"):
+            status = str(row.get("status") or "").lower()
+            if card and status == "pending":
+                pending += num(row.get("amount"))
+            if status in SKIP_STATUSES or not row.get("postedAt"):
                 continue
             counterparty = row.get("counterpartyName")
             txs.append(
@@ -92,4 +103,4 @@ def fetch(account: FinAccount, since: datetime, client: httpx.Client) -> Adapter
             )
         if len(rows) < PAGE:
             break
-    return AdapterResult(balance=balance, transactions=txs)
+    return AdapterResult(balance=balance + pending, transactions=txs)

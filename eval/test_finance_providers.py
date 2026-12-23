@@ -157,6 +157,37 @@ def test_mercury_credit_card_balance_from_credit_list(monkeypatch) -> None:
         mercury(_account("mercury", type="card", provider_account_id="nope"), SINCE, _client(handler))
 
 
+def test_mercury_card_debt_includes_pending_charges(monkeypatch) -> None:
+    """Kartta bekleyen harcama borca eklenir ama hareket olarak yazılmaz; banka hesabında eklenmez."""
+    monkeypatch.setenv("MERCURY_TOKEN_LLC", "tok-secret")
+    starts: list[str] = []
+    rows = [
+        {"id": "c1", "amount": -50.0, "status": "sent", "postedAt": "2026-10-19T03:26:11Z", "bankDescription": "RUNPOD"},
+        {"id": "p1", "amount": -642.33, "status": "pending", "postedAt": None, "bankDescription": "Auctane"},
+        {"id": "p2", "amount": -19.27, "status": "pending", "postedAt": None, "bankDescription": "Fee"},
+        {"id": "x1", "amount": -500.0, "status": "cancelled", "postedAt": None},
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/credit"):
+            return httpx.Response(200, json={"accounts": [{"id": "cr-1", "status": "active", "currentBalance": -1000}]})
+        if request.url.path.endswith("/transactions"):
+            starts.append(request.url.params["start"])
+            return httpx.Response(200, json={"transactions": rows})
+        return httpx.Response(200, json={"currentBalance": 300})
+
+    recent = datetime.now(TZ) - timedelta(hours=2)
+    card = mercury(_account("mercury", type="card", provider_account_id="credit"), recent, _client(handler))
+    assert card.balance == D("-1661.60")
+    assert [t.external_id for t in card.transactions] == ["c1"]
+    # son senkron yeni olsa da bekleyenler için 30 gün geriye bakılır
+    assert starts[0] == (datetime.now(TZ) - timedelta(days=mercury_mod.PENDING_DAYS)).date().isoformat()
+
+    bank = mercury(_account("mercury"), recent, _client(handler))
+    assert bank.balance == D("300")
+    assert starts[1] == recent.date().isoformat()
+
+
 def test_http_error_message_is_short_and_has_no_token(monkeypatch) -> None:
     monkeypatch.setenv("MERCURY_TOKEN_LLC", "tok-secret")
     handler = lambda r: httpx.Response(401, json={"errors": {"message": "bad"}, "message": "Unauthorized token"})
