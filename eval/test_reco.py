@@ -72,3 +72,43 @@ def test_tarih_araligi_ve_grup_listesi() -> None:
     assert [x["contact_id"] for x in other["liste"]] == ["yenilemis"]
     # Özet tablo filtreden etkilenmez.
     assert {s["key"]: s["musteri"] for s in out["segments"]}["satiyor_yenilememis"] == 4
+
+
+
+# Örnek fiyatlar (gerçek kademeler veritabanında).
+TIERS = [{"ust": 100, "indirim": 50, "tutar": 1000}, {"ust": 500, "indirim": 25, "tutar": 2000}]
+MARKUP = {"freemium": 0.3, "plus": 0.2, "premium": 0.1}
+
+
+def test_renewal_offer_tiers() -> None:
+    from pusula.reco import renewal_offer
+
+    assert renewal_offer(None, TIERS) == {"indirim": 50, "tutar": 1000}
+    assert renewal_offer(100, TIERS) == {"indirim": 50, "tutar": 1000}
+    assert renewal_offer(101, TIERS) == {"indirim": 25, "tutar": 2000}
+    assert renewal_offer(501, TIERS) is None
+
+
+def test_premium_advantage_annualizes_short_data() -> None:
+    from pusula.reco import premium_advantage
+
+    # 1.000 $ maliyet 73 günde → yılda 5.000 $; kur 40 → 200.000 TL üretim.
+    out = premium_advantage(1000.0, 73, 40.0, MARKUP)
+    assert out == {"uretim": 200000, "freemium_fark": 40000, "plus_fark": 20000}
+    assert premium_advantage(1000.0, 400, 40.0, MARKUP)["uretim"] == 40000
+    assert premium_advantage(0.0, 73, 40.0, MARKUP) is None
+
+
+def test_validate_pricing_sorts_and_rejects() -> None:
+    import pytest
+
+    from pusula.reco import validate_pricing
+
+    out = validate_pricing({"tiers": list(reversed(TIERS)), "markup": MARKUP})
+    assert [t["ust"] for t in out["tiers"]] == [100, 500]
+    with pytest.raises(ValueError):
+        validate_pricing({"tiers": [], "markup": MARKUP})
+    with pytest.raises(ValueError):
+        validate_pricing({"tiers": TIERS, "markup": {"freemium": 0.1, "plus": 0.2, "premium": 0.1}})
+    with pytest.raises(ValueError):
+        validate_pricing({"tiers": TIERS + [{"ust": 100, "indirim": 1, "tutar": 5}], "markup": MARKUP})

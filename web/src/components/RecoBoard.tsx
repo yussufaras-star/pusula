@@ -3,6 +3,7 @@ import { useState } from "react";
 import { usePolling } from "../api";
 import { crmContact, int, num, tl } from "../format";
 import type { RecoPayload } from "../types";
+import { RecoPricing } from "./RecoPricing";
 
 const LIST_SHOWN = 10;
 const day = new Intl.DateTimeFormat("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
@@ -41,6 +42,8 @@ function when(gun: number | null): { text: string; cls: string } {
 export function RecoBoard({ owner: fixed }: { owner?: string } = {}) {
   const [picked, setOwner] = useState<string>("");
   const owner = fixed ?? picked;
+  const [mentor, setMentor] = useState("");
+  const [pricing, setPricing] = useState(false);
   const [segment, setSegment] = useState("satiyor_yenilememis");
   const [range, setRange] = useState<Range>("hepsi");
   const [from, setFrom] = useState("");
@@ -52,10 +55,11 @@ export function RecoBoard({ owner: fixed }: { owner?: string } = {}) {
   const bitTo = preset ? isoIn(preset[1]) : range === "ozel" ? to : "";
   const query = new URLSearchParams();
   if (owner) query.set("owner", owner);
+  if (mentor) query.set("mentor", mentor);
   query.set("segment", segment);
   if (bitFrom) query.set("bit_from", bitFrom);
   if (bitTo) query.set("bit_to", bitTo);
-  const { data, error } = usePolling<RecoPayload>(`/api/reco?${query.toString()}`, 0);
+  const { data, error, refresh } = usePolling<RecoPayload>(`/api/reco?${query.toString()}`, 0);
 
   if (error) return <div className="banner error">Re-Co verisi alınamadı: {error.message}</div>;
   if (!data) return <div className="skeleton" />;
@@ -153,6 +157,26 @@ export function RecoBoard({ owner: fixed }: { owner?: string } = {}) {
           {dated ? " · aboneliği seçilen aralıkta bitenler, bitiş tarihine göre" : " · aboneliği 30 gün önce bitmiş ile 60 gün sonra bitecek arası üstte"}
         </span>
       </h3>
+      {data.mentors?.length ? (
+        <div className="ss-controls">
+          <span className="muted">Mentor:</span>
+          <div className="chips" role="group" aria-label="Mentor">
+            {[["", 0] as [string, number], ...data.mentors].map(([name, n]) => (
+              <button
+                key={name || "all"}
+                className={`chip${mentor === name ? " on" : ""}`}
+                aria-pressed={mentor === name}
+                onClick={() => {
+                  setMentor(name);
+                  setShowAll(false);
+                }}
+              >
+                {name || "Tüm mentorlar"} {name ? <span className="muted">{int(n)}</span> : null}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <div className="ss-controls">
         <span className="muted">Abonelik bitişi:</span>
         <div className="chips" role="group" aria-label="Abonelik bitiş aralığı">
@@ -193,6 +217,10 @@ export function RecoBoard({ owner: fixed }: { owner?: string } = {}) {
                 <th>Abonelik bitiş</th>
                 <th className="num">Son 1 yıl satış</th>
                 <th className="num">Toplam satış</th>
+                <th className="num" title="Son 1 yıllık satışa göre yenileme kademesi (2026 fiyatı)">Yenileme teklifi</th>
+                <th className="num" title="Premium fiyatıyla Freemium fiyatı arasındaki yıllık üretim farkı. Altında Plus'a göre fark ve yıllık üretim. Kargo dahil değil.">
+                  Premium avantajı / yıl
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -205,7 +233,10 @@ export function RecoBoard({ owner: fixed }: { owner?: string } = {}) {
                         {r.name ?? "İsimsiz"}
                       </a>
                     </td>
-                    <td>{r.owner ?? "—"}</td>
+                    <td>
+                      {r.owner ?? "—"}
+                      {r.mentor ? <div className="sub">mentor: {r.mentor}</div> : null}
+                    </td>
                     <td>{r.paket ?? "—"}</td>
                     <td>
                       {r.abonelik_bit ? day.format(new Date(`${r.abonelik_bit}T00:00:00Z`)) : "—"}
@@ -213,6 +244,28 @@ export function RecoBoard({ owner: fixed }: { owner?: string } = {}) {
                     </td>
                     <td className="num">{int(r.son1_satis)}</td>
                     <td className="num">{int(r.toplam_satis)}</td>
+                    <td className="num">
+                      {r.teklif ? (
+                        <>
+                          {tl(r.teklif.tutar)}
+                          <div className="sub">%{int(r.teklif.indirim)} indirim</div>
+                        </>
+                      ) : (
+                        <span className="muted" title="10.000 satış üstü tabloda yok">özel</span>
+                      )}
+                    </td>
+                    <td className="num">
+                      {r.avantaj ? (
+                        <>
+                          <b>{tl(r.avantaj.freemium_fark)}</b>
+                          <div className="sub">
+                            Plus'a göre {tl(r.avantaj.plus_fark)} · üretim {tl(r.avantaj.uretim)}
+                          </div>
+                        </>
+                      ) : (
+                        <span className="muted" title="Rexven siparişi eşleşmedi">—</span>
+                      )}
+                    </td>
                   </tr>
                 );
               })}
@@ -222,6 +275,21 @@ export function RecoBoard({ owner: fixed }: { owner?: string } = {}) {
       ) : (
         <div className="empty">{dated ? "Bu aralıkta aboneliği biten müşteri yok." : "Bu grupta müşteri yok."}</div>
       )}
+      {list.length ? (
+        <p className="muted fn-note">
+          Premium avantajı: üye ürünü üretici maliyetinin üstüne pakete göre bir payla alır (yenileme fiyatlarında); fark
+          müşterinin Rexven siparişlerinden
+          {data.uretim_gun && data.uretim_gun < 365 ? ` (son ${int(data.uretim_gun)} gün, yıllığa çevrildi)` : " (son 12 ay)"}{" "}
+          hesaplanır, güncel kurla TL. Kargo farkı dahil değil. Mentor: Zoho mağaza kaydının sahibi.
+        </p>
+      ) : null}
+      <div className="ss-controls">
+        <button className="btn sm" onClick={() => setPricing(true)}>
+          Yenileme fiyatları
+        </button>
+        {data.fiyat_var ? null : <span className="warn-text">Fiyat girilmedi: teklif ve Premium avantajı boş görünür.</span>}
+      </div>
+      {pricing ? <RecoPricing onClose={() => setPricing(false)} onSaved={refresh} /> : null}
       {list.length > LIST_SHOWN ? (
         <button className="link-btn" onClick={() => setShowAll((v) => !v)}>
           {showAll ? "Daha az göster" : `Tümünü göster (${int(list.length)})`}
