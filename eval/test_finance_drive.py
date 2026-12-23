@@ -315,8 +315,6 @@ def test_kargo_folder_files_go_to_carrier_dump_import(monkeypatch) -> None:
     dumps: list[tuple[str, bytes]] = []
 
     def fake_dump(conn, filename, data):
-        if filename == "notlar.xlsx":
-            raise carrier_dumps.DumpError("Dosya adında kargo firması yok")
         dumps.append((filename, data))
         return carrier_dumps.DumpResult("ShipHunt", 3, 120, Decimal("10"), NOW.date())
 
@@ -343,11 +341,49 @@ def test_kargo_folder_files_go_to_carrier_dump_import(monkeypatch) -> None:
         again = drive.sync_drive(http, NOW + timedelta(hours=1), send=lambda text, users: sent.append((text, users)))
     assert dumps == [("Shiphunt Aralık.csv", b"icerik-s")]
     assert report["unmatched"] == [] and report["files"][0]["ok"].startswith("ShipHunt")
-    assert report["files"][1]["error"].startswith("Dosya adında")
+    assert report["files"][1]["error"].startswith("Kargo firması anlaşılamadı")
     assert sent and "notlar.xlsx" in sent[0][0]
     # Kayıt adı kargo dökümü olduğunu taşır; ikinci senkron dosyaları yeniden okumaz
     assert {f[2] for f in db["files"]} == {"kargo:Shiphunt Aralık.csv", "kargo:notlar.xlsx"}
     assert again["files"] == []
+
+
+def test_kargo_subfolder_names_the_carrier_and_screenshot_gives_balance(monkeypatch) -> None:
+    """Kargo/<firma> klasörü: firma klasör adından; görselde yalnız bakiye okunur (gün: okunduğu gün)."""
+    from pusula.finance import carrier_dumps, platforms
+
+    saved: list[tuple] = []
+    monkeypatch.setattr(platforms, "save_panel_balance", lambda conn, carrier, day, value, note, currency="USD": saved.append((carrier, day, value, note, currency)))
+    monkeypatch.setattr(carrier_dumps, "_texts", lambda filename, data: ["Billing", "Account balance", "12.345,00 TL"])
+    png = bytes([0x89]) + b"PNG" + bytes([13, 10, 26, 10]) + b"..."
+    got = carrier_dumps.import_file(None, "IMG_0412.png", png, date(2026, 12, 23), folder="FedEx")
+    assert got.carrier == "FedEx"
+    assert saved == [("FedEx", date(2026, 12, 23), Decimal("-12345.00"), "FedEx panel ekranı", "TRY")]
+
+    saved.clear()
+    monkeypatch.setattr(carrier_dumps, "_texts", lambda filename, data: [
+        "Kargo/Depo/Sirket $1.111,00 $999,00", "Shipentegra $1.234,56 $1.234,56", "NestShipper $2.100 50 $2.100 50",
+        "Mysys $45,10 $-45,10", "ShipStation DE $300,00 $300,00", "NestShipper Atolye LLC $800,25 $800,25",
+    ])
+    carrier_dumps.import_file(None, "ekran.png", png, date(2026, 12, 23), folder="Rexven admin")
+    assert {(c, n[len(carrier_dumps.ADMIN_NOTE):], v) for c, _, v, n, _ in saved} == {
+        ("Shipentegra", "", Decimal("1234.56")), ("Nestshipper", " (Aspol)", Decimal("2100.50")),
+        ("Mysys Shipping", "", Decimal("-45.10")), ("ShipStation / Stamps.com", " (DE)", Decimal("300.00")),
+        ("Nestshipper", " (Atolye)", Decimal("800.25")),
+    }
+
+    with pytest.raises(carrier_dumps.DumpError, match="anlaşılamadı"):
+        carrier_dumps.import_file(None, "ekran.png", png, date(2026, 12, 23), folder="Diğer")
+
+
+def test_kargo_money_formats() -> None:
+    from pusula.finance import carrier_dumps
+
+    assert carrier_dumps.money("$1,234.56 · $-1.045,10 · 12.345,00 TL · $2.100 50") == [
+        Decimal("1234.56"), Decimal("-1045.10"), Decimal("12345.00"), Decimal("2100.50"),
+    ]
+    assert carrier_dumps.money("23.12.2026") == []
+    assert carrier_dumps.panel_balance(["Amount due", "$1,200.00"], False) == (Decimal("-1200.00"), "USD")
 
 
 def test_kargo_dump_detects_carrier_from_file_name() -> None:

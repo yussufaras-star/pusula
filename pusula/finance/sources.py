@@ -71,5 +71,5 @@ def line_source(line: Mapping[str, Any], accounts: Mapping[str, FinAccount], dri
 
 
 def kargo_source(notes: list[tuple[str, date]]) -> str:
-    """Kargo bakiyesinin kayıtları: firma paneli dökümü, Rexven admin ekranı ya da elle."""
+    """Kargo bakiyesinin kayıtları: firma paneli dökümü / ekranı, Rexven admin ekranı ya da elle."""
     return " + ".join(f"{note or 'elle'} ({_when(d)})" for note, d in notes) or "bakiye kaydı yok"

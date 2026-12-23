@@ -798,8 +798,8 @@ function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void 
       <div className="card-body">
         <p className="muted fin-note">
           {day(mt.from)} – {day(mt.until)}. Kullanılan: Rexven etiket dökümü. Ödenen: bankadaki kargo ödemeleri (aracı şirketler firmasına bağlı: UNA TX →
-          Nestshipper, Yelmer → Mysys, Lorenda → ShipHunt) ve elle girilenler. Bakiye: firmanın son bakiyesi; panel dökümü Drive'da Pusula Okuma Klasörü → Kargo klasörüne bırakılınca
-          kendiliğinden güncellenir (sağ tık kaynağı ve günü gösterir). Açılış = bakiye
+          Nestshipper, Yelmer → Mysys, Lorenda → ShipHunt) ve elle girilenler. Bakiye: firmanın son bakiyesi; Drive'da Pusula Okuma Klasörü → Kargo → firmanın klasörüne (ör. Kargo/Shipentegra) Excel, CSV ya da ekran görüntüsü
+          bırakılınca kendiliğinden güncellenir; Rexven admin ekranının görüntüsü Kargo/Rexven admin klasörüne (sağ tık kaynağı ve günü gösterir). Açılış = bakiye
           − ödenen + kullanılan, yani dönem başında hesapta olması gereken avans. Dönem içinde başlayan bir firmada sıfıra yakın olmalı: büyük artı bulunamayan
           bir ödemeye, eksi etiket dökümünde olmayan bir kullanıma işaret eder.
         </p>
@@ -1350,6 +1350,7 @@ function RealMarginCard({ data }: { data: PlatformScreen }) {
 /** Kargo bakiyesinin kaynağının kısa adı; tam not sağ tıkta. */
 function kargoTag(source: string): string {
   if (/dökümü|ledger/i.test(source)) return "döküm";
+  if (/panel ekranı/i.test(source)) return "ekran";
   if (/rexven admin/i.test(source)) return "admin";
   return "elle";
 }

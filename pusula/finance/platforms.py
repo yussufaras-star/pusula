@@ -1670,7 +1670,7 @@ def manual_balances(manual: Sequence[Mapping[str, Any]]) -> list[KargoBalance]:
     return out
 
 
-def save_panel_balance(conn: psycopg.Connection, carrier: str, day: date, amount: Decimal, note: str) -> None:
+def save_panel_balance(conn: psycopg.Connection, carrier: str, day: date, amount: Decimal, note: str, currency: str = "USD") -> None:
     """Firma panelinden gelen bakiye: aynı kaynağın eski kaydının ve aynı günlerdeki Rexven admin
     bakiyesinin yerine geçer (Rexven ekranı firmanın tüm hesaplarını tek satırda gösterir).
     Sonradan yüklenen eski döküm daha yeni bakiyeyi ezmez."""
@@ -1681,12 +1681,16 @@ def save_panel_balance(conn: psycopg.Connection, carrier: str, day: date, amount
     ).fetchone()
     if newer:
         return
-    conn.execute(
-        "DELETE FROM fin_kargo_manual WHERE carrier = %s AND kind = 'bakiye'"
-        " AND (note = %s OR (note LIKE 'Rexven admin%%' AND day BETWEEN %s AND %s))",
-        (carrier, note, day - timedelta(days=1), day + timedelta(days=1)),
-    )
-    add_manual(conn, carrier, "bakiye", day, amount, "USD", note)
+    if note.startswith(ADMIN_NOTE):
+        # Admin ekranı yeniden okundu: aynı satırın o günkü kaydı yenilenir, dökümler kalır
+        conn.execute("DELETE FROM fin_kargo_manual WHERE carrier = %s AND kind = 'bakiye' AND note = %s AND day = %s", (carrier, note, day))
+    else:
+        conn.execute(
+            "DELETE FROM fin_kargo_manual WHERE carrier = %s AND kind = 'bakiye'"
+            " AND (note = %s OR (note LIKE 'Rexven admin%%' AND day BETWEEN %s AND %s))",
+            (carrier, note, day - timedelta(days=1), day + timedelta(days=1)),
+        )
+    add_manual(conn, carrier, "bakiye", day, amount, currency, note)
 
 
 def parse_parknes(sheets: Iterable[tuple[str, Iterable[Sequence[Any]]]]) -> tuple[dict[date, tuple[int, Decimal]], tuple[date, Decimal] | None]:

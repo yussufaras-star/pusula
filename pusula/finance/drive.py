@@ -43,6 +43,7 @@ import psycopg
 from pusula.config import get_org_id
 from pusula.db.models import FinAccount, FinCompany
 from pusula.finance import carrier_dumps, ocr, store
+from pusula.metrics import TZ
 from pusula.finance.statement import (
     Parsed,
     Sheet,
@@ -493,10 +494,11 @@ def _sync_kargo(
     report: dict[str, Any],
     errors: list[tuple[str, str]],
 ) -> None:
-    """Kargo klasöründeki yeni firma dökümleri (alt klasörler dahil, eskiden yeniye)."""
-    files = children(folder["id"], True)
+    """Kargo klasöründeki yeni firma dökümleri ve ekran görüntüleri (eskiden yeniye). Firma alt
+    klasörün adından ("Kargo/Shipentegra") ya da dosya adından anlaşılır."""
+    files = [{**f, "folder": ""} for f in children(folder["id"], True)]
     for sub in children(folder["id"], False):
-        files += children(sub["id"], True)
+        files += [{**f, "folder": sub["name"]} for f in children(sub["id"], True)]
     files.sort(key=lambda f: f["modifiedTime"])
     with connect() as conn:
         done = _done(conn, files)
@@ -504,14 +506,18 @@ def _sync_kargo(
         if (file["id"], file["modifiedTime"]) in done:
             continue
         # Kayıtta hesap yok; adın başı kargo dökümü olduğunu söyler (son okuma zamanı için)
-        record = {**file, "name": f"kargo:{file['name']}"[:300]}
-        entry: dict[str, Any] = {"kargo": file["name"]}
+        shown = f"{file['folder']}/{file['name']}" if file["folder"] else file["name"]
+        record = {**file, "name": f"kargo:{shown}"[:300]}
+        entry: dict[str, Any] = {"kargo": shown}
         try:
             name, data = fetch(file)
             with connect() as conn:
-                result = carrier_dumps.import_dump(conn, name, data)
+                result = carrier_dumps.import_file(conn, name, data, now.astimezone(TZ).date(), file["folder"])
                 _record(conn, record, None, None, None, now)
             entry["ok"] = result.summary()
+        except ocr.OcrUnavailable:
+            # Vercel'de Tesseract yok: kaydetme, GitHub senkronu okusun
+            entry["waiting"] = "ocr"
         except carrier_dumps.DumpError as exc:
             with connect() as conn:
                 _record(conn, record, None, None, str(exc), now)
