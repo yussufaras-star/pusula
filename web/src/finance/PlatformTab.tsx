@@ -6,7 +6,7 @@ import { ShareButton } from "../components/ShareButton";
 import { StatTile } from "../components/StatTile";
 import { day, dayS, money, month } from "./format";
 import type { PlatformId, PlatformKey, PlatformMonth, PlatformScreen, PlatformSeller, PlatformSupplier } from "./types";
-import { FxNote, Loading, useFin, type TabProps } from "./ui";
+import { FxNote, linkParams, Loading, useFin, type TabProps } from "./ui";
 
 const LABEL: Record<PlatformId, string> = {
   etsy: "Etsy",
@@ -73,7 +73,8 @@ function byMonth(rows: PlatformMonth[]): [string, PlatformMonth[]][] {
 
 export function PlatformTab({ scope, start, end, tick, reload }: TabProps) {
   const [pick, setPick] = useState<Pick>(() => remembered<Pick>("pick", "tumu"));
-  const [view, setView] = useState<View>(() => remembered<View>("view", "urun"));
+  // ?gorunum=kargo bağlantısı kargo görünümünü açar (kargo bakiyeleri, mutabakat)
+  const [view, setView] = useState<View>(() => (linkParams().get("gorunum") === "kargo" ? "kargo" : remembered<View>("view", "urun")));
   const { data, error } = useFin<PlatformScreen>(`/api/finance/platforms?company=${scope}&start=${start}&end=${end}`, tick);
   if (!data) return <Loading error={error} />;
 
@@ -570,7 +571,7 @@ function CargoView({
           label="Kullanılmamış avans"
           value={money(avans)}
           expected={`bugün kargo hesaplarında duran · ödenmemiş borç ${money(borc)}`}
-          title="Firmanın panelinden elle girilen son bakiye (aşağıda Elle kayıt)"
+          title="Firmanın son bakiyesi: Drive Kargo klasörüne bırakılan panel dökümünden, Rexven admin ekranından ya da elle kayıttan"
         />
         <StatTile
           label="Kargo marjı"
@@ -640,8 +641,8 @@ function CargoView({
           </div>
           <div className="card-body">
             <p className="muted fin-note">
-              Kullanılan = dönemde ödenen − avans artışı + borç artışı. Avans ve borç firmanın panelinden elle girilen son bakiye
-              (dönem başı kaydı yok, sıfır sayıldı). Kargo geliri cüzdanda firmaya göre
+              Kullanılan = dönemde ödenen − avans artışı + borç artışı. Avans ve borç firmanın son bakiyesi (Drive Kargo klasöründeki
+              panel dökümü ya da elle kayıt; dönem başı kaydı yok, sıfır sayıldı). Kargo geliri cüzdanda firmaya göre
               ayrılmıyor: Rexven sipariş kaydında taşıyıcı yok, bu yüzden firma başına kâr değil, firma başına maliyet gösterilir.
             </p>
             <div className="table-wrap">
@@ -797,7 +798,8 @@ function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void 
       <div className="card-body">
         <p className="muted fin-note">
           {day(mt.from)} – {day(mt.until)}. Kullanılan: Rexven etiket dökümü. Ödenen: bankadaki kargo ödemeleri (aracı şirketler firmasına bağlı: UNA TX →
-          Nestshipper, Yelmer → Mysys, Lorenda → ShipHunt) ve elle girilenler. Bakiye: elle girilen son değer. Açılış = bakiye
+          Nestshipper, Yelmer → Mysys, Lorenda → ShipHunt) ve elle girilenler. Bakiye: firmanın son bakiyesi; panel dökümü Drive'da Pusula Okuma Klasörü → Kargo klasörüne bırakılınca
+          kendiliğinden güncellenir (sağ tık kaynağı ve günü gösterir). Açılış = bakiye
           − ödenen + kullanılan, yani dönem başında hesapta olması gereken avans. Dönem içinde başlayan bir firmada sıfıra yakın olmalı: büyük artı bulunamayan
           bir ödemeye, eksi etiket dökümünde olmayan bir kullanıma işaret eder.
         </p>
@@ -894,8 +896,9 @@ function ReconCard({ data, reload }: { data: PlatformScreen; reload: () => void 
 
         <h3 className="fin-h3">Elle kayıt</h3>
         <p className="muted fin-note">
-          Pusula'ya bağlı olmayan ödemeler (ör. FedEx, Kuveyt kartı) ve firmaların panelindeki güncel bakiye (Rexven "Kargo Wallet Bakiyeleri", Parknes
-          tablosu). Aynı günün bakiyeleri toplanır (ShipStation ABD + DE + UK gibi).
+          Pusula'ya bağlı olmayan ödemeler (ör. FedEx, Kuveyt kartı) ve dökümü olmayan firmaların bakiyesi (Rexven "Kargo Wallet Bakiyeleri" ekranındaki
+          InkTeo, Shipentegra, Shipink, ShipStation). Parknes, Nestshipper, ShipHunt, Mysys, ShipStation, FedEx dökümleri Drive Kargo klasöründen okunur.
+          Aynı günün bakiyeleri toplanır (ShipStation ABD + DE + UK gibi).
         </p>
         <div className="controls">
           <select aria-label="Firma" value={form.carrier} onChange={(e) => setForm({ ...form, carrier: e.target.value })}>
@@ -1335,8 +1338,8 @@ function RealMarginCard({ data }: { data: PlatformScreen }) {
         ) : null}
         {g.bekleyen.length ? (
           <p className="muted fin-note">
-            İkinci bakiye bekleniyor: {g.bekleyen.map((b) => `${b.carrier} (${day(b.day)})`).join(", ")}. Firma panelindeki güncel bakiyeyi aşağıdaki elle
-            kayıt formundan girdiğinde aradaki gerçek kullanım hesaplanır.
+            İkinci bakiye bekleniyor: {g.bekleyen.map((b) => `${b.carrier} (${day(b.day)})`).join(", ")}. Firmanın güncel panel dökümü Drive Kargo klasörüne bırakılınca
+            (ya da bakiye aşağıdaki elle kayıt formundan girilince) aradaki gerçek kullanım hesaplanır.
           </p>
         ) : null}
       </div>
