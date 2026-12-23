@@ -74,9 +74,12 @@ ADMIN_ROWS = (
     ("parknes", PARKNES, ""),
 )
 # $1.234,56 · $1,234.56 · $-45,10 · 12.345,00 TL · OCR'ın virgülü düşürdüğü "$2.100 50"
-_MONEY = re.compile(r"(?<![\w.,])([+-]?)\s?[$€£₺]?\s?([+-]?)(\d{1,3}(?:[.,\s]\d{3})+|\d+)[.,\s](\d{2})(?!\d|[./]\d)")
-_BALANCE_WORDS = re.compile(r"balance|bakiye|available|wallet|credit|amount due|outstanding|toplam borc|vadesi", re.I)
+_MONEY = re.compile(r"(?<![\w.,/])([+-]?)\s?[$€£₺]?\s?([+-]?)(\d{1,3}(?:[.,\s]\d{3})+|\d+)[.,\s](\d{2})(?!\d|[./]\d)")
+_BALANCE_WORDS = re.compile(r"balance|bakiye|available|wallet|credit|amount due|outstanding|toplam borc|vadesi|depozito|deposit|odeme yap", re.I)
 _DUE_WORDS = re.compile(r"amount due|outstanding|borc|vadesi gecmis|past due", re.I)
+# ShipStation hesapları (klasör adında); adsız = ABD
+SHIPSTATION_ACCOUNTS = ("US", "UK", "DE")
+_LEDGER_DATE = re.compile(r"\b(\d{2})[./](\d{2})[./](\d{4})\b")
 
 
 class DumpError(ValueError):
@@ -105,6 +108,9 @@ def detect(filename: str) -> tuple[str, str] | None:
     if kind == "nestshipper":
         account = next((a for a in platforms.BILL_ACCOUNTS["Nestshipper"] if _fold(a) in name), None)
         return (kind, account) if account else None
+    if kind == "shipstation":
+        words = set(re.findall(r"\w+", name))
+        return kind, next((a for a in SHIPSTATION_ACCOUNTS if a.lower() in words), "")
     return kind, ""
 
 
@@ -141,21 +147,56 @@ def admin_balances(lines: Sequence[str]) -> list[tuple[str, str, Decimal]]:
 
 
 def panel_balance(lines: Sequence[str], debt: bool) -> tuple[Decimal, str] | None:
-    """Tek firmanın panel ekranı: "Balance / Bakiye" satırındaki (yoksa altındaki) ilk tutar ve para birimi.
-    Borç ifadesi (amount due, vadesi geçmiş) ya da borç tutan firma (FedEx) eksi yazılır."""
+    """Tek firmanın panel ekranı: "Balance / Bakiye" satırındaki tutar; satırda yoksa altındaki
+    tutarlı satırların toplamı (Mysys: hesap başına depozito), o da yoksa üstündeki ilk tutar
+    (FedEx, Shipentegra: etiket tutarın altında). Borç ifadesi (amount due, vadesi geçmiş) ya da
+    borç tutan firma (FedEx) eksi yazılır. Para birimi tutar satırından, yoksa ekranın tamamından."""
+    whole = " ".join(lines)
     for i, line in enumerate(lines):
         if not _BALANCE_WORDS.search(_fold(line)):
             continue
-        for text in (line, lines[i + 1] if i + 1 < len(lines) else ""):
-            amounts = money(text)
-            if amounts:
-                value = amounts[0]
-                if (debt or _DUE_WORDS.search(_fold(line))) and value > 0:
-                    value = -value
-                both = f"{line} {text}"
-                cur = "TRY" if re.search(r"₺|\bTL\b|\bTRY\b", both) else "EUR" if "€" in both else "GBP" if "£" in both else "USD"
-                return value, cur
+        value: Decimal | None = None
+        text = line
+        if money(line):
+            value = money(line)[0]
+        else:
+            below = []
+            for nxt in lines[i + 1:]:
+                found = money(nxt)
+                if not found:
+                    break
+                below.append((nxt, found[0]))
+            if below:
+                value, text = sum((v for _, v in below), Decimal("0")), " ".join(t for t, _ in below)
+            elif i > 0 and money(lines[i - 1]):
+                value, text = money(lines[i - 1])[0], lines[i - 1]
+        if value is None:
+            continue
+        if (debt or _DUE_WORDS.search(_fold(line))) and value > 0:
+            value = -value
+        if re.search(r"\$|\bUSD\b", text):
+            cur = "USD"
+        elif "€" in text or "£" in text:
+            cur = "EUR" if "€" in text else "GBP"
+        else:
+            cur = "TRY" if re.search(r"₺|\bTL\b|\bTRY\b", f"{text} {whole}") else "USD"
+        return value, cur
     return None
+
+
+def ledger_balance(lines: Sequence[str]) -> tuple[date, Decimal] | None:
+    """Parknes Credit_Ledger satırı (ekran görüntüsü): tarihli satırın son tutarı yürüyen bakiyedir
+    (Excel dökümüyle aynı sütun); en yeni tarihli satır."""
+    best: tuple[date, Decimal] | None = None
+    for line in lines:
+        m = _LEDGER_DATE.search(line)
+        amounts = money(line)
+        if not m or len(amounts) < 2:
+            continue
+        d = date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+        if best is None or d > best[0]:
+            best = (d, amounts[-1])
+    return best
 
 
 def _texts(filename: str, data: bytes) -> list[str]:
@@ -186,9 +227,22 @@ def import_balance(conn: psycopg.Connection, kind: str, account: str, filename: 
             platforms.save_panel_balance(conn, carrier, day, value, note)
         return DumpResult(f"Rexven admin ({len(rows)} firma)", 0, 0, sum((v for _, _, v in rows), Decimal("0")), day)
     carrier = CARRIER[kind]
+    if kind == "parknes":
+        ledger = ledger_balance(lines)
+        if ledger is not None:
+            platforms.save_panel_balance(conn, PARKNES, ledger[0], ledger[1], PARKNES_NOTE)
+            return DumpResult(PARKNES, 0, 0, ledger[1], ledger[0])
     found = panel_balance(lines, kind in DEBT_KINDS)
     if found is None:
-        raise DumpError(f"{carrier}: dosyada bakiye (Balance / Bakiye) bulunamadı")
+        # Rexven admin tablosundan kırpılmış satır ("ShipStation DE $123,45")
+        rows = [r for r in admin_balances(lines) if r[0] == carrier]
+        if kind == "shipstation":
+            rows = [r for r in rows if r[1].endswith(f"({account})" if account and account != "US" else "Bakiyeleri")]
+        if not rows:
+            raise DumpError(f"{carrier}: dosyada bakiye (Balance / Bakiye) bulunamadı")
+        for c, note, v in rows:
+            platforms.save_panel_balance(conn, c, day, v, note)
+        return DumpResult(carrier, 0, 0, sum((v for _, _, v in rows), Decimal("0")), day)
     value, currency = found
     note = f"{carrier} {account} panel ekranı" if account else f"{carrier} panel ekranı"
     platforms.save_panel_balance(conn, carrier, day, value, note, currency)

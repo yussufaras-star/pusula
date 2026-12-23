@@ -376,6 +376,21 @@ def test_kargo_subfolder_names_the_carrier_and_screenshot_gives_balance(monkeypa
         carrier_dumps.import_file(None, "ekran.png", png, date(2026, 12, 23), folder="Diğer")
 
 
+def test_kargo_screen_balance_layouts() -> None:
+    """Tutar etiketin altında birden çok satır (toplam), üstünde, ya da Excel defter satırında."""
+    from pusula.finance import carrier_dumps as cd
+
+    assert cd.panel_balance(["MEVCUT DEPOZITO", "1-Post USD -100.50", "2-Post USD -20.25", "son"], False) == (Decimal("-120.75"), "USD")
+    assert cd.panel_balance(["Tutarlar şu para biriminde: TRY", "#1,234.50 A 0", "HESAP BAKIYESI VADESI GECMIS"], True) == (Decimal("-1234.50"), "TRY")
+    assert cd.panel_balance(["$-99.10 €-5.00", "Ödeme Yap Gümrük"], False) == (Decimal("-99.10"), "USD")
+    assert cd.panel_balance(["#1,2/4.50", "HESAP BAKIYESI"], True) is None  # kesik OCR'dan sayı uydurulmaz
+    assert cd.ledger_balance(["133 22.12.2026 SHIPMENT x 10,00 500,00 7", "134 23.12.2026 SHIPMENT x 12,00 488,00 8"]) == (
+        date(2026, 12, 23), Decimal("488.00"),
+    )
+    assert cd.detect("Shipstation DE 23.12.png") == ("shipstation", "DE")
+    assert cd.detect("Shipstation 23.12.png") == ("shipstation", "")
+
+
 def test_kargo_money_formats() -> None:
     from pusula.finance import carrier_dumps
 

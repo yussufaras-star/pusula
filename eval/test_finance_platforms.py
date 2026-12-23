@@ -373,20 +373,29 @@ def test_current_balances_sums_latest_entry_per_account() -> None:
 
 
 
-def test_current_balances_newest_source_wins_between_admin_and_dump() -> None:
-    """Rexven admin ekranı firmanın tüm hesaplarını gösterir: dökümle toplanmaz, yeni olan sayılır."""
-    def bal(i, day, amount, note):
-        return {"id": i, "carrier": "Nestshipper", "kind": "bakiye", "day": day, "amount": D(amount), "currency": "USD", "note": note}
+def test_current_balances_newest_source_wins_per_account() -> None:
+    """Rexven admin ekranı ile firmanın paneli aynı hesabı gösterir: hesap başına en yeni gün, aynı günse panel."""
+    def bal(i, carrier, day, amount, note):
+        return {"id": i, "carrier": carrier, "kind": "bakiye", "day": day, "amount": D(amount), "currency": "USD", "note": note}
 
-    dumps = [bal(1, date(2026, 11, 30), "900", "Nestshipper Aspol panel dökümü"), bal(2, date(2026, 11, 30), "500", "Nestshipper Atolye panel dökümü")]
-    admin = [bal(3, date(2026, 12, 23), "4344.87", "Rexven admin · Kargo Wallet Bakiyeleri (Aspol)"),
-             bal(4, date(2026, 12, 23), "3542.90", "Rexven admin · Kargo Wallet Bakiyeleri (Atolye)")]
-    got = platforms.current_balances(dumps + admin)["Nestshipper"]
-    assert sorted(m["amount"] for m in got) == [D("3542.90"), D("4344.87")]
-    # sonra gelen döküm admin kaydının yerine geçer
-    later = bal(5, date(2026, 12, 30), "1000", "Nestshipper Aspol panel dökümü")
-    got = platforms.current_balances(dumps + admin + [later])["Nestshipper"]
-    assert sorted(m["amount"] for m in got) == [D("500"), D("1000")]
+    admin = "Rexven admin · Kargo Wallet Bakiyeleri"
+    rows = [
+        bal(1, "Nestshipper", date(2026, 11, 30), "900", "Nestshipper Aspol panel dökümü"),
+        bal(2, "Nestshipper", date(2026, 11, 30), "500", "Nestshipper Atolye panel dökümü"),
+        bal(3, "Nestshipper", date(2026, 12, 23), "111", admin + " (Aspol)"),
+        bal(4, "Nestshipper", date(2026, 12, 23), "222", admin + " (Atolye)"),
+    ]
+    assert sorted(m["amount"] for m in platforms.current_balances(rows)["Nestshipper"]) == [D("111"), D("222")]
+    # Aspol'ün sonraki dökümü yalnız Aspol'ü değiştirir
+    rows.append(bal(5, "Nestshipper", date(2026, 12, 30), "1000", "Nestshipper Aspol panel dökümü"))
+    assert sorted(m["amount"] for m in platforms.current_balances(rows)["Nestshipper"]) == [D("222"), D("1000")]
+    # ShipStation: adsız admin satırı ABD; aynı gün ABD paneli admin satırının yerine geçer, DE / UK admin kalır
+    ss = "ShipStation / Stamps.com"
+    rows = [
+        bal(6, ss, date(2026, 12, 23), "50", admin), bal(7, ss, date(2026, 12, 23), "30", admin + " (DE)"),
+        bal(8, ss, date(2026, 12, 23), "20", admin + " (UK)"), bal(9, ss, date(2026, 12, 23), "45", ss + " US panel ekranı"),
+    ]
+    assert sorted(m["amount"] for m in platforms.current_balances(rows)[ss]) == [D("20"), D("30"), D("45")]
 
 def test_parse_inkteo_labels_and_refunds_on_chicago_day() -> None:
     from datetime import datetime

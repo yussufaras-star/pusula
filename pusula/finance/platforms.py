@@ -1631,13 +1631,21 @@ def save_carrier_labels(conn: psycopg.Connection, carrier: str, labels: Mapping[
 
 
 ADMIN_NOTE = "Rexven admin"
+# Firmanın ayrı hesapları (kaydın notunda); adsız ShipStation kaydı ABD hesabıdır
+CARRIER_ACCOUNTS = ("aspol", "atolye", "us", "uk", "de")
+
+
+def balance_account(carrier: str, note: str) -> str:
+    words = set(re.findall(r"\w+", str(note or "").lower()))
+    found = next((a for a in CARRIER_ACCOUNTS if a in words), "")
+    return found or ("us" if carrier.startswith("ShipStation") else "")
 
 
 def current_balances(manual: Sequence[Mapping[str, Any]]) -> dict[str, list[Mapping[str, Any]]]:
     """Firma başına güncel bakiye kayıtları: her kaynağın (not) en son kaydı. Firmanın hesapları ayrı
     kaynaktır (ShipStation ABD/DE/UK, Nestshipper Aspol/Atölye) ve farklı günde bitebilir; toplanır.
-    Rexven admin ekranı firmanın tüm hesaplarını gösterir: firmada hem admin hem panel dökümü / elle
-    kaydı varsa yalnız en yeni günü olan taraf sayılır (iki kaynak aynı bakiyeyi iki kez saymasın)."""
+    Rexven admin ekranı ile firmanın kendi paneli (döküm, ekran görüntüsü) aynı hesabı gösterir:
+    hesapta ikisi de varsa yalnız en yeni gün sayılır, aynı günse firmanın paneli."""
     latest: dict[tuple[str, str], Mapping[str, Any]] = {}
     for m in manual:
         if m["kind"] != "bakiye":
@@ -1645,18 +1653,17 @@ def current_balances(manual: Sequence[Mapping[str, Any]]) -> dict[str, list[Mapp
         key = (m["carrier"], m["note"])
         if key not in latest or (m["day"], m["id"]) > (latest[key]["day"], latest[key]["id"]):
             latest[key] = m
-    groups: dict[str, dict[bool, list[Mapping[str, Any]]]] = defaultdict(lambda: {True: [], False: []})
+    groups: dict[tuple[str, str], dict[bool, list[Mapping[str, Any]]]] = defaultdict(lambda: {True: [], False: []})
     for (carrier, note), m in latest.items():
-        groups[carrier][str(note or "").startswith(ADMIN_NOTE)].append(m)
-    out: dict[str, list[Mapping[str, Any]]] = {}
-    for carrier, sides in groups.items():
+        groups[(carrier, balance_account(carrier, note))][str(note or "").startswith(ADMIN_NOTE)].append(m)
+    out: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for (carrier, _account), sides in groups.items():
         admin, other = sides[True], sides[False]
         if admin and other:
-            newest = max(m["day"] for m in admin) >= max(m["day"] for m in other)
-            out[carrier] = admin if newest else other
+            out[carrier] += admin if max(m["day"] for m in admin) > max(m["day"] for m in other) else other
         else:
-            out[carrier] = admin or other
-    return out
+            out[carrier] += admin or other
+    return dict(out)
 
 
 def manual_balances(manual: Sequence[Mapping[str, Any]]) -> list[KargoBalance]:
@@ -1671,9 +1678,8 @@ def manual_balances(manual: Sequence[Mapping[str, Any]]) -> list[KargoBalance]:
 
 
 def save_panel_balance(conn: psycopg.Connection, carrier: str, day: date, amount: Decimal, note: str, currency: str = "USD") -> None:
-    """Firma panelinden gelen bakiye: aynı kaynağın eski kaydının ve aynı günlerdeki Rexven admin
-    bakiyesinin yerine geçer (Rexven ekranı firmanın tüm hesaplarını tek satırda gösterir).
-    Sonradan yüklenen eski döküm daha yeni bakiyeyi ezmez."""
+    """Firma panelinden ya da Rexven admin ekranından gelen bakiye; geçmiş kayıtlar kalır (iki tarihli
+    bakiye kargo marjında kullanılır). Sonradan yüklenen eski döküm daha yeni bakiyeyi ezmez."""
     conn.execute(MANUAL_SQL)
     newer = conn.execute(
         "SELECT 1 FROM fin_kargo_manual WHERE carrier = %s AND kind = 'bakiye' AND note = %s AND day > %s",
@@ -1681,15 +1687,8 @@ def save_panel_balance(conn: psycopg.Connection, carrier: str, day: date, amount
     ).fetchone()
     if newer:
         return
-    if note.startswith(ADMIN_NOTE):
-        # Admin ekranı yeniden okundu: aynı satırın o günkü kaydı yenilenir, dökümler kalır
-        conn.execute("DELETE FROM fin_kargo_manual WHERE carrier = %s AND kind = 'bakiye' AND note = %s AND day = %s", (carrier, note, day))
-    else:
-        conn.execute(
-            "DELETE FROM fin_kargo_manual WHERE carrier = %s AND kind = 'bakiye'"
-            " AND (note = %s OR (note LIKE 'Rexven admin%%' AND day BETWEEN %s AND %s))",
-            (carrier, note, day - timedelta(days=1), day + timedelta(days=1)),
-        )
+    # Aynı kaynağın o günkü kaydı yenilenir; admin ile panel arasındaki seçim current_balances'ta
+    conn.execute("DELETE FROM fin_kargo_manual WHERE carrier = %s AND kind = 'bakiye' AND note = %s AND day = %s", (carrier, note, day))
     add_manual(conn, carrier, "bakiye", day, amount, currency, note)
 
 
