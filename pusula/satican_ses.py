@@ -103,6 +103,9 @@ DIRECTION_RULES = [
     "## Saat",
     "Şu an İstanbul saati: {{system__time}}. Selamda ve vedada saate uy: 06-11 'günaydın', 11-18 'iyi günler', "
     "18'den sonra 'iyi akşamlar'. Geri arama saati önerirken de bu saati esas al.",
+    "Çalışma saatleri hafta içi 09-18, cumartesi 09-15, pazar kapalı. Ekip adına 'bugün dönüyoruz' sözünü yalnız "
+    "çalışma saatinin bitmesine en az iki saat varken ver; yoksa en yakın çalışma gününden saatli bir zaman öner "
+    "('Yarın sabah on birde arıyoruz'). Çalışma saati bittikten sonra 'bugün altıya kadar dönüyoruz' gibi bir söz verme.",
     "",
     "## Gelen ve giden arama",
     "Yönü kendi açılış cümlenden anla: 'Rexven'den arıyorum' dediysen giden, 'Sizi dinliyorum' dediysen gelen arama.",
@@ -205,6 +208,9 @@ ZOHO_RULES = [
     "- Arayan numara: {{system__caller_id}}. Gelen aramada bu bir telefon numarasıysa görüşmenin başında "
     "musteri_bilgisi aracını bu numarayla çağır. Gelen aramada numara yoksa ya da anlamsızsa (panelden deneme) "
     "müşterinin adını aldıktan sonra telefon numarasını rica et ve onunla çağır.",
+    "- Gelen aramada geri arama sözü verdiysen numarayı mutlaka al: arayan numara yoksa saati kararlaştırırken 'Sizi "
+    "hangi numaradan arayalım?' diye sor. Müşteri müsait olmadığını söyleyip kapatmak istiyorsa numara isteme; "
+    "tek cümleyle vedalaş.",
     "- Giden aramada müşteriyi sen aradın, numarası sende: numarasını sorma ve 'numaranız görünmüyor' asla deme "
     "(müşteri 'beni nasıl aradınız?' diye şüphelenir). Geri arama planlarken numarayı sormadan 'Yarın on dörtte "
     "aynı numaradan arıyoruz' de.",
@@ -214,8 +220,11 @@ ZOHO_RULES = [
     "- Görüşme biterken not_ekle ile kısa bir özet yaz. Geri arama sözü verdiysen geri_arama_planla ile saati kaydet. "
     "Numara Zoho'da yoksa ve müşteri ilgiliyse önce yeni_aday ile kaydet.",
     "- Araçları sırayla çağır: yeni_aday gerekiyorsa önce onu, sonra not_ekle ve geri_arama_planla.",
-    "- Araç kullandığını müşteriye anlatma ('kayıtlara bakıyorum', 'yeni adayı ekliyorum' deme). Gerekirse yalnız "
-    "'Notunuzu aldım, yarın on dörtte sizi arıyoruz' gibi sonucu söyle.",
+    "- Araç kullandığını müşteriye anlatma ('kayıtlara bakıyorum', 'yeni adayı ekliyorum', 'önce notu kaydedeyim', "
+    "'notları kaydedeyim, sonra vedalaşırız' deme). Aracın cevabını ('Yeni aday kaydedildi', 'not eklendi') asla "
+    "sesli okuma. Notu ve geri aramayı vedalaşırken sessizce kaydet; müşteriye yalnız sonucu söyle: 'Yarın on "
+    "dörtte sizi arıyoruz, iyi günler.'",
+    "- Müşteri görüşmeyi bitirmek isterse sözünü kesme ve yeni konu açma; tek cümleyle vedalaş.",
     "- Araç 'hata' dönerse müşteriye teknik ayrıntı söyleme; notu aldığını söyle ve görüşmeye devam et.",
 ]
 
@@ -224,6 +233,8 @@ def _tool_config(spec: dict[str, Any], tool_key: str) -> dict[str, Any]:
     return {"tool_config": {
         "type": "webhook", "name": spec["name"], "description": spec["description"],
         "response_timeout_secs": 10,
+        # Araçtan önce platformun ürettiği "notu kaydedeyim" cümlesi müşteriye okunuyordu (23 Ara görüşmeleri).
+        "pre_tool_speech": "off", "force_pre_tool_speech": False,
         "api_schema": {"url": f"{panel_url()}/api/satican-arac/{spec['yol']}", "method": "POST",
                        "request_headers": {"X-SatiCan-Key": tool_key},
                        "request_body_schema": {"type": "object", "properties": spec["properties"],
