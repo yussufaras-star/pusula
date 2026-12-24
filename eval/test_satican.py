@@ -423,3 +423,19 @@ def test_lesson_body_counts_and_keeps_last_examples():
     m = satican._EXAMPLES.search(body)
     assert m.group(1) == "4" and [x[2:] for x in m.group(2).splitlines()] == ["b", "c", "d"]
     assert satican.lesson_body("Saat al.", ["a"], 1, 0).startswith("Doğrusu: Saat al.")
+
+
+def test_satican_agent_summary_text():
+    from pusula.satican_agent import summary_text
+
+    rows = [
+        {"kim": "ayse.kar@rexven.com", "yon": "giden", "score": 2.8, "gelisim": "Bütçeyi fiyattan sonra sordu."},
+        {"kim": None, "yon": "gelen", "score": 2.4, "gelisim": None},
+        {"kim": "x@rexven.com", "yon": "giden", "score": None, "gelisim": None},
+    ]
+    text = summary_text(rows, 12, "https://pusula.rexven.com")
+    lines = text.split("\n")
+    assert lines[0] == "SatıCan sesli görüşme puanlaması: 2 görüşme · ortalama 2,6"
+    assert lines[1] == "- Panel · Inbound · 2,4" and lines[2].startswith("- Ayse Kar · Outbound · 2,8 · Bütçeyi")
+    assert "Onay bekleyen taslak ders: 12" in text and "pusula.rexven.com/#/satis/satican" in text
+    assert summary_text(rows[2:], 0, "") == ""
