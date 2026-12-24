@@ -303,6 +303,10 @@ def test_voice_agent_prompt_and_config():
         satican_ses.opening("bilinmeyen")
     assert conv["tts"]["voice_id"] == satican.VOICE["voice_id"]
     assert cfg["platform_settings"]["auth"]["enable_auth"] is True
+    # Araçtan önce platform konuşmasın; ajan sonucu kendisi söyler.
+    tool = satican_ses._tool_config(satican_ses.TOOLS[0], "k")["tool_config"]
+    assert tool["pre_tool_speech"] == "off" and tool["force_pre_tool_speech"] is False
+    assert "çalışma saatinin bitmesine" in prompt and "hangi numaradan arayalım" in prompt
 
 
 def test_voice_agent_sync_skips_without_key(monkeypatch):
