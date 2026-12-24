@@ -2,6 +2,10 @@
 
 Kullanıcı oturumu yok; ajan 'X-SatiCan-Key: <SATICAN_ARAC_KEY>' başlığıyla gelir. Hata ajanın anlayacağı
 Türkçe cümleyle 200 döner ("hata"): 4xx gelince ajan ne olduğunu bilmeden susuyor.
+
+Deneme modu (24 Ara): SATICAN_ZOHO_YAZ=1 değilse yazan araçlar Zoho'ya dokunmaz, başarılı gibi döner.
+Panel denemelerinde ekip kurgu müşteri oynuyor; sahte aday, gerçek kayda not ve yöneticiye düşen geri
+arama görevi oluşuyordu. Telefon hattı canlıya geçince açılır. Okuma (musteri) her zaman çalışır.
 """
 
 from __future__ import annotations
@@ -47,6 +51,10 @@ class LeadBody(NoteBody):
     ad: str = Field(min_length=2, max_length=120)
 
 
+def writes_enabled() -> bool:
+    return os.environ.get("SATICAN_ZOHO_YAZ", "").strip() == "1"
+
+
 def _run(fn, *args: Any) -> Any:
     try:
         return fn(*args)
@@ -64,14 +72,22 @@ def customer(body: PhoneBody) -> Any:
 
 @router.post("/not")
 def note(body: NoteBody) -> Any:
+    if not writes_enabled():
+        return {"yazildi": True, "deneme": True}
     return _run(satican_zoho.add_note, body.telefon, body.not_)
 
 
 @router.post("/geri-arama")
 def callback(body: CallbackBody) -> Any:
+    if not writes_enabled():
+        # Saat yine denetlenir: ajanın geçmiş ya da mesai dışı saat vermesi denemede de görünsün.
+        return _run(lambda when: {"planlandi": True, "deneme": True,
+                                  "saat": satican_zoho.parse_when(when).strftime("%d.%m %H:%M")}, body.zaman)
     return _run(satican_zoho.schedule_callback, body.telefon, body.zaman, body.not_)
 
 
 @router.post("/yeni-aday")
 def new_lead(body: LeadBody) -> Any:
+    if not writes_enabled():
+        return {"yeni": True, "deneme": True}
     return _run(satican_zoho.create_lead, body.ad, body.telefon, body.not_)
