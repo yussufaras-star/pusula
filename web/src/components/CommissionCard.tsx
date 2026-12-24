@@ -128,11 +128,20 @@ export function CommissionCard({
   const closed = !day && offset < 0;
   const [open, setOpen] = useState<string | null>(null);
   const toggle = (id: string) => setOpen((cur) => (cur === id ? null : id));
+  // Çubuk ve hesap açıklaması kalabalık etmesin: kartta sağ tıkla açılır/kapanır.
+  const [help, setHelp] = useState(false);
   const cols = (isAdmin ? 1 : 0) + (closed ? 6 : 7);
   const reps = [...(data?.reps ?? [])].sort((a, b) => b.sayilan - a.sayilan || b.ciro - a.ciro);
 
   return (
-    <section className="card" data-share="prim">
+    <section
+      className="card"
+      data-share="prim"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setHelp((h) => !h);
+      }}
+    >
       <div className="card-head">
         <h2>
           Aylık prim hedefi{data ? ` · ${monthFmt.format(new Date(`${data.month}T00:00:00Z`))}` : ""}
@@ -242,20 +251,6 @@ export function CommissionCard({
                 </tbody>
               </table>
             </div>
-            <div className="cm-key" aria-label="Çubuk nasıl okunur">
-              <span>
-                <span className="cm-key-fill" /> Mavi dolu kısım: bu ay gerçekleşen Premium/Plus satış
-              </span>
-              <span>
-                <span className="cm-key-tick" /> Koyu dik çizgiler: kademe eşikleri (25 → %3, 30 → %5)
-              </span>
-              {closed ? null : (
-                <span>
-                  <span className="cm-key-dash" /> Kesikli çizgi: bu hızla ay sonunda ulaşılacak satış (çubuğun sonundaysa ölçeğin
-                  ötesinde)
-                </span>
-              )}
-            </div>
             {isAdmin ? (
               <div className="cm-orphans">
                 <button className="link-btn" onClick={() => toggle("__ekip_disi")} aria-expanded={open === "__ekip_disi"}>
@@ -271,14 +266,32 @@ export function CommissionCard({
                 ) : null}
               </div>
             ) : null}
-            <p className="muted fn-note">
-              Satış görünmüyorsa temsilcinin "satışları gör" listesine bakın: Zoho'da aşaması "Kapandı Kazanıldı" değilse,
-              kapanış tarihi başka aydaysa veya paket alanı boşsa nedeni orada yazar. Listede hiç yoksa satış başka birinin
-              üzerindedir (alttaki "sahibi ekipte olmayan" listesi) ya da henüz çekilmemiştir. Sayılan: ay içinde kazanılan {data.packages.join(", ")}. Ciro: o ay "Kapandı Kazanıldı" olan tüm satışlar
-              (Kamp ve diğer paketler dahil). Oran: 25'in altı %2,5 · 25–29 %3 · 30 ve üzeri %5;
-              prim o ay kazanılan tüm satışların cirosu üzerinden. Tahmin: iş günü başına hız × ayın {data.month_workdays} iş
-              günü (geçen {num(data.elapsed_workdays)}). "%5 hedefi": 30 satışa kalan, günlük gereken ve %5'e çıkınca bugünkü ciroyla oluşacak prim farkı.
-            </p>
+            {help ? (
+              <>
+                <div className="cm-key" aria-label="Çubuk nasıl okunur">
+                  <span>
+                    <span className="cm-key-fill" /> Mavi dolu kısım: bu ay gerçekleşen Premium/Plus satış
+                  </span>
+                  <span>
+                    <span className="cm-key-tick" /> Koyu dik çizgiler: kademe eşikleri (25 → %3, 30 → %5)
+                  </span>
+                  {closed ? null : (
+                    <span>
+                      <span className="cm-key-dash" /> Kesikli çizgi: bu hızla ay sonunda ulaşılacak satış (çubuğun sonundaysa ölçeğin
+                      ötesinde)
+                    </span>
+                  )}
+                </div>
+                <p className="muted fn-note">
+                  Satış görünmüyorsa temsilcinin "satışları gör" listesine bakın: Zoho'da aşaması "Kapandı Kazanıldı" değilse,
+                  kapanış tarihi başka aydaysa veya paket alanı boşsa nedeni orada yazar. Listede hiç yoksa satış başka birinin
+                  üzerindedir (alttaki "sahibi ekipte olmayan" listesi) ya da henüz çekilmemiştir. Sayılan: ay içinde kazanılan {data.packages.join(", ")}. Ciro: o ay "Kapandı Kazanıldı" olan tüm satışlar
+                  (Kamp ve diğer paketler dahil). Oran: 25'in altı %2,5 · 25–29 %3 · 30 ve üzeri %5;
+                  prim o ay kazanılan tüm satışların cirosu üzerinden. Tahmin: iş günü başına hız × ayın {data.month_workdays} iş
+                  günü (geçen {num(data.elapsed_workdays)}). "%5 hedefi": 30 satışa kalan, günlük gereken ve %5'e çıkınca bugünkü ciroyla oluşacak prim farkı.
+                </p>
+              </>
+            ) : null}
           </>
         ) : null}
       </div>
