@@ -408,6 +408,32 @@ def test_tool_endpoints_need_key(monkeypatch):
                        headers={"X-SatiCan-Key": "yanlis"}).status_code == 401
 
 
+def test_tool_writes_are_dry_run_until_live(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from pusula import satican_zoho
+    from pusula.web.app import app
+
+    def boom(*_):
+        raise AssertionError("deneme modunda Zoho'ya yazılmamalı")
+
+    for name in ("add_note", "schedule_callback", "create_lead"):
+        monkeypatch.setattr(satican_zoho, name, boom)
+    monkeypatch.setenv("SATICAN_ARAC_KEY", "dogru")
+    monkeypatch.delenv("SATICAN_ZOHO_YAZ", raising=False)
+    client = TestClient(app)
+    h = {"X-SatiCan-Key": "dogru"}
+    assert client.post("/api/satican-arac/not", json={"telefon": "05321234567", "not": "deneme"}, headers=h).json()["deneme"]
+    assert client.post("/api/satican-arac/yeni-aday", json={"telefon": "05321234567", "not": "x y", "ad": "Ali Veli"},
+                       headers=h).json()["yeni"]
+    bad = client.post("/api/satican-arac/geri-arama", json={"telefon": "05321234567", "not": "x y", "zaman": "2020-01-01T10:00"},
+                      headers=h).json()
+    assert "hata" in bad
+    monkeypatch.setenv("SATICAN_ZOHO_YAZ", "1")
+    with pytest.raises(AssertionError):
+        client.post("/api/satican-arac/not", json={"telefon": "05321234567", "not": "deneme"}, headers=h)
+
+
 def test_rep_extra_tabs_keep_rep_scope():
     reps = panel_perms.effective("rep", ["satis/satican-gorus"])
     assert panel_perms.SATICAN_TALK in reps and panel_perms.SATICAN not in reps and "satis/genel" not in reps
