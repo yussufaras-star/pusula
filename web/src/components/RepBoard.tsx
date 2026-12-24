@@ -155,10 +155,19 @@ export function RepBoard({ reps, nowHour, warnIdle, crmTracking, now, onLeave, o
     [reps],
   );
 
+  // Açıklama notu kalabalık etmesin: tabloda sağ tıkla açılır/kapanır.
+  const [help, setHelp] = useState(false);
+
   if (!rows.length) return <div className="empty">Temsilci yok.</div>;
 
   return (
-    <div className="table-wrap rep-wrap">
+    <div
+      className="table-wrap rep-wrap"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setHelp((h) => !h);
+      }}
+    >
       {strip ? <LostLegend future={!!strip.now} /> : null}
       <table className={`board${strip ? " with-strip" : ""}`}>
         <thead>
@@ -272,11 +281,13 @@ export function RepBoard({ reps, nowHour, warnIdle, crmTracking, now, onLeave, o
           })}
         </tbody>
       </table>
-      <p className="muted" style={{ fontSize: 12, margin: "10px 0 0" }}>
-        Hareketsizlik: mesai içinde son arama, toplantı, WhatsApp veya CRM işleminden bu yana
-        geçen süre; süren toplantı hareketsizlik sayılmaz. İzinli gün doluluğa ve ekip beklentisine girmez; muaf süre (eğitim, iç toplantı vb.) aralığın tamamıdır, içindeki faaliyet onu bölmez ve doluluğa girmez, o sırada dürtme gitmez. Veri tazeliğiyle sınırlıdır. Tempo çizgisi: son 90 günde aynı gün tipinde bu
-        saate kadar yapılan ortalama.
-      </p>
+      {help ? (
+        <p className="muted" style={{ fontSize: 12, margin: "10px 0 0" }}>
+          Hareketsizlik: mesai içinde son arama, toplantı, WhatsApp veya CRM işleminden bu yana
+          geçen süre; süren toplantı hareketsizlik sayılmaz. İzinli gün doluluğa ve ekip beklentisine girmez; muaf süre (eğitim, iç toplantı vb.) aralığın tamamıdır, içindeki faaliyet onu bölmez ve doluluğa girmez, o sırada dürtme gitmez. Veri tazeliğiyle sınırlıdır. Tempo çizgisi: son 90 günde aynı gün tipinde bu
+          saate kadar yapılan ortalama.
+        </p>
+      ) : null}
     </div>
   );
 }
