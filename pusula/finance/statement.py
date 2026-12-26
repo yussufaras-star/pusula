@@ -455,8 +455,13 @@ def card_statement_debt(texts: Sequence[str]) -> tuple[date, Decimal] | None:
 
 
 # Ekstrenin özet satırları hareket değildir: Garanti kart ekstresindeki "Açık Provizyon İşlemler"
-# bekleyen harcamaların toplamıdır (ileri tarihli, artı); tek tek satırları zaten ekstrede.
-_SUMMARY = re.compile(r"acik provizyon|donem borcu|asgari odeme tutari|onceki donem (?:borcu|bakiye)")
+# bekleyen harcamaların toplamıdır (ileri tarihli, artı); tek tek satırları zaten ekstrede. Garanti
+# hesap dökümünün "Sayın …, … Hesap Hareketleri bilgileriniz aşağıdaki gibidir" başlığı da bakiyeyle
+# birlikte satır gibi okunuyordu (destek #53).
+_SUMMARY = re.compile(
+    r"acik provizyon|donem borcu|asgari odeme tutari|onceki donem (?:borcu|bakiye)"
+    r"|hesap hareketleri bilgileriniz"
+)
 
 
 def apply_mapping(sheet: Sheet, mapping: StatementMapping, invert: bool = False) -> Parsed:
