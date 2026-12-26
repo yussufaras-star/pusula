@@ -10,7 +10,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 
-from pusula import satican, satican_ses
+from pusula import satican, satican_arama, satican_ses
 from pusula.panel_auth import AuthUser
 from pusula.panel_perms import SATICAN, SATICAN_TALK
 from pusula.web.auth import need
@@ -37,6 +37,11 @@ class RoundBody(BaseModel):
 
 class StageBody(BaseModel):
     done: bool
+
+
+class TagCallBody(BaseModel):
+    etiket: str = Field(min_length=1, max_length=100)
+    neden: str = Field(default="", max_length=200)
 
 
 class RateBody(BaseModel):
@@ -189,3 +194,30 @@ def session(session_id: int) -> Any:
     if row is None:
         raise HTTPException(status_code=404, detail="Görüşme bulunamadı")
     return jsonable_encoder(row)
+
+
+@router.get("/arama")
+def call_queue() -> Any:
+    """SatıCan'ın giden arama listesi: hat açık mı, durum sayıları, son kayıtlar."""
+    return jsonable_encoder(satican_arama.load_queue())
+
+
+@router.get("/arama/etiketler")
+def call_tags() -> Any:
+    return {"etiketler": satican_arama.lead_tags()}
+
+
+@router.post("/arama/etiket")
+def call_tag(body: TagCallBody, user: AuthUser = Depends(need(SATICAN))) -> Any:
+    """Zoho etiketiyle toplu arama: etiketli adaylar listeye girer, hat açıksa hemen planlanır."""
+    try:
+        result = satican_arama.add_tag(body.etiket.strip(), body.neden.strip(), user.email)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {**result, "gonderim": satican_arama.dispatch()}
+
+
+@router.post("/arama/iptal")
+def call_cancel() -> Any:
+    """Henüz gönderilmemiş (bekleyen) aramaları iptal eder."""
+    return {"iptal": satican_arama.cancel_pending()}

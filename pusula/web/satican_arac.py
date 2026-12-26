@@ -47,6 +47,10 @@ class CallbackBody(NoteBody):
     zaman: str = Field(min_length=10, max_length=40)
 
 
+class NotifyBody(NoteBody):
+    kisi: str = Field(default="", max_length=120)
+
+
 class LeadBody(NoteBody):
     ad: str = Field(min_length=2, max_length=120)
 
@@ -91,3 +95,10 @@ def new_lead(body: LeadBody) -> Any:
     if not writes_enabled():
         return {"yeni": True, "deneme": True}
     return _run(satican_zoho.create_lead, body.ad, body.telefon, body.not_)
+
+
+@router.post("/haber")
+def notify(body: NotifyBody) -> Any:
+    if not writes_enabled():
+        return {"iletildi": True, "deneme": True, "kime": body.kisi or "sorumlu temsilci"}
+    return _run(satican_zoho.notify_team, body.telefon, body.not_, body.kisi)

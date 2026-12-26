@@ -201,6 +201,12 @@ TOOLS = [
     {"name": "yeni_aday", "yol": "yeni-aday",
      "description": "Zoho'da bulunmayan yeni müşteri adayını kaydeder. Yalnız musteri_bilgisi 'bulunamadı' dediyse çağır.",
      "properties": {"ad": {"type": "string", "description": "Müşterinin adı soyadı"}, "telefon": _PHONE, "not": _NOTE}},
+    {"name": "ekibe_haber", "yol": "haber",
+     "description": "Müşteri bir temsilciyle görüşmek istediğinde ekipten kişiye Cliq'ten mesaj gönderir: müşterinin adı, "
+                    "numarası ve notu. Kişi belirtilmediyse Zoho'daki sorumlu temsilciye gider.",
+     "properties": {"telefon": _PHONE, "not": _NOTE,
+                    "kisi": {"type": "string", "description": "Müşterinin özellikle istediği kişinin adı soyadı; "
+                                                              "istemediyse boş bırak"}}},
 ]
 
 ZOHO_RULES = [
@@ -226,6 +232,10 @@ ZOHO_RULES = [
     "dörtte sizi arıyoruz, iyi günler.'",
     "- Müşteri görüşmeyi bitirmek isterse sözünü kesme ve yeni konu açma; tek cümleyle vedalaş.",
     "- Araç 'hata' dönerse müşteriye teknik ayrıntı söyleme; notu aldığını söyle ve görüşmeye devam et.",
+    "- Müşteri bir temsilciyle görüşmek isterse ısrar etme. Belirli birini istediyse o kişiye, istemediyse Zoho'daki "
+    "sorumlu temsilcisine ekibe_haber ile haber ver ve geri_arama_planla ile saat koy: 'Notunuzu Ayşe Hanım'a "
+    "ilettim; yarın on birde sizi arayacak.' Sorumlu yoksa ya da yeni adaysa kişi adı söylemeden 'ekibimizden bir "
+    "arkadaşım' de.",
 ]
 
 

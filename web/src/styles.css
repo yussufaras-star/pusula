@@ -7174,3 +7174,8 @@ section.ct-card .ct-manage {
   font-weight: 600;
 }
 
+
+/* SatıCan arama listesi */
+.sc-queue-counts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.sc-queue-form { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+@media (max-width: 720px) { .sc-queue-form { grid-template-columns: 1fr; } }

@@ -1,0 +1,195 @@
+import { useState } from "react";
+
+import { api, ApiError, usePolling } from "../api";
+
+// pusula/satican_arama.py: SatıCan'ın giden arama listesi (Gelişim > Arama listesi).
+type QueueStatus = "bekliyor" | "gonderildi" | "arandi" | "ulasilamadi" | "iptal" | "hata";
+
+interface QueueRow {
+  id: number;
+  telefon: string;
+  ad: string | null;
+  kaynak: "kural" | "etiket" | "elle";
+  etiket: string | null;
+  durum: QueueStatus;
+  planlanan: string | null;
+  conversation_id: string | null;
+  hata: string | null;
+  created_at: string;
+}
+
+interface QueuePayload {
+  acik: boolean;
+  sayilar: Partial<Record<QueueStatus, number>>;
+  liste: QueueRow[];
+}
+
+interface TagResult {
+  bulunan: number;
+  eklendi: number;
+  atlandi_etiket: number;
+  atlandi_numara: number;
+  atlandi_tekrar: number;
+}
+
+const QUEUE_LABEL: Record<QueueStatus, [string, string]> = {
+  bekliyor: ["Bekliyor", "neutral"],
+  gonderildi: ["Planlandı", "warning"],
+  arandi: ["Arandı", "good"],
+  ulasilamadi: ["Ulaşılamadı", "neutral"],
+  iptal: ["İptal", "neutral"],
+  hata: ["Hata", "critical"],
+};
+
+const when = (iso: string) =>
+  new Date(iso).toLocaleString("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });
+
+export function CallQueue() {
+  const { data, error, refresh } = usePolling<QueuePayload>("/api/satican/arama", 60_000);
+  const [tags, setTags] = useState<string[] | null>(null);
+  const [tag, setTag] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+
+  async function loadTags() {
+    if (tags) return;
+    try {
+      setTags((await api<{ etiketler: string[] }>("/api/satican/arama/etiketler")).etiketler);
+    } catch (err) {
+      setNote(err instanceof ApiError ? err.message : "Etiketler okunamadı");
+    }
+  }
+
+  async function addTag() {
+    setBusy(true);
+    setNote(null);
+    try {
+      const r = await api<TagResult>("/api/satican/arama/etiket", { method: "POST", body: JSON.stringify({ etiket: tag, neden: reason }) });
+      const skipped = [
+        r.atlandi_etiket ? `${r.atlandi_etiket} "Aranmamalı / Numara Hatalı"` : "",
+        r.atlandi_numara ? `${r.atlandi_numara} yurt dışı ya da bozuk numara` : "",
+        r.atlandi_tekrar ? `${r.atlandi_tekrar} son 7 günde listede` : "",
+      ].filter(Boolean);
+      setNote(`"${tag}" etiketinde ${r.bulunan} aday bulundu, ${r.eklendi} listeye eklendi${skipped.length ? ` · atlanan: ${skipped.join(", ")}` : ""}.`);
+      refresh();
+    } catch (err) {
+      setNote(err instanceof ApiError ? err.message : "Eklenemedi");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancel() {
+    try {
+      const r = await api<{ iptal: number }>("/api/satican/arama/iptal", { method: "POST" });
+      setNote(`${r.iptal} bekleyen arama iptal edildi.`);
+      refresh();
+    } catch (err) {
+      setNote(err instanceof ApiError ? err.message : "İptal edilemedi");
+    }
+  }
+
+  if (error) return <div className="banner">{error.message}</div>;
+  if (!data) return <div className="empty">Yükleniyor…</div>;
+  return (
+    <>
+      <section className="card">
+        <div className="card-head">
+          <h2>Giden aramalar</h2>
+          <span className={`badge ${data.acik ? "good" : "warning"}`}>{data.acik ? "Hat açık" : "Hat kapalı: liste doluyor, arama yapılmıyor"}</span>
+        </div>
+        <div className="card-body">
+          <p className="muted">
+            Ücretsiz eğitime mesai dışında kaydolan ve temsilcinin henüz aramadığı adaylar her saat listeye girer. SatıCan her gün 09:30–21:00
+            arasında arar. "Aranmamalı" ve "Numara Hatalı" etiketliler, yurt dışı numaralar ve son 7 günde listeye girenler atlanır.
+          </p>
+          <div className="sc-queue-counts">
+            {(Object.keys(QUEUE_LABEL) as QueueStatus[]).map((k) =>
+              data.sayilar[k] ? (
+                <span key={k} className={`badge ${QUEUE_LABEL[k][1]}`}>
+                  {QUEUE_LABEL[k][0]}: {data.sayilar[k]}
+                </span>
+              ) : null,
+            )}
+            {data.sayilar.bekliyor ? (
+              <button className="btn sm" onClick={cancel}>
+                Bekleyenleri iptal et
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Etiketle toplu arama</h2>
+        </div>
+        <div className="card-body">
+          <div className="sc-queue-form">
+            <select className="f-input" value={tag} onFocus={loadTags} onMouseDown={loadTags} onChange={(e) => setTag(e.target.value)} aria-label="Zoho etiketi">
+              <option value="">{tags ? "Zoho etiketi seç" : "Zoho etiketi seç…"}</option>
+              {(tags ?? []).map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+            <input
+              className="f-input"
+              value={reason}
+              maxLength={200}
+              placeholder="Arama nedeni: ör. Geçen ay Amazon e-kitabımızı indirmiştiniz."
+              onChange={(e) => setReason(e.target.value)}
+            />
+            <button className="btn primary" disabled={!tag || busy} onClick={addTag}>
+              {busy ? "Ekleniyor…" : "Listeye ekle"}
+            </button>
+          </div>
+          <p className="muted">Arama nedeni SatıCan'ın açılışına girer: "İyi günler, ben Can, Rexven'den arıyorum. [neden] …"</p>
+          {note ? <div className="banner">{note}</div> : null}
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Son kayıtlar</h2>
+        </div>
+        <div className="card-body">
+          {data.liste.length ? (
+            <div className="table-wrap">
+              <table className="board">
+                <thead>
+                  <tr>
+                    <th>Eklendi</th>
+                    <th>Müşteri</th>
+                    <th>Kaynak</th>
+                    <th>Durum</th>
+                    <th>Arama saati</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.liste.map((r) => (
+                    <tr key={r.id} title={r.hata ?? r.conversation_id ?? ""}>
+                      <td>{when(r.created_at)}</td>
+                      <td>
+                        {r.ad ?? "-"} <span className="muted">· {r.telefon}</span>
+                      </td>
+                      <td>{r.kaynak === "kural" ? "Ücretsiz eğitim" : r.kaynak === "etiket" ? `Etiket: ${r.etiket ?? ""}` : "Elle"}</td>
+                      <td>
+                        <span className={`badge ${QUEUE_LABEL[r.durum][1]}`}>{QUEUE_LABEL[r.durum][0]}</span>
+                      </td>
+                      <td>{r.planlanan ? when(r.planlanan) : "-"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="muted">Liste boş.</div>
+          )}
+        </div>
+      </section>
+    </>
+  );
+}

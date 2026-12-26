@@ -543,6 +543,17 @@ function overviewWeeks(n: number) {
 export function mockApi(method: string, url: string): unknown {
   const path = url.split("?")[0];
   if (path === "/api/me") return { ...ME, perms: [...SALES_KEYS, ...FIN_KEYS, "kullanicilar"] };
+  if (path === "/api/satican/arama")
+    return {
+      acik: false,
+      sayilar: { bekliyor: 12, arandi: 4, ulasilamadi: 2 },
+      liste: Array.from({ length: 6 }, (_, i) => ({
+        id: i + 1, telefon: `90532000000${i}`, ad: `Aday ${i + 1}`, kaynak: i % 2 ? "etiket" : "kural", etiket: i % 2 ? "Etsy eğitimi" : null,
+        durum: (["bekliyor", "gonderildi", "arandi", "ulasilamadi", "bekliyor", "hata"] as const)[i],
+        planlanan: i === 1 ? "2026-12-27T06:30:00Z" : null, conversation_id: null, hata: null, created_at: "2026-12-26T19:10:00Z",
+      })),
+    };
+  if (path === "/api/satican/arama/etiketler") return { etiketler: ["Etsy eğitimi", "Amazon Eğitimi", "Düşünmek İstiyor"] };
   if (path === "/api/satican-gorus/calls" || path === "/api/satican/agent/calls")
     return {
       iyi: 1, orta: 2,
