@@ -560,6 +560,42 @@ def test_kart_sahibi_karsilastirmasi() -> None:
     assert not cv.card_elsewhere(_OwnerConn("satis-2"), {**item, "rep_id": elde})
 
 
+class _CategoryConn:
+    """Kart sahibi sorgusu sahibi, reps sorgusu kategoriyi döner."""
+
+    def __init__(self, owner: str, category: str | None) -> None:
+        self.owner, self.category, self._last = owner, category, ""
+
+    def execute(self, sql: str, params: tuple) -> "_CategoryConn":
+        self._last = sql
+        return self
+
+    def fetchone(self) -> tuple | None:
+        if "FROM reps" in self._last:
+            return (self.category,) if self.category else None
+        return (self.owner,)
+
+
+def test_kart_satis_temsilcisindeyse_satis_puanlanmaz() -> None:
+    # Destek #68 (26 Aralık 2026, yönetici onayı): kart başka bir satış temsilcisindeyse fırsat
+    # onundur; sunum, itiraz, kapanış ve takip tarihi puanlanmaz. Mentor/muhasebe sahibi sayılmaz.
+    item = {"rep_id": "satis-1", "thread_id": "t1", "lead_id": None}
+    assert cv.card_with_sales_rep(_CategoryConn("satis-2", "sales"), item)
+    assert not cv.card_with_sales_rep(_CategoryConn("mentor-1", "consultancy"), item)
+    assert not cv.card_with_sales_rep(_CategoryConn("satis-1", "sales"), item)
+    raw = {"analiz_edilebilir": True, "musaitlik": {}, "crm": {"not_var": False},
+           "sonar": [{"kod": k, "puan": 1} for k in ("B01", "B05", "B12", "B13", "B15", "B20", "B29", "B34", "B39", "B41")],
+           "gelisim": [{"kod": "B29", "madde": "x"}, {"kod": "B05", "madde": "y"}],
+           "riskler": [{"kod": "B13", "madde": "kanıtsız kazanç"}]}
+    out = cv.normalize_analysis(raw, 240, None, card_elsewhere=True, card_sales=True)
+    assert [r["kod"] for r in out["sonar"]] == ["B01", "B05", "B12", "B41"]
+    assert [g["kod"] for g in out["gelisim"]] == ["B05"] and len(out["riskler"]) == 1
+    own = cv.normalize_analysis(raw, 240, None, card_elsewhere=True)
+    assert "B29" in [r["kod"] for r in own["sonar"]]
+    for system in (cv.ANALYSIS_SYSTEM, cv.ANALYSIS_SYSTEM_ELDE):
+        assert "Kart başka bir satış\n  temsilcisindeyse" in system
+
+
 def test_kart_baskasindaysa_istem_soyler() -> None:
     item = {"kind": "call", "occurred_at": datetime(2026, 12, 1, 8, 33, tzinfo=timezone.utc),
             "rep_name": "Temsilci", "transcript": "Konuşmacı 1: Merhaba"}

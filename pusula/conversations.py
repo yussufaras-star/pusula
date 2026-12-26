@@ -953,7 +953,10 @@ Puanlama ("sonar"):
   B39'u puanlama: geri arama CRM'e işlenmiş, ayrıca not beklenmez. İkisi de yoksa B39 her
   zamanki gibi puanlanır.
 - Müşteri kartı başka bir çalışandaysa (bilgide "Müşteri kartı: başka bir çalışanda") temsilci
-  CRM notu yazamaz: B39'u puanlama, notu eksik diye gelişim maddesi yazma.
+  CRM notu yazamaz: B39'u puanlama, notu eksik diye gelişim maddesi yazma. Kart başka bir satış
+  temsilcisindeyse ("satış fırsatı onun") satış onun işidir: sunum, itiraz, kapanış ve takip
+  tarihi davranışlarını (K2, K3, K4, B34) puanlama, bunlar için gelişim maddesi yazma; açılış,
+  keşif, üslup ve verilen bilginin doğruluğu (K1, B12, B40, B41) her zamanki gibi puanlanır.
 - B34'te asıl tarih temsilcinin elinde değilse (ör. başka birinin takvimine bağlı onboarding,
   kurulum ya da mentör görüşmesi) temsilcinin kendi dönüşü için gün ve saat vermesi yeterlidir:
   "Bugün 16:00'ya kadar saati netleştirip sizi arıyorum." Bunu da vermediyse B34 2 ve altıdır;
@@ -1193,6 +1196,11 @@ CALLBACK_OUTCOMES = frozenset({"Randevu Alındı", "Geri Dönüş", "Toplantı P
 # Görüşmeden sonra bu süre içinde CRM'de açılan planlı arama o görüşmenin takibidir (saatlik
 # ingest gecikmesi payı dahil).
 PLAN_WINDOW = timedelta(hours=4)
+# Müşteri kartı başka bir satış temsilcisindeyse (fırsat onun) puanlanmayan satış ve kapanış
+# davranışları: sunum, itiraz, kapama ve takip tarihi. B12 (yanlış bilgi) yine puanlanır (destek #68).
+SALES_SKIP_CODES = frozenset(
+    c for c, b in sonar41.BEHAVIORS.items() if b["dim"] in ("K2", "K3", "K4") and c != "B12"
+) | {"B34"}
 
 
 def note_expected(
@@ -1214,15 +1222,28 @@ def note_expected(
 
 def drop_note_code(analysis: dict[str, Any]) -> None:
     """Not beklenmeyen görüşmede B39 puanı ve ona bağlı güçlü/gelişim/risk maddeleri düşer."""
-    analysis["sonar"] = [row for row in analysis.get("sonar") or [] if row.get("kod") != NOTE_CODE]
-    for key in ("guclu", "gelisim", "riskler"):
+    drop_codes(analysis, {NOTE_CODE})
+
+
+def drop_codes(analysis: dict[str, Any], codes: set[str] | frozenset[str],
+               keys: tuple[str, ...] = ("guclu", "gelisim", "riskler")) -> None:
+    """Verilen davranışların puanı ve onlara bağlı maddeler düşer."""
+    analysis["sonar"] = [row for row in analysis.get("sonar") or [] if row.get("kod") not in codes]
+    for key in keys:
         if isinstance(analysis.get(key), list):
-            analysis[key] = [x for x in analysis[key] if not (isinstance(x, dict) and x.get("kod") == NOTE_CODE)]
+            analysis[key] = [x for x in analysis[key] if not (isinstance(x, dict) and x.get("kod") in codes)]
+
+
+def drop_sales_codes(analysis: dict[str, Any]) -> None:
+    """Kart başka bir satış temsilcisindeyse satış ve kapanış puanları ve maddeleri düşer; riskler
+    (yanlış bilgi, kanıtsız vaat) kalır."""
+    drop_codes(analysis, SALES_SKIP_CODES, ("guclu", "gelisim"))
+    analysis["kart_satisci"] = True
 
 
 def normalize_analysis(
     raw: dict[str, Any], duration_sec: float | None = None, crm_outcome: str | None = None,
-    planned: bool = False, card_elsewhere: bool = False,
+    planned: bool = False, card_elsewhere: bool = False, card_sales: bool = False,
 ) -> dict[str, Any]:
     """Model çıktısını sınırlar içine alır (şema aralık kısıtı taşımaz). Süre verilirse, not
     beklenmeyen görüşmede B39 puanlanmaz ve crm.gerekmez işaretlenir (neden: kisa / kart).
@@ -1266,6 +1287,8 @@ def normalize_analysis(
         drop_note_code(out)
         crm["gerekmez"] = True
         crm["gerekmez_neden"] = "kart" if card_elsewhere else "kisa"
+    if card_sales:
+        drop_sales_codes(out)
     return out
 
 
@@ -1378,7 +1401,9 @@ def call_notes(conn: Any, item: dict[str, Any]) -> dict[str, list[str]]:
     """Görüşmenin CRM notları: bu görüşmeye yazılan (temsilci, 3 saat içinde), öncekiler ve
     görüşmeden sonra planlanan takip aramaları."""
     out: dict[str, list[str]] = {"bu": [], "onceki": [], "plan": planned_calls(conn, item)}
-    if card_elsewhere(conn, item):
+    if card_with_sales_rep(conn, item):
+        out["kart"] = ["başka bir çalışanda (satış temsilcisi; satış fırsatı onun)"]
+    elif card_elsewhere(conn, item):
         out["kart"] = ["başka bir çalışanda"]
     body = (item.get("event_body") or "").strip()
     if len(body) > 3:
@@ -1478,9 +1503,27 @@ def card_elsewhere(conn: Any, item: dict[str, Any]) -> bool:
     """Edinme görüşmesinde müşteri kartı (kişi, lead ya da konu sahibi) başka bir çalışanda mı.
     Satıştan sonra kart başka birime geçer; temsilci not alanına erişemez (destek #29). Elde
     tutmada not çağrı kaydının açıklamasıdır, temsilcinin kendi kaydı; istisna uygulanmaz."""
+    return card_owner(conn, item) is not None
+
+
+def card_with_sales_rep(conn: Any, item: dict[str, Any]) -> bool:
+    """Kart başka bir satış temsilcisinde mi (fırsat onun; destek #68). Satıştan sonra kartın
+    geçtiği birimler (mentor, muhasebe, yönetim) satış kategorisinde değildir."""
+    owner = card_owner(conn, item)
+    if owner is None or team_of(owner) != EDINME:
+        return False
+    row = conn.execute(
+        "SELECT coalesce(category_override, category) FROM reps WHERE org_id = %s AND rep_id = %s",
+        (get_org_id(), owner),
+    ).fetchone()
+    return bool(row) and row[0] == "sales"
+
+
+def card_owner(conn: Any, item: dict[str, Any]) -> str | None:
+    """Edinme görüşmesinde kart temsilciden başka birindeyse sahibinin kimliği."""
     rep_id = item.get("rep_id")
     if not rep_id or team_of(rep_id) != EDINME or not (item.get("thread_id") or item.get("lead_id")):
-        return False
+        return None
     row = conn.execute(
         """
         SELECT coalesce(
@@ -1493,18 +1536,19 @@ def card_elsewhere(conn: Any, item: dict[str, Any]) -> bool:
          item.get("thread_id")),
     ).fetchone()
     owner = row[0] if row else None
-    return owner is not None and str(owner) != str(rep_id)
+    return str(owner) if owner is not None and str(owner) != str(rep_id) else None
 
 
-def _call_facts(conn: Any, item_id: int) -> tuple[float, str | None, bool, bool]:
-    """Not kuralı için süre, CRM çağrı sonucu, planlı takip araması var mı, kart başkasında mı."""
+def _call_facts(conn: Any, item_id: int) -> tuple[float, str | None, bool, bool, bool]:
+    """Not kuralı için süre, CRM çağrı sonucu, planlı takip araması var mı, kart başkasında mı,
+    başka bir satış temsilcisinde mi."""
     cur = conn.execute("SELECT * FROM conv_items WHERE id = %s", (item_id,))
     row = cur.fetchone()
     if not row:
-        return 0.0, None, False, False
+        return 0.0, None, False, False, False
     item = dict(zip([c.name for c in cur.description], row))
     return (float(item["duration_sec"] or 0), item["crm_outcome"], bool(planned_calls(conn, item)),
-            card_elsewhere(conn, item))
+            card_elsewhere(conn, item), card_with_sales_rep(conn, item))
 
 
 def _save_analysis(conn: Any, item_id: int, raw: dict[str, Any] | None, used: dict[str, Any] | None,
