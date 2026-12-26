@@ -526,6 +526,14 @@ def test_butcesi_olmayan_musteride_kapanis_puanlanmaz() -> None:
         assert "Bütçeniz ne zaman netleşir?" in system
 
 
+def test_deneyimli_saticiya_yeni_baslayan_sorusu_onerilmez() -> None:
+    # Destek #59 (26 Aralık 2026): Etsy mağazası kapanmış müşteriye "haftada ne kadar vakit
+    # ayırabilirsiniz" önerilmez; B05 müşterinin kendi sorununa göre, açıkça söylediyse karşılanmış.
+    for system in (cv.ANALYSIS_SYSTEM, cv.ANALYSIS_SYSTEM_ELDE):
+        assert "- Deneyimli satıcı:" in system
+        assert "B05 fırsatı karşılanmıştır, 1 verme" in system
+
+
 def test_kart_baskasindaysa_crm_notu_beklenmez() -> None:
     """Destek #29: satıştan sonra kart başka birime geçer; temsilci nota erişemez."""
     raw = {"analiz_edilebilir": True, "musaitlik": {}, "crm": {"not_var": False},
