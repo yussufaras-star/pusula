@@ -53,7 +53,7 @@ _FIELDS = "id,Full_Name,Owner,Lead_Status,Customer_Status"
 def _record(module: str, row: dict[str, Any]) -> dict[str, Any]:
     owner = row.get("Owner") or {}
     return {"module": module, "id": row["id"], "ad": row.get("Full_Name") or "",
-            "sahip_id": owner.get("id"), "sahip": owner.get("name") or "",
+            "sahip_id": owner.get("id"), "sahip": owner.get("name") or "", "sahip_eposta": owner.get("email") or "",
             "durum": row.get("Customer_Status") or row.get("Lead_Status") or ""}
 
 
@@ -155,3 +155,42 @@ def create_lead(name: str, phone: str, text: str) -> dict[str, Any]:
             "Description": f"{TITLE}: {text.strip()[:3000]}"}
     r = _request("POST", "/crm/v7/Leads", json={"data": [lead]})
     return {"yeni": True, "id": r.json()["data"][0]["details"]["id"]}
+
+
+def person_email(name: str) -> str | None:
+    """Ekipten kişinin e-postası: Pusula temsilci listesinde adı tek eşleşen aktif kişi."""
+    from pusula.churn import name_key
+    from pusula.config import get_org_id
+    from pusula.panel_data import connect
+
+    key = name_key(name)
+    if not key:
+        return None
+    with connect() as conn:
+        rows = conn.execute("SELECT full_name, email FROM reps WHERE org_id = %s AND active AND email IS NOT NULL",
+                            (get_org_id(),)).fetchall()
+    exact = [email for full, email in rows if name_key(full) == key]
+    if len(exact) == 1:
+        return exact[0]
+    first = [email for full, email in rows if name_key(full).split(" ")[:1] == key.split(" ")[:1]]
+    return first[0] if len(first) == 1 else None
+
+
+def notify_team(phone: str, text: str, person: str = "", *, send: Any = None) -> dict[str, Any]:
+    """Müşteri temsilciyle görüşmek istiyor: istenen kişiye ya da kaydın sorumlusuna Cliq mesajı."""
+    from pusula.block_share import apply_shadow, post_cliq
+
+    record = find(phone)
+    target = person_email(person) if person.strip() else None
+    if target is None and record:
+        target = record.get("sahip_eposta") or None
+    if target is None:
+        from pusula.panel_auth import ADMIN_EMAIL
+
+        target = ADMIN_EMAIL
+    who = record["ad"] if record else "Yeni bir müşteri"
+    link = f"\n[Zoho kaydı](https://crm.zoho.com/crm/tab/{record['module']}/{record['id']})" if record else ""
+    body = f"SatıCan: {who} ({_clean_phone(phone)}) sizinle görüşmek istiyor.\n{text.strip()[:1500]}{link}"
+    text_out, shadow, is_shadow = apply_shadow(body, target)
+    (send or post_cliq)(text_out, shadow if is_shadow else target)
+    return {"iletildi": True, "kime": person.strip() or (record or {}).get("sahip") or "ekip"}

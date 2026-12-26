@@ -2,14 +2,15 @@ import { useRef, useState } from "react";
 
 import { api, ApiError, usePolling } from "../api";
 import type { Me } from "../types";
+import { CallQueue } from "./SatiCanQueue";
 
 // SatıCan: yapay zekâ satışçı. Bilgi (beyin), Antrenman (deneme görüşmeleri), Karne (SONAR-41).
 // Antrenman Claude Code oturumunda yapılır (scripts/satican_session.py); bu sayfa sonucu gösterir.
 // Kör test: SatıCan ve temsilci kesitleri karışık; hakem yönetici (yapay zekâ değil).
 // Yol haritası her sekmenin üstünde: 1 Ocak'taki ilk canlı görüşmeye kadar aşamalar, biten yeşil.
 
-type View = "bilgi" | "antrenman" | "karne" | "kor";
-const VIEW_LABEL: Record<View, string> = { bilgi: "Bilgi", antrenman: "Antrenman", karne: "Karne", kor: "Kör test" };
+type View = "bilgi" | "antrenman" | "karne" | "kor" | "arama";
+const VIEW_LABEL: Record<View, string> = { bilgi: "Bilgi", antrenman: "Antrenman", karne: "Karne", kor: "Kör test", arama: "Arama listesi" };
 
 function personaName(key: string, personas: Record<string, Persona>) {
   if (key.startsWith("gercek:")) return `Gerçek müşteri #${key.slice(7)}`;
@@ -186,6 +187,8 @@ export function SatiCanPage() {
         <Training data={data} />
       ) : view === "karne" ? (
         <Report data={data} />
+      ) : view === "arama" ? (
+        <CallQueue />
       ) : (
         <BlindTest />
       )}

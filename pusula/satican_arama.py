@@ -1,0 +1,328 @@
+"""SatıCan'ın giden aramaları: arama listesi, kural, etiketle toplu arama ve ElevenLabs'e gönderim.
+
+Kararlar (yönetici, 26 Ara):
+- SatıCan ücretsiz eğitime kaydolanları (Zoho Lead_Source "Register") arar. İlk hafta yalnız mesai dışında
+  (hafta içi 09-18, cumartesi 09-15 dışı, pazar) gelen kayıtlar; temsilci o arada aradıysa atlanır. Arama da
+  mesai dışına düşmeli: 21:00'den sonra gelen kayıt sabaha kalırsa ekibe bırakılır (son 7 günde mesai dışı 24
+  kaydın 21'ini temsilci ertesi sabah aradı; çift arama olmasın).
+- Günlük sayı sınırı yok. Etiket bazlı toplu arama: yönetici Zoho etiketini seçer, etiketli adaylar listeye girer.
+- "Aranmamalı" ve "Numara Hatalı" etiketli, Türkiye dışı ya da son 7 günde listeye girmiş numara aranmaz.
+
+Aramalar yalnız arama penceresinde yapılır (CALL_START-CALL_END, her gün). Liste ElevenLabs'in toplu arama
+servisine planlı saatle gönderilir; servis aramayı o saatte kendisi başlatır. SATICAN_ARAMA=1 değilse (telefon
+hattı açılmadan) liste dolar ama hiçbir şey gönderilmez.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from datetime import date, datetime, time, timedelta
+from typing import Any
+
+import httpx
+from psycopg.rows import dict_row
+
+from pusula.config import get_org_id
+from pusula.metrics import TZ
+from pusula.panel_data import connect
+
+RULE_SOURCE = "Register"
+# İlk hafta: kural yalnız mesai dışı kayıtları alır (2 Oca 2027'den sonra yönetici genişletebilir).
+RULE_FROM = date(2026, 12, 26)
+RULE_LOOKBACK = timedelta(hours=36)
+CALL_START, CALL_END = time(9, 30), time(21, 0)
+SKIP_TAGS = {"aranmamalı", "numara hatalı"}
+REPEAT_GAP = timedelta(days=7)
+BATCH_MAX = 200
+API = "https://api.elevenlabs.io"
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS satican_arama (
+    id               bigserial PRIMARY KEY,
+    org_id           text NOT NULL,
+    telefon          text NOT NULL,
+    ad               text,
+    lead_id          text,
+    kaynak           text NOT NULL CHECK (kaynak IN ('kural', 'etiket', 'elle')),
+    etiket           text,
+    neden            text,
+    durum            text NOT NULL DEFAULT 'bekliyor'
+                     CHECK (durum IN ('bekliyor', 'gonderildi', 'arandi', 'ulasilamadi', 'iptal', 'hata')),
+    planlanan        timestamptz,
+    batch_id         text,
+    conversation_id  text,
+    hata             text,
+    created_by       text,
+    created_at       timestamptz NOT NULL DEFAULT now(),
+    updated_at       timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS satican_arama_durum ON satican_arama (org_id, durum, created_at);
+ALTER TABLE satican_arama ENABLE ROW LEVEL SECURITY;
+"""
+
+
+def enabled() -> bool:
+    return os.environ.get("SATICAN_ARAMA", "").strip() == "1"
+
+
+def off_hours(at: datetime) -> bool:
+    """Saf: mesai dışı mı (hafta içi 09-18, cumartesi 09-15, pazar kapalı; İstanbul saati)."""
+    local = at.astimezone(TZ)
+    day, clock = local.weekday(), local.time()
+    if day == 6:
+        return True
+    end = time(15) if day == 5 else time(18)
+    return not (time(9) <= clock < end)
+
+
+def next_slot(now: datetime) -> datetime:
+    """Saf: şimdi ya da arama penceresinin bir sonraki başlangıcı (İstanbul saati)."""
+    local = now.astimezone(TZ)
+    if CALL_START <= local.time() < CALL_END:
+        return local
+    day = local.date() if local.time() < CALL_START else local.date() + timedelta(days=1)
+    return datetime.combine(day, CALL_START, tzinfo=TZ)
+
+
+def phone_e164(raw: str | None) -> str | None:
+    """Saf: Türkiye cep/sabit numarası → 90XXXXXXXXXX; yurt dışı ya da bozuksa None."""
+    digits = re.sub(r"\D", "", raw or "")
+    if digits.startswith("0090"):
+        digits = digits[2:]
+    if len(digits) == 10 and digits[0] in "23458":
+        digits = "90" + digits
+    elif len(digits) == 11 and digits.startswith("0"):
+        digits = "9" + digits
+    return digits if len(digits) == 12 and digits.startswith("90") else None
+
+
+def _ensure(conn: Any) -> None:
+    conn.execute(SCHEMA_SQL)
+
+
+def _recent_phones(conn: Any, phones: list[str]) -> set[str]:
+    rows = conn.execute(
+        "SELECT telefon FROM satican_arama WHERE org_id = %s AND telefon = ANY(%s) AND created_at > now() - %s",
+        (get_org_id(), phones, REPEAT_GAP),
+    ).fetchall()
+    return {r[0] for r in rows}
+
+
+def add(conn: Any, items: list[dict[str, Any]], *, kaynak: str, created_by: str, etiket: str | None = None,
+        neden: str | None = None) -> dict[str, int]:
+    """items: {telefon, ad, lead_id, etiketler?}; elenenler sayılır, kalanlar 'bekliyor' olarak eklenir."""
+    _ensure(conn)
+    ready: dict[str, dict[str, Any]] = {}
+    skipped = {"etiket": 0, "numara": 0, "tekrar": 0}
+    for item in items:
+        tags = {t.lower() for t in item.get("etiketler") or []}
+        if tags & SKIP_TAGS:
+            skipped["etiket"] += 1
+            continue
+        phone = phone_e164(item.get("telefon"))
+        if not phone:
+            skipped["numara"] += 1
+            continue
+        ready.setdefault(phone, {**item, "telefon": phone})
+    recent = _recent_phones(conn, list(ready))
+    skipped["tekrar"] = len(recent)
+    added = 0
+    for phone, item in ready.items():
+        if phone in recent:
+            continue
+        conn.execute(
+            """INSERT INTO satican_arama (org_id, telefon, ad, lead_id, kaynak, etiket, neden, created_by)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+            (get_org_id(), phone, item.get("ad"), item.get("lead_id"), kaynak, etiket, neden, created_by),
+        )
+        added += 1
+    return {"eklendi": added, **{f"atlandi_{k}": v for k, v in skipped.items()}}
+
+
+# --- Zoho ---------------------------------------------------------------------------------------------
+
+def _zoho_leads(ids: list[str]) -> list[dict[str, Any]]:
+    from pusula.zoho.crm import _request
+
+    out = []
+    for start in range(0, len(ids), 100):
+        r = _request("GET", "/crm/v7/Leads", params={"ids": ",".join(ids[start:start + 100]),
+                                                     "fields": "Full_Name,Phone,Mobile,Tag"})
+        out += r.json().get("data", []) if r.status_code == 200 else []
+    return out
+
+
+def _item(row: dict[str, Any]) -> dict[str, Any]:
+    return {"telefon": row.get("Mobile") or row.get("Phone"), "ad": row.get("Full_Name"), "lead_id": row.get("id"),
+            "etiketler": [t.get("name", "") for t in row.get("Tag") or []]}
+
+
+def lead_tags() -> list[str]:
+    from pusula.zoho.crm import _request
+
+    r = _request("GET", "/crm/v7/settings/tags", params={"module": "Leads"})
+    return sorted(t["name"] for t in r.json().get("tags", []))
+
+
+def tagged_leads(tag: str) -> list[dict[str, Any]]:
+    """Zoho'da bu etiketi taşıyan adaylar (en fazla 2.000)."""
+    from pusula.zoho.crm import _request
+
+    if not tag.strip() or any(ch in tag for ch in "(),"):
+        raise ValueError("Geçersiz etiket")
+    out: list[dict[str, Any]] = []
+    for page in range(1, 11):
+        r = _request("GET", "/crm/v7/Leads/search", params={
+            "criteria": f"(Tag:equals:{tag})", "fields": "Full_Name,Phone,Mobile,Tag", "per_page": 200, "page": page})
+        if r.status_code != 200:
+            break
+        body = r.json()
+        out += [_item(row) for row in body.get("data", [])]
+        if not (body.get("info") or {}).get("more_records"):
+            break
+    return out
+
+
+def add_tag(tag: str, neden: str, created_by: str) -> dict[str, int]:
+    items = tagged_leads(tag)
+    with connect() as conn:
+        result = add(conn, items, kaynak="etiket", created_by=created_by, etiket=tag, neden=neden)
+        conn.commit()
+    return {"bulunan": len(items), **result}
+
+
+def rule_candidates(conn: Any, now: datetime) -> list[str]:
+    """Kurala uyan aday kimlikleri: mesai dışı gelen ücretsiz kayıt, temsilci aramamış, listede değil."""
+    since = max(now - RULE_LOOKBACK, datetime.combine(RULE_FROM, time(0), tzinfo=TZ))
+    rows = conn.execute(
+        """
+        SELECT l.lead_id, l.created_at FROM leads l
+        WHERE l.org_id = %s AND l.source = %s AND l.created_at >= %s AND l.zoho_removed_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM events e WHERE e.thread_id = l.thread_id AND e.channel = 'call'
+                          AND e.direction = 'outbound' AND e.occurred_at >= l.created_at)
+          AND NOT EXISTS (SELECT 1 FROM satican_arama a WHERE a.org_id = l.org_id AND a.lead_id = l.lead_id)
+        """,
+        (get_org_id(), RULE_SOURCE, since),
+    ).fetchall()
+    # SatıCan yalnız ekip çalışmıyorken arar: gece gelen kayıt sabah 09:30'a kalırsa temsilci de 09:00'da arıyor.
+    if not off_hours(next_slot(now)):
+        return []
+    return [lead_id for lead_id, created in rows if off_hours(created)]
+
+
+def add_rule(now: datetime | None = None) -> dict[str, int]:
+    now = now or datetime.now(TZ)
+    with connect() as conn:
+        _ensure(conn)
+        ids = rule_candidates(conn, now)
+        result = add(conn, [_item(r) for r in _zoho_leads(ids)], kaynak="kural", created_by="kural") if ids else {}
+        conn.commit()
+    return {"aday": len(ids), **result}
+
+
+# --- ElevenLabs ---------------------------------------------------------------------------------------
+
+def _opening(row: dict[str, Any], at: datetime) -> str:
+    """Kural: ücretsiz eğitim açılışı; etiket ve elle: yöneticinin yazdığı arama nedeni."""
+    from pusula.satican_ses import greeting, opening
+
+    if row["kaynak"] == "kural":
+        return opening("giden", at)
+    reason = (row.get("neden") or "").strip()
+    reason = f"{reason.rstrip('.')}. " if reason else ""
+    return (f"{greeting(at)}, ben Can, Rexven'den arıyorum. {reason}Baştan söyleyeyim, ben bir yapay zekâyım; "
+            "Rexven'i ve e-ticareti çok iyi biliyorum. Şu an e-ticarette ne durumdasınız?")
+
+
+def dispatch(now: datetime | None = None) -> dict[str, Any]:
+    """Bekleyenleri ElevenLabs toplu aramasına planlı saatle gönderir; hat kapalıysa hiçbir şey yapmaz."""
+    if not enabled():
+        return {"gonderilen": 0, "neden": "SATICAN_ARAMA kapalı"}
+    key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
+    phone_id = os.environ.get("ELEVENLABS_SATICAN_PHONE_ID", "").strip()
+    if not key or not phone_id:
+        return {"gonderilen": 0, "neden": "ELEVENLABS_API_KEY / ELEVENLABS_SATICAN_PHONE_ID yok"}
+    from pusula.satican_ses import AGENT_ID
+
+    at = next_slot(now or datetime.now(TZ))
+    with connect() as conn:
+        _ensure(conn)
+        rows = conn.cursor(row_factory=dict_row).execute(
+            "SELECT * FROM satican_arama WHERE org_id = %s AND durum = 'bekliyor' ORDER BY created_at LIMIT %s",
+            (get_org_id(), BATCH_MAX),
+        ).fetchall()
+        if not rows:
+            return {"gonderilen": 0}
+        body = {
+            "call_name": f"SatıCan {at:%d.%m %H:%M} ({len(rows)})",
+            "agent_id": AGENT_ID, "agent_phone_number_id": phone_id,
+            "scheduled_time_unix": int(at.timestamp()), "timezone": "Europe/Istanbul",
+            "target_concurrency_limit": 2,
+            "recipients": [{"id": str(r["id"]), "phone_number": r["telefon"], "conversation_initiation_client_data": {
+                "conversation_config_override": {"agent": {"first_message": _opening(r, at)}}}} for r in rows],
+        }
+        resp = httpx.post(f"{API}/v1/convai/batch-calling/submit", headers={"xi-api-key": key}, json=body, timeout=60)
+        ids = [r["id"] for r in rows]
+        if resp.status_code >= 300:
+            conn.execute("UPDATE satican_arama SET durum = 'hata', hata = %s, updated_at = now() WHERE id = ANY(%s)",
+                         (resp.text[:500], ids))
+            conn.commit()
+            return {"gonderilen": 0, "hata": resp.text[:300]}
+        conn.execute(
+            "UPDATE satican_arama SET durum = 'gonderildi', batch_id = %s, planlanan = %s, updated_at = now() "
+            "WHERE id = ANY(%s)", (resp.json().get("id"), at, ids))
+        conn.commit()
+    return {"gonderilen": len(rows), "saat": at.isoformat(timespec="minutes")}
+
+
+def refresh(now: datetime | None = None) -> int:
+    """Gönderilmiş toplu aramaların sonucunu (görüşme no, ulaşıldı mı) listeye yazar."""
+    key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
+    if not key:
+        return 0
+    done = {"completed": "arandi", "failed": "ulasilamadi", "voicemail": "ulasilamadi", "cancelled": "iptal"}
+    changed = 0
+    with connect() as conn:
+        _ensure(conn)
+        batches = [r[0] for r in conn.execute(
+            "SELECT DISTINCT batch_id FROM satican_arama WHERE org_id = %s AND durum = 'gonderildi' AND batch_id IS NOT NULL",
+            (get_org_id(),)).fetchall()]
+        for batch in batches:
+            r = httpx.get(f"{API}/v1/convai/batch-calling/{batch}", headers={"xi-api-key": key}, timeout=30)
+            if r.status_code != 200:
+                continue
+            for rec in r.json().get("recipients") or []:
+                state = done.get(rec.get("status") or "")
+                if state and (rec.get("id") or "").isdigit():
+                    conn.execute(
+                        "UPDATE satican_arama SET durum = %s, conversation_id = %s, updated_at = now() "
+                        "WHERE id = %s AND durum = 'gonderildi'", (state, rec.get("conversation_id"), int(rec["id"])))
+                    changed += 1
+        conn.commit()
+    return changed
+
+
+def hourly(now: datetime | None = None) -> dict[str, Any]:
+    """Saatlik iş: kurala uyanları listeye ekle, bekleyenleri gönder, sonuçları güncelle."""
+    return {"kural": add_rule(now), "gonderim": dispatch(now), "guncellenen": refresh(now)}
+
+
+def load_queue(limit: int = 100) -> dict[str, Any]:
+    with connect() as conn:
+        _ensure(conn)
+        rows = conn.cursor(row_factory=dict_row).execute(
+            """SELECT id, telefon, ad, kaynak, etiket, durum, planlanan, conversation_id, hata, created_at
+               FROM satican_arama WHERE org_id = %s ORDER BY created_at DESC LIMIT %s""", (get_org_id(), limit)).fetchall()
+        counts = dict(conn.execute(
+            "SELECT durum, count(*) FROM satican_arama WHERE org_id = %s GROUP BY 1", (get_org_id(),)).fetchall())
+    return {"acik": enabled(), "sayilar": counts, "liste": rows}
+
+
+def cancel_pending() -> int:
+    with connect() as conn:
+        _ensure(conn)
+        n = conn.execute("UPDATE satican_arama SET durum = 'iptal', updated_at = now() "
+                         "WHERE org_id = %s AND durum = 'bekliyor'", (get_org_id(),)).rowcount
+        conn.commit()
+    return n

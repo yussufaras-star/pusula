@@ -1,0 +1,90 @@
+"""SatıCan giden arama listesi: mesai dışı, arama penceresi, numara ve eleme kuralları (saf)."""
+
+from datetime import datetime
+
+from pusula import satican_arama as sa
+from pusula.metrics import TZ
+
+
+def at(day: int, hour: int, minute: int = 0) -> datetime:
+    return datetime(2026, 12, day, hour, minute, tzinfo=TZ)
+
+
+def test_off_hours_follow_working_hours():
+    assert sa.off_hours(at(28, 8, 59))          # pazartesi sabah
+    assert not sa.off_hours(at(28, 9))
+    assert not sa.off_hours(at(28, 17, 59))
+    assert sa.off_hours(at(28, 18))
+    assert not sa.off_hours(at(26, 14, 59))     # cumartesi
+    assert sa.off_hours(at(26, 15))
+    assert sa.off_hours(at(27, 12))             # pazar
+
+
+def test_next_slot_keeps_calls_in_window():
+    assert sa.next_slot(at(28, 12)) == at(28, 12)
+    assert sa.next_slot(at(28, 7)) == at(28, 9, 30)
+    assert sa.next_slot(at(28, 22)) == at(29, 9, 30)
+    assert sa.next_slot(at(28, 21)) == at(29, 9, 30)
+
+
+def test_phone_only_turkish_numbers():
+    assert sa.phone_e164("+90 532 123 45 67") == "905321234567"
+    assert sa.phone_e164("05321234567") == "905321234567"
+    assert sa.phone_e164("5321234567") == "905321234567"
+    assert sa.phone_e164("+358404492805") is None
+    assert sa.phone_e164("123") is None
+
+
+class FakeConn:
+    def __init__(self, recent=()):
+        self.recent = set(recent)
+        self.inserted = []
+
+    def execute(self, sql, params=None):
+        if sql.lstrip().startswith("SELECT telefon"):
+            return type("R", (), {"fetchall": lambda _self: [(p,) for p in params[1] if p in self.recent]})()
+        if sql.lstrip().startswith("INSERT"):
+            self.inserted.append(params)
+        return None
+
+
+def test_add_skips_do_not_call_foreign_and_recent():
+    conn = FakeConn(recent={"905320000003"})
+    items = [
+        {"telefon": "05320000001", "ad": "A", "lead_id": "1"},
+        {"telefon": "05320000002", "ad": "B", "lead_id": "2", "etiketler": ["Aranmamalı"]},
+        {"telefon": "+358404492805", "ad": "C", "lead_id": "3"},
+        {"telefon": "05320000003", "ad": "D", "lead_id": "4"},
+        {"telefon": "+905320000001", "ad": "A2", "lead_id": "5"},
+    ]
+    out = sa.add(conn, items, kaynak="etiket", created_by="y", etiket="Etsy eğitimi")
+    assert out == {"eklendi": 1, "atlandi_etiket": 1, "atlandi_numara": 1, "atlandi_tekrar": 1}
+    assert conn.inserted[0][1] == "905320000001"
+
+
+def test_dispatch_does_nothing_until_line_is_open(monkeypatch):
+    monkeypatch.delenv("SATICAN_ARAMA", raising=False)
+    assert sa.dispatch()["gonderilen"] == 0
+
+
+def test_notify_team_goes_to_owner(monkeypatch):
+    from pusula import satican_zoho
+
+    monkeypatch.delenv("PUSULA_SHADOW_EMAIL", raising=False)
+    monkeypatch.setattr(satican_zoho, "find", lambda _p: {"module": "Leads", "id": "9", "ad": "Ali Veli", "sahip": "Deniz Yıldız",
+                                                          "sahip_eposta": "deniz.yildiz@example.com"})
+    sent = []
+    out = satican_zoho.notify_team("05321234567", "Premium'u sordu.", send=lambda text, to: sent.append((text, to)))
+    assert out["kime"] == "Deniz Yıldız" and sent[0][1] == "deniz.yildiz@example.com"
+    assert sent[0][0].startswith("SatıCan: Ali Veli (+905321234567) sizinle görüşmek istiyor.\nPremium'u sordu.")
+
+
+def test_rule_leaves_morning_calls_to_team():
+    class Rows:
+        def fetchall(self):
+            return [("1", at(26, 16)), ("2", at(26, 12))]
+
+    conn = type("C", (), {"execute": lambda self, *a: Rows()})()
+    assert sa.rule_candidates(conn, at(26, 19)) == ["1"]   # cumartesi akşam: yalnız mesai dışı kayıt
+    assert sa.rule_candidates(conn, at(28, 22)) == []      # pazartesi gece: arama salı 09:30'a, mesaiye düşer
+    assert sa.rule_candidates(conn, at(27, 8)) == ["1"]    # pazar sabahı: ekip yok

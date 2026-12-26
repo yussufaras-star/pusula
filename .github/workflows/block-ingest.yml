@@ -38,6 +38,10 @@ env:
   # 1: tempo dürtmesi temsilciye gider (gölge adresi atlanır). 0/boş: gölge.
   PUSULA_PACE_NUDGES_LIVE: ${{ vars.PUSULA_PACE_NUDGES_LIVE }}
   PUSULA_WHATSAPP_INGEST: ${{ vars.PUSULA_WHATSAPP_INGEST }}
+  # SatıCan giden aramaları: SATICAN_ARAMA=1 olunca liste ElevenLabs'e gönderilir.
+  ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+  ELEVENLABS_SATICAN_PHONE_ID: ${{ vars.ELEVENLABS_SATICAN_PHONE_ID }}
+  SATICAN_ARAMA: ${{ vars.SATICAN_ARAMA }}
 
 jobs:
   # Kart güvencesi: gun-saati'nin asıl tetiği (Cliq zamanlayıcısı) 20:55'te

@@ -343,6 +343,14 @@ def main() -> int:
 
     if args.dry_run:
         print("dry-run: DB'ye hiçbir şey yazılmadı")
+    elif args.source in (None, _LEADS):
+        # SatıCan arama listesi: kurala uyan yeni kayıtlar, gönderim ve sonuçlar. Ingest'i hiç düşürmez.
+        try:
+            from pusula import satican_arama
+
+            print(f"satican_arama: {satican_arama.hourly()}")
+        except Exception as exc:  # noqa: BLE001
+            print(f"satican_arama hata: {exc}")
     _print_summary(results)
     if any(item.failed > 0 for item in results):
         print("hata: failed > 0, run başarısız")
