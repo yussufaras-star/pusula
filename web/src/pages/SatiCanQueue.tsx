@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { api, ApiError, usePolling } from "../api";
 
-// pusula/satican_arama.py: SatıCan'ın giden arama listesi (Gelişim > Arama listesi).
+// pusula/satican_arama.py: SatıCan'ın giden aramaları (Yapay zekâ satışçı > Aramalar).
 type QueueStatus = "bekliyor" | "gonderildi" | "arandi" | "ulasilamadi" | "iptal" | "hata";
 
 interface QueueRow {
@@ -44,8 +44,23 @@ const QUEUE_LABEL: Record<QueueStatus, [string, string]> = {
 const when = (iso: string) =>
   new Date(iso).toLocaleString("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });
 
-export function CallQueue() {
-  const { data, error, refresh } = usePolling<QueuePayload>("/api/satican/arama", 60_000);
+/** Yapay zekâ satışçı > Aramalar: SatıCan'ın arayacağı liste ve etiketle toplu arama. */
+export function SatiCanCallsPage() {
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>Aramalar</h1>
+          <div className="sub">SatıCan'ın giden aramaları · ücretsiz eğitim kuralı, etiketle toplu arama ve sonuçlar</div>
+        </div>
+      </div>
+      <CallQueue />
+    </>
+  );
+}
+
+function CallQueue() {
+  const { data, error, refresh } = usePolling<QueuePayload>("/api/satican-arama", 60_000);
   const [tags, setTags] = useState<string[] | null>(null);
   const [tag, setTag] = useState("");
   const [reason, setReason] = useState("");
@@ -55,7 +70,7 @@ export function CallQueue() {
   async function loadTags() {
     if (tags) return;
     try {
-      setTags((await api<{ etiketler: string[] }>("/api/satican/arama/etiketler")).etiketler);
+      setTags((await api<{ etiketler: string[] }>("/api/satican-arama/etiketler")).etiketler);
     } catch (err) {
       setNote(err instanceof ApiError ? err.message : "Etiketler okunamadı");
     }
@@ -65,7 +80,7 @@ export function CallQueue() {
     setBusy(true);
     setNote(null);
     try {
-      const r = await api<TagResult>("/api/satican/arama/etiket", { method: "POST", body: JSON.stringify({ etiket: tag, neden: reason }) });
+      const r = await api<TagResult>("/api/satican-arama/etiket", { method: "POST", body: JSON.stringify({ etiket: tag, neden: reason }) });
       const skipped = [
         r.atlandi_etiket ? `${r.atlandi_etiket} "Aranmamalı / Numara Hatalı"` : "",
         r.atlandi_numara ? `${r.atlandi_numara} yurt dışı ya da bozuk numara` : "",
@@ -82,7 +97,7 @@ export function CallQueue() {
 
   async function cancel() {
     try {
-      const r = await api<{ iptal: number }>("/api/satican/arama/iptal", { method: "POST" });
+      const r = await api<{ iptal: number }>("/api/satican-arama/iptal", { method: "POST" });
       setNote(`${r.iptal} bekleyen arama iptal edildi.`);
       refresh();
     } catch (err) {

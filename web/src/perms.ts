@@ -64,6 +64,7 @@ export const TABS: Record<Area, TabDef[]> = {
     { key: "satis/elde-mail", route: "elde-mail", label: "Elde tutma toplu mail", nav: "Toplu mail", part: "elde" },
     // Yapay zekâ satışçı: en sık kullanılan görüşme önce; yönetim sayfası menüde "Gelişim".
     { key: "satis/satican-gorus", route: "satican-gorus", label: "SatıCan'la Görüş", part: "satican" },
+    { key: "satis/satican-arama", route: "satican-arama", label: "SatıCan · Aramalar", nav: "Aramalar", part: "satican" },
     { key: "satis/satican", route: "satican", label: "SatıCan · Gelişim", nav: "Gelişim", part: "satican" },
   ],
   finans: [
