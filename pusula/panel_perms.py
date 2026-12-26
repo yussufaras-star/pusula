@@ -19,7 +19,7 @@ from collections.abc import Iterable
 
 # Satış operasyonu iki kısım: müşteri edinme (satış ekibi) ve müşteriyi elde
 # tutma (satış sonrası: Nihat, Burcu). Anahtarlar ikisinde de "satis/".
-SALES_TABS = ("genel", "canli", "karsilastir", "pano", "raporlar", "gorusmeler", "ceo", "elde-tutma", "elde-gorusmeler", "elde-mail", "satican", "satican-gorus")
+SALES_TABS = ("genel", "canli", "karsilastir", "pano", "raporlar", "gorusmeler", "ceo", "elde-tutma", "elde-gorusmeler", "elde-mail", "satican", "satican-gorus", "satican-arama")
 FINANCE_TABS = ("genel", "seyir", "uyarilar", "gelir", "akis", "karlilik", "projeksiyon", "bilanco", "vergi", "personel", "hesaplar")
 USERS = "kullanicilar"
 FULL = "*"
@@ -35,7 +35,9 @@ SALES_OVERVIEW = "satis/genel"
 SATICAN = "satis/satican"
 # SatıCan'la Görüş: yalnız sesli görüşme; beyne dokunmaz. Yusuf temsilcilere açana kadar yalnız yetki verilen görür.
 SATICAN_TALK = "satis/satican-gorus"
-REP_TABS = SALES - {SALES_OVERVIEW, "satis/ceo", "satis/elde-tutma", RETENTION_CALLS, "satis/elde-mail", SATICAN, SATICAN_TALK}
+# SatıCan'ın giden aramaları (operasyon): arama listesi, etiketle toplu arama. Yönetici yetkisiyle.
+SATICAN_CALLS = "satis/satican-arama"
+REP_TABS = SALES - {SALES_OVERVIEW, "satis/ceo", "satis/elde-tutma", RETENTION_CALLS, "satis/elde-mail", SATICAN, SATICAN_TALK, SATICAN_CALLS}
 # Temsilciye kişi kişi açılabilen ek sekmeler: ekip verisi göstermez, temsilci yine yalnız kendi verisini görür.
 REP_EXTRA = frozenset({SATICAN_TALK})
 

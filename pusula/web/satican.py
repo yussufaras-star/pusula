@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from pusula import satican, satican_arama, satican_ses
 from pusula.panel_auth import AuthUser
-from pusula.panel_perms import SATICAN, SATICAN_TALK
+from pusula.panel_perms import SATICAN, SATICAN_CALLS, SATICAN_TALK
 from pusula.web.auth import need
 
 router = APIRouter(prefix="/api/satican", dependencies=[Depends(need(SATICAN))])
@@ -196,19 +196,23 @@ def session(session_id: int) -> Any:
     return jsonable_encoder(row)
 
 
-@router.get("/arama")
+# SatıCan · Aramalar (operasyon): Gelişim'den ayrı sayfa ve yetki.
+calls_router = APIRouter(prefix="/api/satican-arama", dependencies=[Depends(need(SATICAN_CALLS))])
+
+
+@calls_router.get("")
 def call_queue() -> Any:
     """SatıCan'ın giden arama listesi: hat açık mı, durum sayıları, son kayıtlar."""
     return jsonable_encoder(satican_arama.load_queue())
 
 
-@router.get("/arama/etiketler")
+@calls_router.get("/etiketler")
 def call_tags() -> Any:
     return {"etiketler": satican_arama.lead_tags()}
 
 
-@router.post("/arama/etiket")
-def call_tag(body: TagCallBody, user: AuthUser = Depends(need(SATICAN))) -> Any:
+@calls_router.post("/etiket")
+def call_tag(body: TagCallBody, user: AuthUser = Depends(need(SATICAN_CALLS))) -> Any:
     """Zoho etiketiyle toplu arama: etiketli adaylar listeye girer, hat açıksa hemen planlanır."""
     try:
         result = satican_arama.add_tag(body.etiket.strip(), body.neden.strip(), user.email)
@@ -217,7 +221,7 @@ def call_tag(body: TagCallBody, user: AuthUser = Depends(need(SATICAN))) -> Any:
     return {**result, "gonderim": satican_arama.dispatch()}
 
 
-@router.post("/arama/iptal")
+@calls_router.post("/iptal")
 def call_cancel() -> Any:
     """Henüz gönderilmemiş (bekleyen) aramaları iptal eder."""
     return {"iptal": satican_arama.cancel_pending()}
