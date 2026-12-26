@@ -1395,7 +1395,6 @@ export interface MentorPrimPayload {
   kapandi: boolean;
   gecen_gun: number;
   ay_gunu: number;
-  atama_gunu: string | null;
   tiers: { esik: number; oran: number }[];
   team: MentorPrimTeam;
   mentors: MentorPrimRow[];

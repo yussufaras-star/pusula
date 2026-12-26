@@ -3,11 +3,12 @@
 Kural (yönetici, 27 Aralık 2026):
 - Mentorlar mentor_prim_mentors tablosunda (adlar reps'ten). Sayılan: ay içinde mentorun satıcılarından
   Rexven'e düşen siparişler (fin_platform_orders, cüzdan hareketlerinden).
-- Satıcının mentoru, mağazalarının çoğunun Store Growth Owner'ı (crm_stores). Atama ay
-  başındaki kayıttan (crm_store_daily): ay ortasındaki devir o ayın primini değiştirmez
-  (26 Aralık'ta bir yazılım testi yüzlerce mağazayı toplu devretmişti). Ay içinde açılan
-  mağaza bugünkü sahibine sayılır.
+- Satıcının mentoru, mağazalarının çoğunun Store Growth Owner'ı. Her sipariş o gün mağaza
+  kimdeyse ona sayılır (crm_store_daily): ay ortasındaki devir o günden sonrasını taşır
+  (yönetici, 27 Aralık).
 - Ekip hedefi aylık tek rakam: 2027 finansal projeksiyonu, Orta senaryo (TEAM_TARGET).
+- Alt sınır ve tavan yok: ekip hedefin ne kadar altında kalırsa kalsın her sipariş en az
+  0,02 $ kazandırır, havuz siparişle sınırsız büyür.
 - Oran ekibin hedefe oranına göre: %80 altı 0,02 $ · %80–100 0,03 $ · %100+ 0,04 $ ·
   %123+ (İyi senaryo, 2,38/1,93) 0,05 $. Oran mentorun o ayki tüm siparişine uygulanır;
   havuz = ekip siparişi × oran, yani her mentor havuzdan sipariş payı kadar alır.
@@ -18,6 +19,7 @@ Kural (yönetici, 27 Aralık 2026):
 from __future__ import annotations
 
 import calendar
+from bisect import bisect_right
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -149,44 +151,33 @@ def mentor_progress(*, orders: int, team: dict[str, Any], elapsed: int, days: in
     }
 
 
-def lock_day(conn: Any, first: date, last: date) -> date | None:
-    """Atamanın okunacağı gün: ay içindeki ilk günlük kayıt; ay kayıtlardan önceyse ilk kayıt
-    (bugünkü atama ay sonrası devirleri taşır), sonraysa son kayıt."""
-    row = conn.execute(
-        """
-        SELECT coalesce(
-            (SELECT min(day) FROM crm_store_daily WHERE org_id = %s AND day BETWEEN %s AND %s),
-            (SELECT CASE WHEN max(day) < %s THEN max(day) ELSE min(day) END FROM crm_store_daily WHERE org_id = %s))
-        """,
-        (get_org_id(), first, last, first, get_org_id()),
-    ).fetchone()
-    return row[0] if row else None
-
-
-SELLER_SQL = """
-WITH own AS (
-    SELECT s.store_id, s.rexven_id, coalesce(d.owner_name, s.owner_name) AS owner
-    FROM crm_stores s
-    LEFT JOIN crm_store_daily d ON d.org_id = s.org_id AND d.store_id = s.store_id AND d.day = %(lock)s
-    WHERE s.org_id = %(org)s
-)
-SELECT owner, count(*)::int AS stores, NULL::bigint AS seller_id
-FROM own GROUP BY owner
-UNION ALL
-SELECT mode() WITHIN GROUP (ORDER BY owner), NULL, rexven_id
-FROM own WHERE rexven_id IS NOT NULL GROUP BY rexven_id
+OWNER_SQL = """
+SELECT d.day, s.rexven_id, mode() WITHIN GROUP (ORDER BY d.owner_name)
+FROM crm_store_daily d
+JOIN crm_stores s ON s.org_id = d.org_id AND s.store_id = d.store_id
+WHERE d.org_id = %(org)s AND s.rexven_id IS NOT NULL AND d.day BETWEEN %(lo)s AND %(hi)s
+GROUP BY d.day, s.rexven_id
 """
 
+# Her sipariş ilk düştüğü güne sayılır (iptal/iade düzeltmesi aynı siparişi ikinci güne yazabiliyor).
 ORDER_SQL = """
-SELECT o.seller_id, max(ps.name),
-       count(DISTINCT o.order_id) FILTER (WHERE o.day BETWEEN %(first)s AND %(until)s)::int,
-       count(DISTINCT o.order_id) FILTER (WHERE o.day BETWEEN %(pfirst)s AND %(puntil)s)::int
-FROM fin_platform_orders o
-LEFT JOIN fin_platform_sellers ps ON ps.seller_id = o.seller_id
-WHERE o.seller_id = ANY(%(sellers)s)
-  AND (o.day BETWEEN %(first)s AND %(until)s OR o.day BETWEEN %(pfirst)s AND %(puntil)s)
-GROUP BY o.seller_id
+SELECT seller_id, first_day, count(*)::int
+FROM (
+    SELECT order_id, seller_id, min(day) AS first_day
+    FROM fin_platform_orders
+    WHERE day BETWEEN %(pfirst)s AND %(until)s AND seller_id IS NOT NULL
+    GROUP BY order_id, seller_id
+) o
+WHERE first_day BETWEEN %(first)s AND %(until)s OR first_day BETWEEN %(pfirst)s AND %(puntil)s
+GROUP BY seller_id, first_day
 """
+
+
+def owner_on(snap_days: list[date], day: date) -> date:
+    """Siparişin günü için atama kaydı: o gün ya da önceki son kayıt; kayıtlardan önceki
+    günler ilk kayda göre (günlük kayıt 9 Aralık 2026'da başladı)."""
+    i = bisect_right(snap_days, day)
+    return snap_days[i - 1] if i else snap_days[0]
 
 
 def load_mentor_prim(month: date, now: datetime) -> dict[str, Any]:
@@ -194,43 +185,66 @@ def load_mentor_prim(month: date, now: datetime) -> dict[str, Any]:
     days = month_days(first)
     last = first.replace(day=days)
     target = TEAM_TARGET.get(month_key(first))
+    org = get_org_id()
     with connect() as conn:
         mentor_rows = load_mentors(conn)
         names = {name for name, _ in mentor_rows.values()}
         scan = conn.execute("SELECT scanned_until, updated_at FROM fin_platform_scans WHERE id = 'wallets'").fetchone()
         until_data = complete_until(scan[1], scan[0]) if scan else None
-        lock = lock_day(conn, first, last)
-        store_rows = conn.execute(SELLER_SQL, {"lock": lock, "org": get_org_id()}).fetchall()
-        stores = {r[0]: r[1] for r in store_rows if r[2] is None}
-        seller_owner = {int(r[2]): r[0] for r in store_rows if r[2] is not None and r[0] in names}
         until = min(until_data, last) if until_data else None
         elapsed = (until - first).days + 1 if until and until >= first else 0
-        rows = []
-        if elapsed > 0 and seller_owner:
+        span = conn.execute("SELECT min(day), max(day) FROM crm_store_daily WHERE org_id = %s", (org,)).fetchone()
+        snap_lo, snap_hi = (span[0], span[1]) if span and span[0] else (None, None)
+        # Mağaza sayısı: ayın son verili gününde (ya da bugün) kimde.
+        store_day = min(max(until or now.date(), snap_lo), snap_hi) if snap_lo else None
+        if store_day:
+            store_rows = conn.execute(
+                "SELECT owner_name, count(*)::int FROM crm_store_daily WHERE org_id = %s AND day = %s GROUP BY 1",
+                (org, store_day),
+            ).fetchall()
+        else:
+            store_rows = conn.execute("SELECT owner_name, count(*)::int FROM crm_stores WHERE org_id = %s GROUP BY 1", (org,)).fetchall()
+        stores = {r[0]: r[1] for r in store_rows}
+        counts: dict[tuple[str, int], list[int]] = defaultdict(lambda: [0, 0])
+        seller_names: dict[int, str] = {}
+        if elapsed > 0 and snap_lo:
             # Düşen satıcılar: geçen ayın aynı günlerine göre.
             pfirst = (first - timedelta(days=1)).replace(day=1)
             puntil = pfirst.replace(day=min(elapsed, month_days(pfirst)))
-            rows = conn.execute(
-                ORDER_SQL,
-                {"first": first, "until": until, "pfirst": pfirst, "puntil": puntil, "sellers": list(seller_owner)},
-            ).fetchall()
-    per_mentor: dict[str, list[tuple[int, str | None, int, int]]] = defaultdict(list)
-    for seller_id, name, now_n, prev_n in rows:
-        per_mentor[seller_owner[int(seller_id)]].append((int(seller_id), name, int(now_n), int(prev_n)))
-    team_orders = sum(r[2] for items in per_mentor.values() for r in items)
+            clamp = {"lo": min(max(pfirst, snap_lo), snap_hi), "hi": min(max(until, snap_lo), snap_hi)}
+            owners = {(r[0], int(r[1])): r[2] for r in conn.execute(OWNER_SQL, {"org": org, **clamp}).fetchall()}
+            snap_days = sorted({d for d, _ in owners})
+            rows = conn.execute(ORDER_SQL, {"first": first, "until": until, "pfirst": pfirst, "puntil": puntil}).fetchall()
+            for seller_id, day, n in rows:
+                # Her sipariş o gün mağaza kimdeyse ona: ay ortasındaki devir o günden sonrasını taşır.
+                owner = owners.get((owner_on(snap_days, day), int(seller_id))) if snap_days else None
+                if owner in names:
+                    counts[(owner, int(seller_id))][0 if day >= first else 1] += int(n)
+            if counts:
+                seller_names = {
+                    int(r[0]): " ".join((r[1] or "").split())
+                    for r in conn.execute(
+                        "SELECT seller_id, name FROM fin_platform_sellers WHERE seller_id = ANY(%s)",
+                        (list({sid for _, sid in counts}),),
+                    ).fetchall()
+                }
+    per_mentor: dict[str, list[tuple[int, int, int]]] = defaultdict(list)
+    for (owner, seller_id), (now_n, prev_n) in counts.items():
+        per_mentor[owner].append((seller_id, now_n, prev_n))
+    team_orders = sum(r[1] for items in per_mentor.values() for r in items)
     team = team_progress(orders=team_orders, target=target, elapsed=elapsed, days=days)
     mentors = []
     for rep_id, (name, _) in mentor_rows.items():
         items = per_mentor.get(name, [])
-        falling = sorted((r for r in items if r[3] > r[2]), key=lambda r: r[2] - r[3])[:FALLING]
+        falling = sorted((r for r in items if r[2] > r[1]), key=lambda r: r[1] - r[2])[:FALLING]
         mentors.append(
             {
                 "rep_id": rep_id,
                 "name": name,
                 "magaza": stores.get(name, 0),
-                "satici": sum(1 for r in items if r[2] > 0),
-                **mentor_progress(orders=sum(r[2] for r in items), team=team, elapsed=elapsed, days=days),
-                "dusen": [{"satici": " ".join((r[1] or "").split()) or str(r[0]), "bu_ay": r[2], "gecen_ay": r[3]} for r in falling],
+                "satici": sum(1 for r in items if r[1] > 0),
+                **mentor_progress(orders=sum(r[1] for r in items), team=team, elapsed=elapsed, days=days),
+                "dusen": [{"satici": seller_names.get(r[0]) or str(r[0]), "bu_ay": r[1], "gecen_ay": r[2]} for r in falling],
             }
         )
     mentors.sort(key=lambda m: -m["siparis"])
@@ -241,7 +255,6 @@ def load_mentor_prim(month: date, now: datetime) -> dict[str, Any]:
         "kapandi": bool(until and until >= last),
         "gecen_gun": elapsed,
         "ay_gunu": days,
-        "atama_gunu": lock.isoformat() if lock else None,
         "tiers": [{"esik": round(floor * 100), "oran": rate} for floor, rate in TIERS],
         "team": team,
         "mentors": mentors,

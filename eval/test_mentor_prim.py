@@ -8,6 +8,7 @@ from pusula.mentor_prim import (
     final_text,
     mentor_progress,
     next_tier,
+    owner_on,
     rate_for,
     team_progress,
     weekly_text,
@@ -76,3 +77,12 @@ def test_texts() -> None:
     done = team_progress(orders=75000, target=72500, elapsed=30, days=30)
     m = mentor_progress(orders=23000, team=done, elapsed=30, days=30)
     assert "23.000 sipariş × 0,04 $ = **920 $**" in final_text(_payload(done, True), m)
+
+
+def test_order_goes_to_owner_of_that_day() -> None:
+    # Ay ortası devir o günden sonrasını taşır; kayıtsız gün önceki son kayda, kayıtlardan önceki gün ilk kayda.
+    snaps = [date(2026, 12, 9), date(2026, 12, 10), date(2026, 12, 12)]
+    assert owner_on(snaps, date(2026, 12, 10)) == date(2026, 12, 10)
+    assert owner_on(snaps, date(2026, 12, 11)) == date(2026, 12, 10)
+    assert owner_on(snaps, date(2026, 12, 20)) == date(2026, 12, 12)
+    assert owner_on(snaps, date(2026, 11, 3)) == date(2026, 12, 9)

@@ -124,8 +124,8 @@ export function MentorPrimPage() {
             <StatTile
               label="Veri"
               value={day(data.veri_sonu)}
-              expected={`${data.gecen_gun} / ${data.ay_gunu} gün · atama ${day(data.atama_gunu)}`}
-              title="Rexven sipariş verisinin tam olduğu son gün. Mağaza ataması ay başındaki kayıttan; ay ortasındaki devir o ayı değiştirmez."
+              expected={`${data.gecen_gun} / ${data.ay_gunu} gün`}
+              title="Rexven sipariş verisinin tam olduğu son gün"
             />
           </div>
 
@@ -206,10 +206,10 @@ export function MentorPrimPage() {
                 </div>
               )}
               <p className="muted fn-note">
-                Sayılan: mentorun mağazalarının satıcılarından ay içinde Rexven'e düşen siparişler. Satıcı, mağazalarının çoğu
-                kimdeyse onun. Ekip hedefi 2027 finansal projeksiyonundan (Orta senaryo) aylık tek rakam. Sipariş başı prim
+                Sayılan: mentorun mağazalarının satıcılarından ay içinde Rexven'e düşen siparişler. Her sipariş o gün mağaza
+                kimdeyse ona sayılır. Ekip hedefi 2027 finansal projeksiyonundan (Orta senaryo) aylık tek rakam. Sipariş başı prim
                 ekibin hedefe oranına göre (%80 altı 0,02 $ · %80–100 0,03 $ · %100 ve üstü 0,04 $ · %123 ve üstü, İyi senaryo,
-                0,05 $) ve mentorun o ayki tüm siparişine uygulanır. Mentorlar pazartesi gidişatı, ay kapanınca kesin primi Cliq'ten
+                0,05 $) ve mentorun o ayki tüm siparişine uygulanır. Alt sınır ve tavan yok. Mentorlar pazartesi gidişatı, ay kapanınca kesin primi Cliq'ten
                 alır.
               </p>
             </div>

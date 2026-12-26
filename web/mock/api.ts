@@ -560,7 +560,7 @@ export function mockApi(method: string, url: string): unknown {
     const rows: [string, number, number, number][] = [["Mert Mentor", 330, 120, 10500], ["Selin Yol", 350, 125, 8200], ["Can Rehber", 190, 75, 6400],
       ["Ada Koç", 260, 90, 5900], ["Ege Usta", 66, 16, 1800], ["Nil Destek", 72, 18, 1200]];
     return {
-      month: "2027-11-01", available: true, veri_sonu: "2027-11-15", kapandi: false, gecen_gun: 15, ay_gunu: 30, atama_gunu: "2027-11-01",
+      month: "2027-11-01", available: true, veri_sonu: "2027-11-15", kapandi: false, gecen_gun: 15, ay_gunu: 30,
       tiers: [{ esik: 123, oran: 0.05 }, { esik: 100, oran: 0.04 }, { esik: 80, oran: 0.03 }, { esik: 0, oran: 0.02 }],
       team,
       mentors: rows.map(([name, magaza, satici, siparis], i) => ({
