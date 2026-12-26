@@ -355,3 +355,15 @@ def test_card_summary_rows_skipped():
     parsed = apply_mapping(sheet, StatementMapping(date=0, description=1, amount=2))
     assert [t.amount for t in parsed.txs] == [D("-87000.00"), D("327306.01")]
     assert parsed.skipped == 1
+
+
+def test_account_statement_greeting_skipped():
+    # Destek #53: Garanti hesap dökümünün başlık cümlesi bakiyeyle birlikte giriş gibi okunuyordu
+    sheet = Sheet(header=["Tarih", "Açıklama", "Tutar"], header_index=0, rows=[
+        ["22.11.2026", "Sayın REXVEN TEKNOLOJİ ANONİM ŞİRKETİ, 22 Aralık 2026 tarihi saat itibarıyla - "
+         "tarihleri arasındaki Hesap Hareketleri bilgileriniz aşağıdaki gibidir", "1.146.128,82"],
+        ["21.12.2026", "EFT GELEN", "5.000,00"],
+    ])
+    parsed = apply_mapping(sheet, StatementMapping(date=0, description=1, amount=2))
+    assert [t.amount for t in parsed.txs] == [D("5000.00")]
+    assert parsed.skipped == 1
