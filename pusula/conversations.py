@@ -1056,7 +1056,12 @@ Puanlama ("sonar"):
   Premium önerilir ve kartla taksitlendirilebildiği söylenir; bütçe yüzünden Plus'a ya da
   Rexven dışı bir modele (dijital ürün, YouTube videoları, başka eğitim) yönlendirip bırakmak B10'da
   2 ve altıdır. Toplam sermaye paketi ve ilk ürünleri karşılamıyorsa ısrarla paket satmamak hata
-  değildir: kapanış davranışlarını (B26, B28, B29, B31) puanlama. Temsilcinin önerdiği Rexven dışı
+  değildir: kapanış davranışlarını (B26, B28, B29, B31) puanlama. Müşteri tutar söylemeden şu an bu
+  işe ayıracak bütçesi olmadığını kendi durumuyla söylediyse (ödeme gücü engeli) ve temsilcinin
+  taksit ya da Plus seçeneğinden sonra da kararını koruduysa durum aynıdır: kapanış davranışlarını
+  puanlama, taksiti "dogrusu"nda yeniden önerme. B34 yine beklenir ama yarın için değil, bütçenin
+  netleşeceği döneme bağlı bir dönüş günüdür; "dogrusu": "Bütçeniz ne zaman netleşir? O dönemde
+  sizi arayayım, hangi gün uyar?" Temsilcinin önerdiği Rexven dışı
   bir yol için sorulan "nasıl başlarım" sorusu satın alma sinyali (B26) değildir.
 - Paket önerisi (B10): yeni başlayan ya da hiç başlayamamış, eğitim ve yol gösterme isteyen
   müşteri için doğru paket Premium'dur. Temsilci böyle bir müşteriye doğrudan Premium'u önerdiyse
