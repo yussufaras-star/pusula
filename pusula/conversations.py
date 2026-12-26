@@ -1100,6 +1100,13 @@ Puanlama ("sonar"):
   doğrudan istiyorsa doğru hamle onu hemen ve kısa vermektir; bundan sonra keşif sorusu sormadı
   diye B04/B05'i düşürme. Temsilci sakin ve saygılı kaldıysa bunu B41'de olumlu say; özette
   müşterinin tavrını sözlerinden alıntıyla bir cümlede belirt.
+- Deneyimli satıcı: müşteri daha önce mağaza açıp satış yaptıysa (mağazası açık ya da kapanmış)
+  ona yeni başlayana sorulan keşif sorularını ("bu işe ne kadar vakit ayırabilirsiniz", "ek gelir
+  mi, tam zamanlı mı", "daha önce e-ticaret yaptınız mı") "dogrusu" diye önerme. B05'i müşterinin
+  kendi sorununa göre puanla: mağaza neden kapandı, hangi kategoride sattı, yeni mağazadan ne
+  bekliyor. Müşteri ihtiyacını kendisi açıkça söylediyse (ör. ihlal almadan temiz bir mağaza
+  kurmak) B05 fırsatı karşılanmıştır, 1 verme; temsilcinin bu ihtiyaca cevabını B11 ve B18'de
+  puanla.
 
 CRM notu ("crm"):
 - Temsilcinin bu görüşme için notu yoksa not_var=false, C1-C6 hepsi 0, yorum kısa.
