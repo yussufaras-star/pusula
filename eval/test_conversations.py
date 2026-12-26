@@ -517,6 +517,15 @@ def test_taksit_sayisi_karta_gore_degisir() -> None:
         assert "yalnız bu yüzden B12 hatası" in system
 
 
+def test_butcesi_olmayan_musteride_kapanis_puanlanmaz() -> None:
+    # Destek #72–74 (26 Aralık 2026): müşteri tutar söylemeden "şu an bütçem yok" dedi, taksit
+    # sunulduktan sonra da kararını korudu; kapanış puanlanmaz, B34 bütçenin netleşeceği döneme bağlı.
+    for system in (cv.ANALYSIS_SYSTEM, cv.ANALYSIS_SYSTEM_ELDE):
+        assert "Müşteri tutar söylemeden şu an bu\n  işe ayıracak bütçesi olmadığını" in system
+        assert "taksiti \"dogrusu\"nda yeniden önerme" in system
+        assert "Bütçeniz ne zaman netleşir?" in system
+
+
 def test_kart_baskasindaysa_crm_notu_beklenmez() -> None:
     """Destek #29: satıştan sonra kart başka birime geçer; temsilci nota erişemez."""
     raw = {"analiz_edilebilir": True, "musaitlik": {}, "crm": {"not_var": False},
