@@ -499,7 +499,7 @@ const ME: Me = {
 
 // Kullanıcılar ve yetkiler: uydurma ekip (gerçek kişi yok).
 const SALES_KEYS = ["satis/genel", "satis/canli", "satis/karsilastir", "satis/pano", "satis/raporlar", "satis/gorusmeler", "satis/ceo",
-  "satis/elde-tutma", "satis/elde-gorusmeler", "satis/elde-mail", "satis/satican", "satis/satican-gorus"];
+  "satis/elde-tutma", "satis/elde-gorusmeler", "satis/elde-mail", "satis/satican", "satis/satican-gorus", "satis/mentor-prim"];
 const FIN_KEYS = ["genel", "seyir", "uyarilar", "gelir", "akis", "karlilik", "projeksiyon", "bilanco", "vergi", "personel", "hesaplar"].map((t) => `finans/${t}`);
 const userRow = (email: string, full_name: string, category: string, role: "rep" | "admin", perms: string[] | null, effective: string[], extra = {}) => ({
   email, rep_id: email, full_name, category, role, perms, effective, active: true, ana: false,
@@ -553,6 +553,23 @@ export function mockApi(method: string, url: string): unknown {
         planlanan: i === 1 ? "2026-12-27T06:30:00Z" : null, conversation_id: null, hata: null, created_at: "2026-12-26T19:10:00Z",
       })),
     };
+  if (path === "/api/mentor-prim") {
+    // Uydurma mentorlar: 15 günde 34.000 sipariş, hedef 72.500.
+    const team = { siparis: 34000, hedef: 72500, tahmin_siparis: 68000, oran_hedef: 46.9, oran: 0.02, havuz: 680,
+      tahmin_oran_hedef: 93.8, tahmin_oran: 0.03, tahmin_havuz: 2040, sonraki: { esik: 100, oran: 0.04, kalan: 38500, gunluk_gereken: 2567 } };
+    const rows: [string, number, number, number][] = [["Mert Mentor", 330, 120, 10500], ["Selin Yol", 350, 125, 8200], ["Can Rehber", 190, 75, 6400],
+      ["Ada Koç", 260, 90, 5900], ["Ege Usta", 66, 16, 1800], ["Nil Destek", 72, 18, 1200]];
+    return {
+      month: "2027-11-01", available: true, veri_sonu: "2027-11-15", kapandi: false, gecen_gun: 15, ay_gunu: 30, atama_gunu: "2027-11-01",
+      tiers: [{ esik: 123, oran: 0.05 }, { esik: 100, oran: 0.04 }, { esik: 80, oran: 0.03 }, { esik: 0, oran: 0.02 }],
+      team,
+      mentors: rows.map(([name, magaza, satici, siparis], i) => ({
+        rep_id: `m${i}`, name, magaza, satici, siparis, pay: Math.round((siparis / 34000) * 1000) / 10, prim: siparis * 0.02,
+        tahmin_siparis: siparis * 2, tahmin_prim: siparis * 2 * 0.03, sonraki_prim: siparis * 2 * 0.04,
+        dusen: i < 2 ? [{ satici: "Örnek Satıcı Uzun Adlı Mağaza Sahibi", bu_ay: 40, gecen_ay: 120 }, { satici: "Deneme Satıcı", bu_ay: 12, gecen_ay: 30 }] : [],
+      })),
+    };
+  }
   if (path === "/api/satican-arama/etiketler") return { etiketler: ["Etsy eğitimi", "Amazon Eğitimi", "Düşünmek İstiyor"] };
   if (path === "/api/satican-gorus/calls" || path === "/api/satican/agent/calls")
     return {
