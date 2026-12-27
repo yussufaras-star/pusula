@@ -24,7 +24,12 @@ interface QueuePayload {
   liste: QueueRow[];
 }
 
-interface TagResult {
+interface Options {
+  durumlar: { ad: string; sayi: number }[];
+  etiketler: string[];
+}
+
+interface FilterResult {
   bulunan: number;
   eklendi: number;
   atlandi_etiket: number;
@@ -44,14 +49,14 @@ const QUEUE_LABEL: Record<QueueStatus, [string, string]> = {
 const when = (iso: string) =>
   new Date(iso).toLocaleString("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });
 
-/** Yapay zekâ satışçı > Aramalar: SatıCan'ın arayacağı liste ve etiketle toplu arama. */
+/** Yapay zekâ satışçı > Aramalar: SatıCan'ın arayacağı liste ve Lead Status / etiketle toplu arama. */
 export function SatiCanCallsPage() {
   return (
     <>
       <div className="page-head">
         <div>
           <h1>Aramalar</h1>
-          <div className="sub">SatıCan'ın giden aramaları · ücretsiz eğitim kuralı, etiketle toplu arama ve sonuçlar</div>
+          <div className="sub">SatıCan'ın giden aramaları · ücretsiz eğitim kuralı, Lead Status ve etiketle toplu arama, sonuçlar</div>
         </div>
       </div>
       <CallQueue />
@@ -61,32 +66,37 @@ export function SatiCanCallsPage() {
 
 function CallQueue() {
   const { data, error, refresh } = usePolling<QueuePayload>("/api/satican-arama", 60_000);
-  const [tags, setTags] = useState<string[] | null>(null);
+  const [options, setOptions] = useState<Options | null>(null);
+  const [status, setStatus] = useState("");
   const [tag, setTag] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
 
-  async function loadTags() {
-    if (tags) return;
+  async function loadOptions() {
+    if (options) return;
     try {
-      setTags((await api<{ etiketler: string[] }>("/api/satican-arama/etiketler")).etiketler);
+      setOptions(await api<Options>("/api/satican-arama/secenekler"));
     } catch (err) {
-      setNote(err instanceof ApiError ? err.message : "Etiketler okunamadı");
+      setNote(err instanceof ApiError ? err.message : "Seçenekler okunamadı");
     }
   }
 
-  async function addTag() {
+  async function addFilter() {
     setBusy(true);
     setNote(null);
+    const label = [status, tag ? `#${tag}` : ""].filter(Boolean).join(" · ");
     try {
-      const r = await api<TagResult>("/api/satican-arama/etiket", { method: "POST", body: JSON.stringify({ etiket: tag, neden: reason }) });
+      const r = await api<FilterResult>("/api/satican-arama/filtre", {
+        method: "POST",
+        body: JSON.stringify({ durum: status, etiket: tag, neden: reason }),
+      });
       const skipped = [
-        r.atlandi_etiket ? `${r.atlandi_etiket} "Aranmamalı / Numara Hatalı"` : "",
+        r.atlandi_etiket ? `${r.atlandi_etiket} aranmamalı ya da numarası hatalı` : "",
         r.atlandi_numara ? `${r.atlandi_numara} yurt dışı ya da bozuk numara` : "",
         r.atlandi_tekrar ? `${r.atlandi_tekrar} son 7 günde listede` : "",
       ].filter(Boolean);
-      setNote(`"${tag}" etiketinde ${r.bulunan} aday bulundu, ${r.eklendi} listeye eklendi${skipped.length ? ` · atlanan: ${skipped.join(", ")}` : ""}.`);
+      setNote(`"${label}" filtresinde ${r.bulunan} aday bulundu, ${r.eklendi} listeye eklendi${skipped.length ? ` · atlanan: ${skipped.join(", ")}` : ""}.`);
       refresh();
     } catch (err) {
       setNote(err instanceof ApiError ? err.message : "Eklenemedi");
@@ -117,7 +127,8 @@ function CallQueue() {
         <div className="card-body">
           <p className="muted">
             Ücretsiz eğitime mesai dışında kaydolan ve temsilcinin henüz aramadığı adaylar her saat listeye girer. SatıCan her gün 09:30–21:00
-            arasında arar. "Aranmamalı" ve "Numara Hatalı" etiketliler, yurt dışı numaralar ve son 7 günde listeye girenler atlanır.
+            arasında arar. "Aranmamalı" ve "Numara Hatalı" durum ya da etiketindekiler, yurt dışı numaralar ve son 7 günde listeye girenler
+            atlanır.
           </p>
           <div className="sc-queue-counts">
             {(Object.keys(QUEUE_LABEL) as QueueStatus[]).map((k) =>
@@ -138,13 +149,21 @@ function CallQueue() {
 
       <section className="card">
         <div className="card-head">
-          <h2>Etiketle toplu arama</h2>
+          <h2>Toplu arama</h2>
         </div>
         <div className="card-body">
           <div className="sc-queue-form">
-            <select className="f-input" value={tag} onFocus={loadTags} onMouseDown={loadTags} onChange={(e) => setTag(e.target.value)} aria-label="Zoho etiketi">
-              <option value="">{tags ? "Zoho etiketi seç" : "Zoho etiketi seç…"}</option>
-              {(tags ?? []).map((t) => (
+            <select className="f-input" value={status} onFocus={loadOptions} onMouseDown={loadOptions} onChange={(e) => setStatus(e.target.value)} aria-label="Lead Status">
+              <option value="">Lead Status seç</option>
+              {(options?.durumlar ?? []).map((d) => (
+                <option key={d.ad} value={d.ad}>
+                  {d.ad} ({d.sayi.toLocaleString("tr-TR")})
+                </option>
+              ))}
+            </select>
+            <select className="f-input" value={tag} onFocus={loadOptions} onMouseDown={loadOptions} onChange={(e) => setTag(e.target.value)} aria-label="Zoho etiketi">
+              <option value="">Etiket (isteğe bağlı)</option>
+              {(options?.etiketler ?? []).map((t) => (
                 <option key={t} value={t}>
                   {t}
                 </option>
@@ -157,11 +176,14 @@ function CallQueue() {
               placeholder="Arama nedeni: ör. Geçen ay Amazon e-kitabımızı indirmiştiniz."
               onChange={(e) => setReason(e.target.value)}
             />
-            <button className="btn primary" disabled={!tag || busy} onClick={addTag}>
+            <button className="btn primary" disabled={(!status && !tag) || busy} onClick={addFilter}>
               {busy ? "Ekleniyor…" : "Listeye ekle"}
             </button>
           </div>
-          <p className="muted">Arama nedeni SatıCan'ın açılışına girer: "İyi günler, ben Can, Rexven'den arıyorum. [neden] …"</p>
+          <p className="muted">
+            Lead Status seç, istersen etiketle daralt (en fazla 2.000 aday). Arama nedeni SatıCan'ın açılışına girer: "İyi günler, ben Can,
+            Rexven'den arıyorum. [neden] …"
+          </p>
           {note ? <div className="banner">{note}</div> : null}
         </div>
       </section>
@@ -190,7 +212,7 @@ function CallQueue() {
                       <td>
                         {r.ad ?? "-"} <span className="muted">· {r.telefon}</span>
                       </td>
-                      <td>{r.kaynak === "kural" ? "Ücretsiz eğitim" : r.kaynak === "etiket" ? `Etiket: ${r.etiket ?? ""}` : "Elle"}</td>
+                      <td>{r.kaynak === "kural" ? "Ücretsiz eğitim" : r.kaynak === "etiket" ? `Toplu: ${r.etiket ?? ""}` : "Elle"}</td>
                       <td>
                         <span className={`badge ${QUEUE_LABEL[r.durum][1]}`}>{QUEUE_LABEL[r.durum][0]}</span>
                       </td>

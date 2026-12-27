@@ -571,7 +571,11 @@ export function mockApi(method: string, url: string): unknown {
       })),
     };
   }
-  if (path === "/api/satican-arama/etiketler") return { etiketler: ["Etsy eğitimi", "Amazon Eğitimi", "Düşünmek İstiyor"] };
+  if (path === "/api/satican-arama/secenekler")
+    return {
+      durumlar: [{ ad: "Düşünmek İstiyor", sayi: 2004 }, { ad: "1.Arama-Ulaşılamadı", sayi: 522 }, { ad: "Satış Fırsatı", sayi: 340 }],
+      etiketler: ["Etsy eğitimi", "Amazon Eğitimi", "Kamp formu"],
+    };
   if (path === "/api/satican-gorus/calls" || path === "/api/satican/agent/calls")
     return {
       iyi: 1, orta: 2,

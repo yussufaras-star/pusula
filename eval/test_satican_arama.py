@@ -2,6 +2,8 @@
 
 from datetime import datetime
 
+import pytest
+
 from pusula import satican_arama as sa
 from pusula.metrics import TZ
 
@@ -88,3 +90,11 @@ def test_rule_leaves_morning_calls_to_team():
     assert sa.rule_candidates(conn, at(26, 19)) == ["1"]   # cumartesi akşam: yalnız mesai dışı kayıt
     assert sa.rule_candidates(conn, at(28, 22)) == []      # pazartesi gece: arama salı 09:30'a, mesaiye düşer
     assert sa.rule_candidates(conn, at(27, 8)) == ["1"]    # pazar sabahı: ekip yok
+
+
+def test_status_filter_criteria_and_skips():
+    assert sa.criteria("Düşünmek İstiyor", None) == "(Lead_Status:equals:Düşünmek İstiyor)"
+    assert sa.criteria("A (b), c", "Etsy eğitimi") == r"((Lead_Status:equals:A \(b\)\, c)and(Tag:equals:Etsy eğitimi))"
+    with pytest.raises(ValueError):
+        sa.criteria(None, None)
+    assert sa.filter_label("Satış Fırsatı", "Kamp formu") == "Satış Fırsatı · #Kamp formu"

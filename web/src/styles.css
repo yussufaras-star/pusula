@@ -7177,7 +7177,8 @@ section.ct-card .ct-manage {
 
 /* SatıCan arama listesi */
 .sc-queue-counts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
-.sc-queue-form { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.sc-queue-form { display: grid; grid-template-columns: minmax(200px, 280px) minmax(160px, 200px) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+@media (max-width: 1100px) { .sc-queue-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 @media (max-width: 720px) { .sc-queue-form { grid-template-columns: 1fr; } }
 
 /* --- mentor primi -------------------------------------------------------- */
