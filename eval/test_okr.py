@@ -314,3 +314,10 @@ def test_plan_2026_template_matches_sheet() -> None:
     ciro = next(kr for o in q4 for kr in o["krs"] if kr["metric"] == "ciro")
     assert ciro["target"] == 13_439_140 and ciro["phasing"] == [3_148_330, 5_920_740, 4_370_070]
     assert len(q4) <= okr.MAX_OBJECTIVES
+
+
+def test_sonar_rollup_team_is_all_calls() -> None:
+    out = okr.sonar_rollup([("r1", 25.0, 10, 1), ("r2", 30.0, 10, 3)])
+    assert out["r1"] == {"sonar_ort": 2.5, "sonar_iyi": 10.0}
+    assert out[okr.TEAM] == {"sonar_ort": 2.75, "sonar_iyi": 20.0}
+    assert okr.sonar_rollup([]) == {}

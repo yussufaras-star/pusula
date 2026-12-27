@@ -197,6 +197,17 @@ def period_values(year: int, quarter: int, now: datetime) -> tuple[dict[str, dic
     if end >= act_first:
         # Take'in payı paydayla (ulaşılan lead, act_first'ten beri) aynı aralıktan.
         retake(values, new_customers_by_owner(act_first, end))
+    sonar_first = max(first, okr.SONAR_START)
+    if end >= sonar_first:
+        reps = [r.rep_id for r in load_reps()]
+        sonar = cache.cached(
+            ("okr-sonar", sonar_first.isoformat(), end.isoformat(), today.isoformat()),
+            REPORT_TTL if end >= today else HISTORY_TTL,
+            lambda: okr.sonar_values(sonar_first, end, reps),
+        )
+        for owner, row in sonar.items():
+            values.setdefault(owner, {}).update(row)
+        coverage.update({"sonar_ort": sonar_first, "sonar_iyi": sonar_first})
     return values, coverage
 
 

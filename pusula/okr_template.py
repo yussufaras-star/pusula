@@ -142,7 +142,11 @@ PLAN_2027 = {
     "orta_ciro": [11_786_000, 13_707_000, 14_866_000, 17_404_000],
     "iyi_ciro": [14_144_000, 16_448_000, 17_839_000, 20_884_000],
     "lead": [2300, 2800, 2800, 2800],
+    # SONAR-41 ortalaması (5 üzerinden): 2026 Q4 ekip 2,46, 3,5+ görüşme payı %1,1.
+    "sonar": [2.52, 2.58, 2.64, 2.70],
 }
+SONAR_2026 = 2.46
+SONAR_GOOD_2026 = 1.1
 
 
 def _n(v: float) -> str:
@@ -159,7 +163,14 @@ def _quarter_krs(q: int, scenario: str) -> list[dict[str, Any]]:
     if scenario == "orta":
         lead = PLAN_2027["lead"][q - 1]
         krs.append({**_kr(f"{_n(3 * lead)} lead gelir (ayda {_n(lead)})", "gelen_lead", 0, 3 * lead, "adet"), "phasing": [lead] * 3})
+        sonar = PLAN_2027["sonar"][q - 1]
+        prev = PLAN_2027["sonar"][q - 2] if q > 1 else SONAR_2026
+        krs.append(_kr(f"SONAR-41 ortalaması {_dec(prev)} → {_dec(sonar)}", "sonar_ort", prev, sonar, "sayi"))
     return krs
+
+
+def _dec(v: float) -> str:
+    return f"{v:.2f}".replace(".", ",")
 
 
 def _year_2027() -> list[dict[str, Any]]:
@@ -197,6 +208,18 @@ def _year_2027() -> list[dict[str, Any]]:
             "krs": [
                 {**_kr(f"{_n(lead_year)} lead gelir", "gelen_lead", 0, lead_year, "adet"), "phasing": months("lead")},
                 _kr("SatıCan yeni lead'lerin %100'üne ilk gün ulaşır", None, 0, 100, "yuzde"),
+            ],
+        },
+        {
+            "key": "y_kalite", "quarter": 0, "kind": "taahhut", "status": active,
+            "title": "Büyürken kaliteyi yükselt: her görüşme daha iyi",
+            "description": (
+                "2026 Q4: SONAR-41 ortalaması 2,46 / 5, 3,5 ve üstü puanlı görüşme %1,1 (Ağustos–Aralık 2.058 analizli arama). "
+                "Daha çok lead gelirken görüşme kalitesi düşmemeli; puanlar panoda otomatik ölçülür."
+            ),
+            "krs": [
+                _kr(f"SONAR-41 ortalaması {_dec(SONAR_2026)} → {_dec(PLAN_2027['sonar'][-1])}", "sonar_ort", SONAR_2026, PLAN_2027["sonar"][-1], "sayi"),
+                _kr("3,5+ puanlı görüşme payı %1,1'den %10'a", "sonar_iyi", SONAR_GOOD_2026, 10, "yuzde"),
             ],
         },
         {
