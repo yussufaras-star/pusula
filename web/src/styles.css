@@ -7179,3 +7179,22 @@ section.ct-card .ct-manage {
 .sc-queue-counts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
 .sc-queue-form { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
 @media (max-width: 720px) { .sc-queue-form { grid-template-columns: 1fr; } }
+
+/* --- mentor primi -------------------------------------------------------- */
+
+.mp-advice {
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border-left: 3px solid var(--series-1);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.mp-board tr.clickable {
+  cursor: pointer;
+}
+
+.mp-board .cm-bar {
+  margin-bottom: 26px;
+}

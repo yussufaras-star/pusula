@@ -19,7 +19,7 @@ from collections.abc import Iterable
 
 # Satış operasyonu iki kısım: müşteri edinme (satış ekibi) ve müşteriyi elde
 # tutma (satış sonrası: Nihat, Burcu). Anahtarlar ikisinde de "satis/".
-SALES_TABS = ("genel", "canli", "karsilastir", "pano", "raporlar", "gorusmeler", "ceo", "elde-tutma", "elde-gorusmeler", "elde-mail", "satican", "satican-gorus", "satican-arama")
+SALES_TABS = ("genel", "canli", "karsilastir", "pano", "raporlar", "gorusmeler", "ceo", "elde-tutma", "elde-gorusmeler", "elde-mail", "satican", "satican-gorus", "satican-arama", "mentor-prim")
 FINANCE_TABS = ("genel", "seyir", "uyarilar", "gelir", "akis", "karlilik", "projeksiyon", "bilanco", "vergi", "personel", "hesaplar")
 USERS = "kullanicilar"
 FULL = "*"
@@ -37,7 +37,9 @@ SATICAN = "satis/satican"
 SATICAN_TALK = "satis/satican-gorus"
 # SatıCan'ın giden aramaları (operasyon): arama listesi, etiketle toplu arama. Yönetici yetkisiyle.
 SATICAN_CALLS = "satis/satican-arama"
-REP_TABS = SALES - {SALES_OVERVIEW, "satis/ceo", "satis/elde-tutma", RETENTION_CALLS, "satis/elde-mail", SATICAN, SATICAN_TALK, SATICAN_CALLS}
+# Mentor primi: mentorların sipariş primi ve ödeme tablosu. Yönetici yetkisiyle; mentorlar Cliq'ten alır.
+MENTOR_PRIM = "satis/mentor-prim"
+REP_TABS = SALES - {SALES_OVERVIEW, "satis/ceo", "satis/elde-tutma", RETENTION_CALLS, "satis/elde-mail", SATICAN, SATICAN_TALK, SATICAN_CALLS, MENTOR_PRIM}
 # Temsilciye kişi kişi açılabilen ek sekmeler: ekip verisi göstermez, temsilci yine yalnız kendi verisini görür.
 REP_EXTRA = frozenset({SATICAN_TALK})
 

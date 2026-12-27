@@ -12,6 +12,7 @@ import { ConversationsPage } from "./pages/Conversations";
 import { LivePage } from "./pages/Live";
 import { LoginPage } from "./pages/Login";
 import { MailPage } from "./pages/Mail";
+import { MentorPrimPage } from "./pages/MentorPrim";
 import { ReportsPage } from "./pages/Reports";
 import { RetentionPage } from "./pages/Retention";
 import { SalesOverviewPage } from "./pages/SalesOverview";
@@ -393,6 +394,8 @@ export function App() {
             <BoardPage me={me} />
           ) : route === "elde-gorusmeler" ? (
             <ConversationsPage me={me} team="elde" />
+          ) : route === "mentor-prim" ? (
+            <MentorPrimPage />
           ) : route === "elde-mail" ? (
             <MailPage />
           ) : route === "satican" ? (

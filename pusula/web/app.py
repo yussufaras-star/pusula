@@ -87,6 +87,7 @@ from pusula.web.finance import cron_router as finance_cron_router
 from pusula.web.finance import oauth_router as finance_oauth_router
 from pusula.web.mail import oauth_router as mail_oauth_router
 from pusula.web.mail import router as mail_router
+from pusula.web.mentor_prim import router as mentor_prim_router
 from pusula.web.finance import router as finance_router
 from pusula.web.okr import router as okr_router
 from pusula.web.reports import build_reports, selected_rep
@@ -129,6 +130,7 @@ app.include_router(satican_router)
 app.include_router(satican_talk_router)
 app.include_router(satican_calls_router)
 app.include_router(satican_arac_router)
+app.include_router(mentor_prim_router)
 
 
 class LoginBody(BaseModel):

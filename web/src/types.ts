@@ -1358,3 +1358,43 @@ export interface ContestAdminPayload {
   en_fazla: number;
   temsilciler: RepRef[];
 }
+
+// --- Mentor primi (/api/mentor-prim) ---
+
+export interface MentorPrimTeam {
+  siparis: number;
+  mentor_siparis: number;
+  hedef: number | null;
+  esikler: { esik: number; oran: number }[];
+  tahmin_siparis: number;
+  oran: number | null;
+  havuz: number | null;
+  tahmin_oran: number | null;
+  tahmin_havuz: number | null;
+  sonraki: { esik: number; oran: number; kalan: number; gunluk_gereken: number | null } | null;
+}
+
+export interface MentorPrimRow {
+  rep_id: string;
+  name: string;
+  magaza: number;
+  satici: number;
+  siparis: number;
+  pay: number;
+  prim: number | null;
+  tahmin_siparis: number;
+  tahmin_prim: number | null;
+  sonraki_prim: number | null;
+  dusen: { satici: string; bu_ay: number; gecen_ay: number }[];
+}
+
+export interface MentorPrimPayload {
+  month: string;
+  available: boolean;
+  veri_sonu: string | null;
+  kapandi: boolean;
+  gecen_gun: number;
+  ay_gunu: number;
+  team: MentorPrimTeam;
+  mentors: MentorPrimRow[];
+}
