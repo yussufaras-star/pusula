@@ -1363,12 +1363,12 @@ export interface ContestAdminPayload {
 
 export interface MentorPrimTeam {
   siparis: number;
+  mentor_siparis: number;
   hedef: number | null;
+  esikler: { esik: number; oran: number }[];
   tahmin_siparis: number;
-  oran_hedef: number | null;
   oran: number | null;
   havuz: number | null;
-  tahmin_oran_hedef: number | null;
   tahmin_oran: number | null;
   tahmin_havuz: number | null;
   sonraki: { esik: number; oran: number; kalan: number; gunluk_gereken: number | null } | null;
@@ -1395,7 +1395,6 @@ export interface MentorPrimPayload {
   kapandi: boolean;
   gecen_gun: number;
   ay_gunu: number;
-  tiers: { esik: number; oran: number }[];
   team: MentorPrimTeam;
   mentors: MentorPrimRow[];
 }

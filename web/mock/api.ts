@@ -554,14 +554,15 @@ export function mockApi(method: string, url: string): unknown {
       })),
     };
   if (path === "/api/mentor-prim") {
-    // Uydurma mentorlar: 15 günde 34.000 sipariş, hedef 72.500.
-    const team = { siparis: 34000, hedef: 72500, tahmin_siparis: 68000, oran_hedef: 46.9, oran: 0.02, havuz: 680,
-      tahmin_oran_hedef: 93.8, tahmin_oran: 0.03, tahmin_havuz: 2040, sonraki: { esik: 100, oran: 0.04, kalan: 38500, gunluk_gereken: 2567 } };
+    // Uydurma mentorlar: 15 günde Rexven 66.000 sipariş (hedef 143.000), mentorlar 34.000.
+    const team = { siparis: 66000, mentor_siparis: 34000, hedef: 143000,
+      esikler: [{ esik: 114500, oran: 0.03 }, { esik: 143000, oran: 0.04 }, { esik: 176000, oran: 0.05 }],
+      tahmin_siparis: 132000, oran: 0.02, havuz: 680, tahmin_oran: 0.03, tahmin_havuz: 2040,
+      sonraki: { esik: 143000, oran: 0.04, kalan: 77000, gunluk_gereken: 5133 } };
     const rows: [string, number, number, number][] = [["Mert Mentor", 330, 120, 10500], ["Selin Yol", 350, 125, 8200], ["Can Rehber", 190, 75, 6400],
       ["Ada Koç", 260, 90, 5900], ["Ege Usta", 66, 16, 1800], ["Nil Destek", 72, 18, 1200]];
     return {
       month: "2027-11-01", available: true, veri_sonu: "2027-11-15", kapandi: false, gecen_gun: 15, ay_gunu: 30,
-      tiers: [{ esik: 123, oran: 0.05 }, { esik: 100, oran: 0.04 }, { esik: 80, oran: 0.03 }, { esik: 0, oran: 0.02 }],
       team,
       mentors: rows.map(([name, magaza, satici, siparis], i) => ({
         rep_id: `m${i}`, name, magaza, satici, siparis, pay: Math.round((siparis / 34000) * 1000) / 10, prim: siparis * 0.02,

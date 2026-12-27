@@ -1,4 +1,4 @@
-"""Mentor prim havuzu: mentorların mağazalarından çıkan Rexven siparişi × ekip kademesi.
+"""Mentor prim havuzu: mentorların mağazalarından çıkan Rexven siparişi × şirket kademesi.
 
 Kural (yönetici, 27 Aralık 2026):
 - Mentorlar mentor_prim_mentors tablosunda (adlar reps'ten). Sayılan: ay içinde mentorun satıcılarından
@@ -6,12 +6,13 @@ Kural (yönetici, 27 Aralık 2026):
 - Satıcının mentoru, mağazalarının çoğunun Store Growth Owner'ı. Her sipariş o gün mağaza
   kimdeyse ona sayılır (crm_store_daily): ay ortasındaki devir o günden sonrasını taşır
   (yönetici, 27 Aralık).
-- Ekip hedefi aylık tek rakam: 2027 finansal projeksiyonu, Orta senaryo (TEAM_TARGET).
-- Alt sınır ve tavan yok: ekip hedefin ne kadar altında kalırsa kalsın her sipariş en az
-  0,02 $ kazandırır, havuz siparişle sınırsız büyür.
-- Oran ekibin hedefe oranına göre: %80 altı 0,02 $ · %80–100 0,03 $ · %100+ 0,04 $ ·
-  %123+ (İyi senaryo, 2,38/1,93) 0,05 $. Oran mentorun o ayki tüm siparişine uygulanır;
-  havuz = ekip siparişi × oran, yani her mentor havuzdan sipariş payı kadar alır.
+- Kademe şirketin o ayki toplam Rexven siparişine göre (yönetici: ekip hedefi = şirket
+  hedefi). Her ay üç sipariş eşiği yazılır, yüzde hesaplatılmaz: eşik altı 0,02 $ ·
+  alt eşik 0,03 $ · hedef 0,04 $ · üst eşik 0,05 $ (COMPANY_TARGET: 2027 finansal
+  projeksiyonu Orta senaryo; alt = hedefin %80'i, üst = İyi senaryo 2,38/1,93; 500'e yuvarlı).
+- Oran mentorun o ayki tüm siparişine uygulanır; havuz = mentorların siparişi × oran.
+- Alt sınır ve tavan yok: şirket ne kadar geride kalırsa kalsın her sipariş en az 0,02 $
+  kazandırır, havuz siparişle sınırsız büyür.
 - Geçen yılla kişisel kıyas yok (yönetici: karmaşık ve yanıltıcı).
 - Tahmin: verinin tam olduğu son güne kadarki günlük hız × ayın gün sayısı.
 """
@@ -53,28 +54,36 @@ def load_mentors(conn: Any) -> dict[str, tuple[str, str]]:
     return {str(r[0]): (str(r[1]), str(r[2]).strip()) for r in rows}
 
 
-# 2027 Orta senaryo aylık ürün (Shopify dahil) × mentor payı (Kasım 2026'da siparişlerin
-# %50,6'sı) ÷ sipariş başı ürün (1,456); yüze yuvarlı. Kaynak: "2027 finansal projeksiyon".
-TEAM_TARGET: dict[str, int] = {
-    "2027-01": 31200, "2027-02": 29800, "2027-03": 32900, "2027-04": 31000,
-    "2027-05": 36500, "2027-06": 51900, "2027-07": 36800, "2027-08": 42400,
-    "2027-09": 45000, "2027-10": 43500, "2027-11": 72500, "2027-12": 88000,
+# Şirketin aylık sipariş hedefi: 2027 Orta senaryo aylık ürün (Shopify dahil) ÷ sipariş
+# başı ürün (1,456, Kasım 2026); bine yuvarlı. Kaynak: "2027 finansal projeksiyon".
+COMPANY_TARGET: dict[str, int] = {
+    "2027-01": 62000, "2027-02": 59000, "2027-03": 65000, "2027-04": 61000,
+    "2027-05": 72000, "2027-06": 102000, "2027-07": 73000, "2027-08": 84000,
+    "2027-09": 89000, "2027-10": 86000, "2027-11": 143000, "2027-12": 174000,
 }
-
-# (hedefe oran alt sınırı, sipariş başı $) büyükten küçüğe.
-TIERS: tuple[tuple[float, float], ...] = ((1.23, 0.05), (1.0, 0.04), (0.8, 0.03), (0.0, 0.02))
+# Hedefe göre alt ve üst eşik çarpanı, sipariş başı $ (alt eşik altı, alt, hedef, üst).
+LOW, HIGH = 0.8, 1.23
+RATES = (0.02, 0.03, 0.04, 0.05)
 # En çok düşen satıcılar listesi (mentor başına).
 FALLING = 5
 
 
-def rate_for(ratio: float) -> float:
-    return next(rate for floor, rate in TIERS if ratio >= floor)
+def _r500(v: float) -> int:
+    return int(round(v / 500) * 500)
 
 
-def next_tier(ratio: float) -> tuple[float, float] | None:
+def steps(target: int) -> list[tuple[int, float]]:
+    """Ayın kademeleri (en az şirket siparişi, sipariş başı $), küçükten büyüğe."""
+    return [(0, RATES[0]), (_r500(target * LOW), RATES[1]), (target, RATES[2]), (_r500(target * HIGH), RATES[3])]
+
+
+def rate_for(orders: float, tiers: list[tuple[int, float]]) -> float:
+    return [rate for floor, rate in tiers if orders >= floor][-1]
+
+
+def next_tier(orders: float, tiers: list[tuple[int, float]]) -> tuple[int, float] | None:
     """Bir üst kademe (eşik, oran); en üsttaysa None."""
-    above = [t for t in TIERS if t[0] > ratio]
-    return above[-1] if above else None
+    return next(((floor, rate) for floor, rate in tiers if floor > orders), None)
 
 
 def month_key(month: date) -> str:
@@ -93,41 +102,41 @@ def complete_until(scanned_at: datetime | None, scanned_until: date | None) -> d
     return min(scanned_at.astimezone(TZ).date(), scanned_until) - timedelta(days=1)
 
 
-def team_progress(*, orders: int, target: int | None, elapsed: int, days: int) -> dict[str, Any]:
-    """Saf: ekibin bu ayki kademesi, havuzu, ay sonu tahmini ve sonraki kademe."""
-    f_orders = orders / elapsed * days if 0 < elapsed < days else float(orders)
+def team_progress(*, orders: int, mentor_orders: int, target: int | None, elapsed: int, days: int) -> dict[str, Any]:
+    """Saf: şirket siparişine göre kademe, mentorların havuzu, ay sonu tahmini ve sonraki kademe."""
+    pace = days / elapsed if 0 < elapsed < days else 1.0
+    f_orders, f_mentor = orders * pace, mentor_orders * pace
     out: dict[str, Any] = {
         "siparis": orders,
+        "mentor_siparis": mentor_orders,
         "hedef": target,
+        "esikler": [],
         "tahmin_siparis": round(f_orders),
-        "oran_hedef": None,
         "oran": None,
         "havuz": None,
-        "tahmin_oran_hedef": None,
         "tahmin_oran": None,
         "tahmin_havuz": None,
         "sonraki": None,
     }
     if not target:
         return out
-    ratio, f_ratio = orders / target, f_orders / target
-    rate, f_rate = rate_for(ratio), rate_for(f_ratio)
+    tiers = steps(target)
+    rate, f_rate = rate_for(orders, tiers), rate_for(f_orders, tiers)
     out.update(
-        oran_hedef=round(ratio * 100, 1),
+        esikler=[{"esik": floor, "oran": r} for floor, r in tiers if floor],
         oran=rate,
-        havuz=round(orders * rate, 2),
-        tahmin_oran_hedef=round(f_ratio * 100, 1),
+        havuz=round(mentor_orders * rate, 2),
         tahmin_oran=f_rate,
-        tahmin_havuz=round(f_orders * f_rate, 2),
+        tahmin_havuz=round(f_mentor * f_rate, 2),
     )
     # Sonraki kademe tahmine göre: tahmin zaten oradaysa bir üstü hedeflenir.
-    nxt = next_tier(f_ratio)
+    nxt = next_tier(f_orders, tiers)
     if nxt:
         floor, nrate = nxt
-        need = max(round(floor * target) - orders, 0)
+        need = max(floor - orders, 0)
         remaining = days - elapsed
         out["sonraki"] = {
-            "esik": round(floor * 100),
+            "esik": floor,
             "oran": nrate,
             "kalan": need,
             "gunluk_gereken": round(need / remaining) if remaining > 0 else None,
@@ -136,17 +145,17 @@ def team_progress(*, orders: int, target: int | None, elapsed: int, days: int) -
 
 
 def mentor_progress(*, orders: int, team: dict[str, Any], elapsed: int, days: int) -> dict[str, Any]:
-    """Saf: mentorun primi (kendi siparişi × ekip oranı) ve tahmini."""
+    """Saf: mentorun primi (kendi siparişi × şirket kademesinin oranı) ve tahmini."""
     f_orders = orders / elapsed * days if 0 < elapsed < days else float(orders)
     rate, f_rate = team["oran"], team["tahmin_oran"]
     nxt = team["sonraki"]
     return {
         "siparis": orders,
-        "pay": round(orders / team["siparis"] * 100, 1) if team["siparis"] else 0.0,
+        "pay": round(orders / team["mentor_siparis"] * 100, 1) if team["mentor_siparis"] else 0.0,
         "prim": round(orders * rate, 2) if rate is not None else None,
         "tahmin_siparis": round(f_orders),
         "tahmin_prim": round(f_orders * f_rate, 2) if f_rate is not None else None,
-        # Ekip bir üst kademeye çıkarsa bu tahminle prim.
+        # Şirket bir üst kademeye çıkarsa bu tahminle prim.
         "sonraki_prim": round(f_orders * nxt["oran"], 2) if nxt else None,
     }
 
@@ -165,7 +174,7 @@ SELECT seller_id, first_day, count(*)::int
 FROM (
     SELECT order_id, seller_id, min(day) AS first_day
     FROM fin_platform_orders
-    WHERE day BETWEEN %(pfirst)s AND %(until)s AND seller_id IS NOT NULL
+    WHERE day BETWEEN %(pfirst)s AND %(until)s
     GROUP BY order_id, seller_id
 ) o
 WHERE first_day BETWEEN %(first)s AND %(until)s OR first_day BETWEEN %(pfirst)s AND %(puntil)s
@@ -184,7 +193,7 @@ def load_mentor_prim(month: date, now: datetime) -> dict[str, Any]:
     first = month.replace(day=1)
     days = month_days(first)
     last = first.replace(day=days)
-    target = TEAM_TARGET.get(month_key(first))
+    target = COMPANY_TARGET.get(month_key(first))
     org = get_org_id()
     with connect() as conn:
         mentor_rows = load_mentors(conn)
@@ -206,6 +215,7 @@ def load_mentor_prim(month: date, now: datetime) -> dict[str, Any]:
             store_rows = conn.execute("SELECT owner_name, count(*)::int FROM crm_stores WHERE org_id = %s GROUP BY 1", (org,)).fetchall()
         stores = {r[0]: r[1] for r in store_rows}
         counts: dict[tuple[str, int], list[int]] = defaultdict(lambda: [0, 0])
+        company = 0
         seller_names: dict[int, str] = {}
         if elapsed > 0 and snap_lo:
             # Düşen satıcılar: geçen ayın aynı günlerine göre.
@@ -216,6 +226,10 @@ def load_mentor_prim(month: date, now: datetime) -> dict[str, Any]:
             snap_days = sorted({d for d, _ in owners})
             rows = conn.execute(ORDER_SQL, {"first": first, "until": until, "pfirst": pfirst, "puntil": puntil}).fetchall()
             for seller_id, day, n in rows:
+                if day >= first:
+                    company += int(n)
+                if seller_id is None:
+                    continue
                 # Her sipariş o gün mağaza kimdeyse ona: ay ortasındaki devir o günden sonrasını taşır.
                 owner = owners.get((owner_on(snap_days, day), int(seller_id))) if snap_days else None
                 if owner in names:
@@ -231,8 +245,8 @@ def load_mentor_prim(month: date, now: datetime) -> dict[str, Any]:
     per_mentor: dict[str, list[tuple[int, int, int]]] = defaultdict(list)
     for (owner, seller_id), (now_n, prev_n) in counts.items():
         per_mentor[owner].append((seller_id, now_n, prev_n))
-    team_orders = sum(r[1] for items in per_mentor.values() for r in items)
-    team = team_progress(orders=team_orders, target=target, elapsed=elapsed, days=days)
+    mentor_orders = sum(r[1] for items in per_mentor.values() for r in items)
+    team = team_progress(orders=company, mentor_orders=mentor_orders, target=target, elapsed=elapsed, days=days)
     mentors = []
     for rep_id, (name, _) in mentor_rows.items():
         items = per_mentor.get(name, [])
@@ -255,7 +269,6 @@ def load_mentor_prim(month: date, now: datetime) -> dict[str, Any]:
         "kapandi": bool(until and until >= last),
         "gecen_gun": elapsed,
         "ay_gunu": days,
-        "tiers": [{"esik": round(floor * 100), "oran": rate} for floor, rate in TIERS],
         "team": team,
         "mentors": mentors,
     }
@@ -283,22 +296,27 @@ def _day(iso: str) -> str:
     return f"{d.day} {_AY[d.month - 1]}"
 
 
+def tiers_line(t: dict[str, Any]) -> str:
+    """"49.500 → 0,03 $ · 62.000 → 0,04 $ · 76.500 → 0,05 $" (altı 0,02 $)."""
+    return " · ".join(f"{_n(e['esik'])} → {_rate(e['oran'])}" for e in t["esikler"]) + f" (altı {_rate(RATES[0])})"
+
+
 def weekly_text(data: dict[str, Any], mentor: dict[str, Any]) -> str:
     """Pazartesi gidişat mesajı (ay içinde, tahminli)."""
     t = data["team"]
     month = date.fromisoformat(data["month"])
     lines = [
         f"**Mentor primi · {_AY[month.month - 1]} {month.year}** (veri {_day(data['veri_sonu'])} sonuna kadar)",
-        f"Ekip: {_n(t['siparis'])} / {_n(t['hedef'])} sipariş (%{t['oran_hedef']:.0f}). "
-        f"Bu hızla ay sonu ~{_n(t['tahmin_siparis'])} (%{t['tahmin_oran_hedef']:.0f}) → sipariş başı {_rate(t['tahmin_oran'])}.",
+        f"Bu ayın kademeleri, Rexven toplam siparişi: {tiers_line(t)}",
+        f"Rexven şu an {_n(t['siparis'])} sipariş. Bu hızla ay sonu ~{_n(t['tahmin_siparis'])} → sipariş başı {_rate(t['tahmin_oran'])}.",
         f"Sen: {_n(mentor['siparis'])} sipariş, ay sonu tahminin ~{_n(mentor['tahmin_siparis'])}.",
         f"Tahmini primin: **{_usd(mentor['tahmin_prim'])}**.",
     ]
     nxt = t["sonraki"]
     if nxt and mentor["sonraki_prim"] is not None:
         lines.append(
-            f"Ekip %{nxt['esik']} kademesine çıkarsa ({_rate(nxt['oran'])}): {_usd(mentor['sonraki_prim'])}. "
-            f"Bunun için ekibe {_n(nxt['kalan'])} sipariş kaldı"
+            f"Rexven {_n(nxt['esik'])} siparişe çıkarsa ({_rate(nxt['oran'])}): {_usd(mentor['sonraki_prim'])}. "
+            f"Bunun için {_n(nxt['kalan'])} sipariş kaldı"
             + (f", günde ~{_n(nxt['gunluk_gereken'])}." if nxt["gunluk_gereken"] else ".")
         )
     if mentor["dusen"]:
@@ -314,7 +332,7 @@ def final_text(data: dict[str, Any], mentor: dict[str, Any]) -> str:
     return "\n".join(
         [
             f"**{_AY[month.month - 1]} {month.year} mentor primin kesinleşti**",
-            f"Ekip: {_n(t['siparis'])} / {_n(t['hedef'])} sipariş (%{t['oran_hedef']:.0f}) → sipariş başı {_rate(t['oran'])}.",
+            f"Rexven ay sonunda {_n(t['siparis'])} sipariş ({tiers_line(t)}) → sipariş başı {_rate(t['oran'])}.",
             f"Sen: {_n(mentor['siparis'])} sipariş × {_rate(t['oran'])} = **{_usd(mentor['prim'])}**.",
             "Prim maaşla birlikte ödenir.",
         ]
@@ -327,7 +345,7 @@ def summary_text(data: dict[str, Any]) -> str:
     month = date.fromisoformat(data["month"])
     lines = [
         f"**{_AY[month.month - 1]} {month.year} mentor primi (ödeme)**",
-        f"Ekip {_n(t['siparis'])} / {_n(t['hedef'])} sipariş (%{t['oran_hedef']:.0f}) → {_rate(t['oran'])} · havuz {_usd(t['havuz'])}",
+        f"Rexven {_n(t['siparis'])} sipariş → {_rate(t['oran'])} · mentorlar {_n(t['mentor_siparis'])} sipariş · toplam {_usd(t['havuz'])}",
     ]
     lines += [f"• {m['name']}: {_n(m['siparis'])} sipariş → {_usd(m['prim'])}" for m in data["mentors"]]
     return "\n".join(lines)

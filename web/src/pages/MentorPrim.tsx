@@ -21,38 +21,40 @@ function shift(month: string, by: number): string {
   return d.toISOString().slice(0, 7);
 }
 
-/** Ekibin hedefe oranı çubuğu: kademe eşikleri (%80 / %100 / %123), gerçekleşen ve ay sonu tahmini. */
-function TeamBar({ team, tiers, closed }: { team: MentorPrimTeam; tiers: MentorPrimPayload["tiers"]; closed: boolean }) {
-  const now = team.oran_hedef ?? 0;
-  const forecast = team.tahmin_oran_hedef ?? 0;
-  const max = Math.max(140, now + 5);
+const tiersText = (t: MentorPrimTeam) =>
+  t.esikler.length
+    ? `${t.esikler.map((e) => `${int(e.esik)} → ${rate(e.oran)}`).join(" · ")} (altı 0,02 $)`
+    : "";
+
+/** Rexven siparişi çubuğu: ayın sipariş eşikleri, gerçekleşen ve ay sonu tahmini. */
+function TeamBar({ team, closed }: { team: MentorPrimTeam; closed: boolean }) {
+  const top = team.esikler[team.esikler.length - 1]?.esik ?? 1;
+  const max = Math.max(top * 1.15, team.siparis * 1.05);
   const x = (v: number) => `${Math.min(v / max, 1) * 100}%`;
   return (
-    <div className="cm-bar" title={`Hedefe göre %${num(now)}${closed ? "" : ` · ay sonu tahmini %${num(forecast)}`}`}>
-      <div className="cm-fill" style={{ width: x(now) }} />
-      {tiers
-        .filter((t) => t.esik > 0)
-        .map((t) => (
-          <div key={t.esik} className="cm-tick" style={{ left: x(t.esik) }}>
-            <span>
-              %{t.esik} → {rate(t.oran)}
-            </span>
-          </div>
-        ))}
-      {!closed && forecast > now ? <div className="cm-forecast" style={{ left: x(forecast) }} /> : null}
+    <div className="cm-bar" title={`${int(team.siparis)} sipariş${closed ? "" : ` · ay sonu tahmini ${int(team.tahmin_siparis)}`}`}>
+      <div className="cm-fill" style={{ width: x(team.siparis) }} />
+      {team.esikler.map((e) => (
+        <div key={e.esik} className="cm-tick" style={{ left: x(e.esik) }}>
+          <span>
+            {int(e.esik)} → {rate(e.oran)}
+          </span>
+        </div>
+      ))}
+      {!closed && team.tahmin_siparis > team.siparis ? <div className="cm-forecast" style={{ left: x(team.tahmin_siparis) }} /> : null}
     </div>
   );
 }
 
-/** Yön gösteren tek cümle: ekip nerede bitecek, bir üst kademe için ne gerekiyor. */
+/** Yön gösteren tek cümle: Rexven ay sonunda hangi kademede, bir üst kademe için ne gerekiyor. */
 function advice(data: MentorPrimPayload): string {
   const t = data.team;
   if (t.hedef === null) return "";
-  if (data.kapandi) return `Ay kapandı: ekip hedefe göre %${num(t.oran_hedef)}, sipariş başı ${rate(t.oran)} · toplam prim ${usd(t.havuz)}.`;
-  const parts = [`Bu hızla ay sonu: hedefe göre %${num(t.tahmin_oran_hedef)}, sipariş başı ${rate(t.tahmin_oran)}.`];
+  if (data.kapandi) return `Ay kapandı: Rexven ${int(t.siparis)} sipariş, sipariş başı ${rate(t.oran)} · toplam prim ${usd(t.havuz)}.`;
+  const parts = [`Bu ayın kademeleri: ${tiersText(t)}.`, `Bu hızla Rexven ay sonunda ~${int(t.tahmin_siparis)} sipariş, sipariş başı ${rate(t.tahmin_oran)}.`];
   if (t.sonraki) {
     parts.push(
-      `%${t.sonraki.esik} kademesi (${rate(t.sonraki.oran)}) için ekibe ${int(t.sonraki.kalan)} sipariş kaldı` +
+      `${int(t.sonraki.esik)} (${rate(t.sonraki.oran)}) için ${int(t.sonraki.kalan)} sipariş kaldı` +
         (t.sonraki.gunluk_gereken ? `, günde ~${int(t.sonraki.gunluk_gereken)}.` : "."),
     );
   }
@@ -76,7 +78,7 @@ export function MentorPrimPage() {
         <div>
           <h1>Mentor primi</h1>
           <div className="sub">
-            Mentorların mağazalarından çıkan Rexven siparişi × ekip kademesi · ekip hedefi 2027 projeksiyonunun Orta senaryosu
+            Mentorların mağazalarından çıkan Rexven siparişi × şirket kademesi · kademe Rexven'in o ayki toplam siparişine göre
           </div>
         </div>
         <div className="chips" role="group" aria-label="Ay">
@@ -97,29 +99,29 @@ export function MentorPrimPage() {
       {data && t ? (
         <>
           {t.hedef === null ? (
-            <div className="banner">Bu ay için ekip hedefi yok: prim Ocak 2027'de başlıyor. Aşağıda yalnız sipariş adetleri var.</div>
+            <div className="banner">Bu ay için şirket hedefi yok: prim Ocak 2027'de başlıyor. Aşağıda yalnız sipariş adetleri var.</div>
           ) : (
             <p className="mp-advice">{advice(data)}</p>
           )}
           <div className="tiles four">
             <StatTile
-              label="Ekip siparişi"
+              label="Rexven siparişi"
               value={int(t.siparis)}
-              unit={t.hedef ? `/ ${int(t.hedef)}` : undefined}
-              expected={t.hedef ? `hedefe göre %${num(t.oran_hedef)}${closed ? "" : ` · tahmin ${int(t.tahmin_siparis)}`}` : `tahmin ${int(t.tahmin_siparis)}`}
-              title="Mentorların mağazalarından bu ay Rexven'e düşen sipariş (verinin tam olduğu güne kadar)"
+              unit={t.hedef ? `/ ${int(t.hedef)} hedef` : undefined}
+              expected={closed ? "ay kapandı" : `ay sonu tahmini ${int(t.tahmin_siparis)}`}
+              title="Şirketin bu ay Rexven'e düşen toplam siparişi (verinin tam olduğu güne kadar); kademeyi bu belirler"
             />
             <StatTile
               label="Sipariş başı prim"
               value={rate(closed ? t.oran : t.tahmin_oran)}
               expected={closed ? "ay kapandı" : `şu an ${rate(t.oran)} · tahmine göre`}
-              title="Ekibin hedefe oranına göre: %80 altı 0,02 $ · %80–100 0,03 $ · %100+ 0,04 $ · %123+ 0,05 $"
+              title={tiersText(t)}
             />
             <StatTile
               label={closed ? "Toplam prim" : "Toplam prim (ay sonu tahmini)"}
               value={usd(closed ? t.havuz : t.tahmin_havuz)}
-              expected={closed ? "ödenecek" : `bugüne kadar ${usd(t.havuz)}`}
-              title="Havuz = ekip siparişi × sipariş başı prim; her mentor sipariş payı kadar alır"
+              expected={`mentorlar ${int(t.mentor_siparis)} sipariş${closed ? "" : ` · bugüne kadar ${usd(t.havuz)}`}`}
+              title="Havuz = mentorların siparişi × sipariş başı prim; her mentor sipariş payı kadar alır"
             />
             <StatTile
               label="Veri"
@@ -132,10 +134,10 @@ export function MentorPrimPage() {
           <section className="card mp-board">
             <div className="card-head">
               <h2>Mentorlar</h2>
-              <span className="hint">prim = kendi siparişi × ekibin sipariş başı primi · satıra tıkla: en çok düşen satıcılar</span>
+              <span className="hint">prim = kendi siparişi × şirket kademesinin sipariş başı primi · satıra tıkla: en çok düşen satıcılar</span>
             </div>
             <div className="card-body">
-              {t.hedef !== null ? <TeamBar team={t} tiers={data.tiers} closed={closed} /> : null}
+              {t.hedef !== null ? <TeamBar team={t} closed={closed} /> : null}
               {!data.available ? (
                 <div className="empty">Bu ay için sipariş verisi henüz yok.</div>
               ) : (
@@ -207,9 +209,9 @@ export function MentorPrimPage() {
               )}
               <p className="muted fn-note">
                 Sayılan: mentorun mağazalarının satıcılarından ay içinde Rexven'e düşen siparişler. Her sipariş o gün mağaza
-                kimdeyse ona sayılır. Ekip hedefi 2027 finansal projeksiyonundan (Orta senaryo) aylık tek rakam. Sipariş başı prim
-                ekibin hedefe oranına göre (%80 altı 0,02 $ · %80–100 0,03 $ · %100 ve üstü 0,04 $ · %123 ve üstü, İyi senaryo,
-                0,05 $) ve mentorun o ayki tüm siparişine uygulanır. Alt sınır ve tavan yok. Mentorlar pazartesi gidişatı, ay kapanınca kesin primi Cliq'ten
+                kimdeyse ona sayılır. Kademe Rexven'in o ayki toplam siparişine göre; eşikler her ay sipariş sayısı olarak yazılır (hedef 2027 finansal
+                projeksiyonunun Orta senaryosundan, alt eşik hedefin %80'i, üst eşik İyi senaryo). Sipariş başı prim mentorun o ayki
+                tüm siparişine uygulanır. Alt sınır ve tavan yok. Mentorlar pazartesi gidişatı, ay kapanınca kesin primi Cliq'ten
                 alır.
               </p>
             </div>
