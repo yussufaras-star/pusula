@@ -1496,3 +1496,19 @@
   align-items: center;
   gap: 8px 12px;
 }
+
+.cp-month {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: var(--muted);
+}
+
+/* Maaş ve prim: beş bölüm dar ekranda alt satıra geçer */
+.cp-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  width: fit-content;
+}

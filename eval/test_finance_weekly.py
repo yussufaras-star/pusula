@@ -161,6 +161,27 @@ def test_payroll_due_adds_month_to_date_prim_to_paying_company(monkeypatch) -> N
     assert all(label != PRIM_LABEL for rows in month_end.values() for label, _, _ in rows)
 
 
+def test_payroll_due_adds_mentor_prim_in_usd(monkeypatch) -> None:
+    from decimal import Decimal
+
+    from pusula import commission, mentor_prim
+    from pusula.finance.payroll import PRIM_LABEL, FinPayroll
+
+    lines = [FinPayroll(person="Can Ak", company_id="llc", kind="sozlesme", currency="TRY", amount=Decimal("100000"))]
+    monkeypatch.setattr(weekly.payroll, "load_payroll", lambda conn: lines)
+    monkeypatch.setattr(commission, "load_commission", lambda month, now, asof=None: {"reps": []})
+    seen = {}
+
+    def fake(month, now, asof=None):
+        seen["asof"] = asof
+        return {"mentors": [{"name": "Can Ak", "prim": 150.0}, {"name": "Sıfır", "prim": 0.0}]}
+
+    monkeypatch.setattr(mentor_prim, "load_mentor_prim", fake)
+    out = weekly.payroll_due(object(), date(2027, 1, 15))
+    assert (PRIM_LABEL, Decimal("150.0"), "USD") in out["llc"]
+    assert seen["asof"] == date(2027, 1, 15)
+
+
 @pytest.mark.parametrize(
     ("period", "day", "end", "previous"),
     [

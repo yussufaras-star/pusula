@@ -40,7 +40,7 @@ from pusula.db.models import (
     Money,
     SnapshotSection,
 )
-from pusula.finance import alerts, analytics, clemta, compass, drive, kpi, loans, payroll, platforms, reserve, sources, store, tr_bills, views, weekly
+from pusula.finance import alerts, analytics, clemta, compass, drive, kpi, loans, payroll, platforms, reserve, salary_month, sources, store, tr_bills, views, weekly
 from pusula.finance.fx import load_fx
 from pusula.finance.snapshot import (
     SECTION_BY_KEY,
@@ -932,6 +932,20 @@ def compass_screen(company: str = views.ALL) -> Any:
     return jsonable_encoder(
         {**view, "kpi": kpis, "approval": approval, "fx_date": fx.latest_date(), "missing_fx": sorted(fx.missing)}
     )
+
+
+@router.get("/compass/month")
+def compass_month(month: str | None = None) -> Any:
+    """Ayın ödeme tablosu: yılın kesin maaşları + o ayın satış ve mentor primi."""
+    now = _now()
+    try:
+        chosen = date.fromisoformat(month).replace(day=1) if month else now.date().replace(day=1)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Ay YYYY-AA-GG biçiminde olmalı") from exc
+    with connect() as conn:
+        fx = load_fx(conn, now.date().replace(day=1))
+        view = salary_month.load_month(conn, chosen, now, fx)
+    return jsonable_encoder({**view, "fx_date": fx.latest_date(), "missing_fx": sorted(fx.missing)})
 
 
 @router.post("/compass/plan/approve")

@@ -1197,3 +1197,37 @@ export interface Seyir {
   upcoming: SeyirHoliday[]; // önümüzdeki iki hafta
   uncovered: number[]; // Türkiye bayram tablosunda olmayan yıllar
 }
+
+export interface SalaryMonthPerson {
+  person: string;
+  company_id: CompanyId;
+  unit: string;
+  currency: string;
+  amount: number;
+  amount_usd: number;
+  notes: string | null;
+  satis_prim: number;
+  mentor_prim: number;
+  prim: number;
+  prim_usd: number;
+  odenecek: number;
+  odenecek_usd: number;
+}
+
+export interface SalaryMonthPayload {
+  month: string;
+  year: number;
+  errors: string[];
+  people: SalaryMonthPerson[];
+  sales: { name: string; sayilan: number; ciro: number; oran: number; prim: number; listed: boolean }[];
+  mentors: { name: string; siparis: number; oran: number | null; prim: number | null; prim_try: number | null; listed: boolean }[];
+  totals: { maas_usd: number; prim_usd: number; odenecek_usd: number; satis_prim: number; mentor_prim: number };
+  headcount: number;
+  usd_try: number | null;
+  sales_tiers: { esik: number; oran: number }[];
+  mentor_team: { siparis: number; hedef: number | null; oran: number | null } | null;
+  mentor_closed: boolean | null;
+  mentor_data_end: string | null;
+  fx_date: string | null;
+  missing_fx: string[];
+}

@@ -189,7 +189,8 @@ def owner_on(snap_days: list[date], day: date) -> date:
     return snap_days[i - 1] if i else snap_days[0]
 
 
-def load_mentor_prim(month: date, now: datetime) -> dict[str, Any]:
+def load_mentor_prim(month: date, now: datetime, asof: date | None = None) -> dict[str, Any]:
+    """asof: o güne kadarki siparişler (bilançodaki birikmiş prim)."""
     first = month.replace(day=1)
     days = month_days(first)
     last = first.replace(day=days)
@@ -200,7 +201,7 @@ def load_mentor_prim(month: date, now: datetime) -> dict[str, Any]:
         names = {name for name, _ in mentor_rows.values()}
         scan = conn.execute("SELECT scanned_until, updated_at FROM fin_platform_scans WHERE id = 'wallets'").fetchone()
         until_data = complete_until(scan[1], scan[0]) if scan else None
-        until = min(until_data, last) if until_data else None
+        until = min(until_data, last, asof or last) if until_data else None
         elapsed = (until - first).days + 1 if until and until >= first else 0
         span = conn.execute("SELECT min(day), max(day) FROM crm_store_daily WHERE org_id = %s", (org,)).fetchone()
         snap_lo, snap_hi = (span[0], span[1]) if span and span[0] else (None, None)
