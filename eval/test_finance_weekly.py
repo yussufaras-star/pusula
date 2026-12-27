@@ -151,7 +151,7 @@ def test_payroll_due_adds_month_to_date_prim_to_paying_company(monkeypatch) -> N
         FinPayroll(person="Ayşe Kaya", company_id="tr", kind="bordro", currency="TRY", amount=Decimal("28075.50")),
         FinPayroll(person="Ayşe Kaya", company_id="llc", kind="sozlesme", currency="TRY", amount=Decimal("48000")),
     ]
-    monkeypatch.setattr(weekly.payroll, "load_payroll", lambda conn: lines)
+    monkeypatch.setattr(weekly.payroll, "load_payroll", lambda conn, on=None: lines)
     reps = [{"name": "Ayşe Kaya", "prim": 1500.0}, {"name": "Yeni Kişi", "prim": 0.0}]
     monkeypatch.setattr(commission, "load_commission", lambda month, now, asof=None: {"reps": reps})
     out = weekly.payroll_due(object(), date(2026, 12, 15))
@@ -168,7 +168,7 @@ def test_payroll_due_adds_mentor_prim_in_usd(monkeypatch) -> None:
     from pusula.finance.payroll import PRIM_LABEL, FinPayroll
 
     lines = [FinPayroll(person="Can Ak", company_id="llc", kind="sozlesme", currency="TRY", amount=Decimal("100000"))]
-    monkeypatch.setattr(weekly.payroll, "load_payroll", lambda conn: lines)
+    monkeypatch.setattr(weekly.payroll, "load_payroll", lambda conn, on=None: lines)
     monkeypatch.setattr(commission, "load_commission", lambda month, now, asof=None: {"reps": []})
     seen = {}
 

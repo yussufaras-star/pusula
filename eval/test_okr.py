@@ -141,10 +141,14 @@ def test_templates_are_valid() -> None:
             for kr in obj["krs"]:
                 assert kr["metric"] is None or kr["metric"] in okr.METRICS
                 assert kr["start"] != kr["target"]
+    # 2027: çeyrek hedefleri bağlı oldukları yıllık hedefin toplamı (Orta ve İyi ayrı).
     year = template_for(2027)
-    quarterly = sum(kr["target"] for o in year if o["quarter"] for kr in o["krs"] if kr["metric"] == "ciro")
-    annual = next(kr["target"] for o in year if o["quarter"] == 0 for kr in o["krs"] if kr["metric"] == "ciro")
-    assert quarterly == annual
+    for key in ("y_kazanim", "y_iyi"):
+        annual = next(o for o in year if o.get("key") == key)
+        for metric in ("ciro", "satis"):
+            target = next(kr["target"] for kr in annual["krs"] if kr["metric"] == metric)
+            quarterly = sum(kr["target"] for o in year if o.get("parent") == key for kr in o["krs"] if kr["metric"] == metric)
+            assert quarterly == target
 
 
 class FakeStore:

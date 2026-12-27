@@ -274,7 +274,7 @@ def payroll_due(conn: psycopg.Connection, day: date) -> dict[str, list[tuple[str
 
     Prim ay başından o güne kazanılan primdir (satış TL, mentor $), maaşla aynı şirketten ödenir.
     Satış verisine ulaşılamazsa prim satırı atlanır, maaş satırları kalır."""
-    lines = payroll.load_payroll(conn)
+    lines = payroll.load_payroll(conn, day)
     out = {c: payroll.accrued_payroll(lines, c, day) for c in {line.company_id for line in lines}}
     if payroll.accrued_share(day) == 0:
         return out

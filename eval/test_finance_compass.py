@@ -402,7 +402,7 @@ def client(monkeypatch):
     monkeypatch.setattr(compass, "save_plan", lambda conn, plan: saved.append(plan))
     monkeypatch.setattr(web_finance.store, "load_companies", lambda conn: [])
     monkeypatch.setattr(web_finance, "_scope", lambda company, companies: ALL)
-    monkeypatch.setattr(payroll, "load_payroll", lambda conn: [_line()])
+    monkeypatch.setattr(payroll, "load_payroll", lambda conn, on=None: [_line()])
     monkeypatch.setattr(compass, "load_history", lambda conn: [])
     monkeypatch.setattr(compass, "load_plan", lambda conn: CompPlan())
     monkeypatch.setattr(compass, "load_approval", lambda conn: None)

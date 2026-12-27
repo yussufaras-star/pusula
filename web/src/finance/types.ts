@@ -512,6 +512,9 @@ export interface PayrollLine {
   active: boolean;
   notes: string | null;
   sort: number;
+  /** Geçerlilik (boş = sınırsız): yeni yıl maaşı ayrı satır, eskisi yıl sonunda kapanır. */
+  valid_from?: string | null;
+  valid_to?: string | null;
   // aylık, satırın para biriminde
   net: number;
   brut: number;

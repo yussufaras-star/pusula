@@ -255,6 +255,8 @@ export function PayrollForm({ line, meta, onClose, onSaved }: { line: Partial<Pa
     label: line.label ?? "",
     active: line.active ?? true,
     notes: line.notes ?? "",
+    valid_from: line.valid_from ?? "",
+    valid_to: line.valid_to ?? "",
   });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -282,6 +284,8 @@ export function PayrollForm({ line, meta, onClose, onSaved }: { line: Partial<Pa
       label: f.label.trim() || null,
       active: f.active,
       notes: f.notes.trim() || null,
+      valid_from: f.valid_from || null,
+      valid_to: f.valid_to || null,
     };
     try {
       await api(line.id ? `/api/finance/payroll/${line.id}` : "/api/finance/payroll", {
@@ -318,6 +322,12 @@ export function PayrollForm({ line, meta, onClose, onSaved }: { line: Partial<Pa
         </Field>
         <Field label="İşe giriş">
           <input className="f-input" type="date" value={f.start_date} onChange={(e) => set("start_date", e.target.value)} />
+        </Field>
+        <Field label="Geçerli (başlangıç)">
+          <input className="f-input" type="date" value={f.valid_from} onChange={(e) => set("valid_from", e.target.value)} />
+        </Field>
+        <Field label="Geçerli (bitiş)">
+          <input className="f-input" type="date" value={f.valid_to} onChange={(e) => set("valid_to", e.target.value)} />
         </Field>
         <Field label="Şirket">
           <select className="f-input" value={f.company_id} onChange={(e) => set("company_id", e.target.value as CompanyId)}>
