@@ -79,7 +79,7 @@ export function CompassTab(props: TabProps) {
     tick + local,
   );
   const tabs = (
-    <div className="seg" role="tablist" aria-label="Bölüm">
+    <div className="seg cp-tabs" role="tablist" aria-label="Bölüm">
       {VIEWS.map((v) => (
         <button
           key={v.key}
