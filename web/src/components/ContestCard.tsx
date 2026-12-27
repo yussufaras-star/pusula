@@ -25,10 +25,10 @@ function headline(d: ContestPayload, teams: ContestTeam[]): string {
     const [first, second] = [...teams].sort((x, y) => y.puan - x.puan);
     return teams.every((t) => t.puan === 0)
       ? "⚔️ Arena hazır. İlk satışı getiren öne geçer!"
-      : `⚔️ Başa baş! ${int(first.puan)}–${int(second.puan)}. Sıradaki satış dengeyi bozar.`;
+      : `⚔️ Başa baş! ${num(first.puan)}–${num(second.puan)}. Sıradaki satış dengeyi bozar.`;
   }
   const gap = d.fark ?? 0;
-  const lead = `${leader.ikon} ${leader.ad} ${int(gap)} satış önde.`;
+  const lead = `${leader.ikon} ${leader.ad} ${num(gap)} satış önde.`;
   if (chaser && d.yetisme !== null && d.yetisme !== undefined) {
     return `${lead} ${chaser.ad} öne geçmek için iş günü başına ${num(d.yetisme)} fazla satış yapmalı.`;
   }
@@ -119,10 +119,10 @@ function TeamPanel({ t, d }: { t: ContestTeam; d: ContestPayload }) {
       <div className="ct-name">{t.ad}</div>
       {t.slogan ? <div className="ct-slogan">{t.slogan}</div> : null}
       <div className="ct-score" key={t.puan}>
-        {int(t.puan)}
+        {num(t.puan)}
       </div>
       <div className="ct-sub">
-        {t.bugun > 0 ? <span className="ct-today">bugün +{int(t.bugun)} 🔥</span> : null}
+        {t.bugun > 0 ? <span className="ct-today">bugün +{num(t.bugun)} 🔥</span> : null}
         {!d.bitti ? <span className="ct-proj-text">ay sonu ~{int(t.tahmin)}</span> : null}
       </div>
       <ul className="ct-members">
@@ -130,14 +130,15 @@ function TeamPanel({ t, d }: { t: ContestTeam; d: ContestPayload }) {
           <li key={m.rep_id}>
             <span className="ct-m-name">
               {m.ad}
+              {t.sorumlu === m.rep_id ? <span className="ct-lead-tag" title="Ekip sorumlusu">sorumlu</span> : null}
               {d.mvp?.includes(m.ad) ? <span title="Şu an en çok satış yapan"> ⭐</span> : null}
             </span>
             <span className="ct-m-bar">
               <span style={{ width: `${(m.puan / best) * 100}%` }} />
             </span>
             <span className="ct-m-n">
-              {int(m.puan)}
-              {m.bugun > 0 ? <small> +{int(m.bugun)}</small> : null}
+              {num(m.puan)}
+              {m.bugun > 0 ? <small> +{num(m.bugun)}</small> : null}
             </span>
           </li>
         ))}
@@ -265,6 +266,7 @@ export function ContestCard({ isAdmin, syncTick = 0, day = null }: { isAdmin: bo
                   <span className="ct-dot" />
                   <b>{f.ad}</b>
                   <span className="ct-feed-icon">{f.ikon}</span>
+                  {f.reco ? <span className="ct-feed-day" title="3 Re-Co = 1 satış">Re-Co ⅓</span> : null}
                   <span className="ct-feed-day">{shortDay(f.gun)}</span>
                 </li>
               ))}
@@ -274,7 +276,7 @@ export function ContestCard({ isAdmin, syncTick = 0, day = null }: { isAdmin: bo
           )}
           {data.mvp?.length && data.mvp_puan ? (
             <div className="ct-mvp">
-              ⭐ {data.bitti ? "Ayın yıldızı" : "Şu an zirvede"}: <b>{data.mvp.join(", ")}</b> · {int(data.mvp_puan)} satış
+              ⭐ {data.bitti ? "Ayın yıldızı" : "Şu an zirvede"}: <b>{data.mvp.join(", ")}</b> · {num(data.mvp_puan)} satış
             </div>
           ) : null}
         </div>

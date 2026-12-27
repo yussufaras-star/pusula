@@ -82,6 +82,8 @@ export function ContestAdmin({
     const has = team.uyeler.some((m) => m.rep_id === repId);
     setTeam(i, {
       uyeler: has ? team.uyeler.filter((m) => m.rep_id !== repId) : [...team.uyeler, { rep_id: repId, ad: fullName.split(" ")[0] }],
+      // Takımdan çıkan kişi sorumluysa sorumluluk boşalır.
+      sorumlu: has && team.sorumlu === repId ? "" : team.sorumlu,
     });
   }
 
@@ -223,6 +225,21 @@ export function ContestAdmin({
                   );
                 })}
               </div>
+              {t.uyeler.length ? (
+                <div className="cta-row">
+                  <span className="cta-label">Ekip sorumlusu</span>
+                  {t.uyeler.map((m) => (
+                    <button
+                      key={m.rep_id}
+                      className={`chip${t.sorumlu === m.rep_id ? " on" : ""}`}
+                      aria-pressed={t.sorumlu === m.rep_id}
+                      onClick={() => setTeam(i, { sorumlu: t.sorumlu === m.rep_id ? "" : m.rep_id })}
+                    >
+                      {m.ad || m.rep_id}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               {t.uyeler.length ? (
                 <div className="cta-row">
                   <span className="cta-label">Kartta görünen ad</span>

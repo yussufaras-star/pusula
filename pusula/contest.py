@@ -4,10 +4,14 @@ Kural (yönetici, 9 Aralık 2026):
 - Puan = prim kartında sayılan satış adedi (Kapandı Kazanıldı Rexven-Premium,
   Rexven-Plus, Rexven-Premium-Kamp; pusula.commission ile aynı). Yalnız "Kamp"
   paketi sayılmaz.
+- Re-Co (yenileme) 1/3 puan: 3 Re-Co = 1 satış; takım skoruna sayılır, ekip eşiğine (bonus) sayılmaz (yönetici, 27 Aralık; Eylül–Aralık 2026'da
+  ekip ayda ~12 yeni satış, Nihat ~36 Re-Co; bilet ~46 bin / ~18 bin TL). Elde tutma ekibi
+  (paket.OWNERS) takımlara eklenebilir.
 - Takım puanı = üyelerin toplamı (takımlar farklı büyüklükte olabilir).
 - Yarışmalar contests tablosunda; yönetici panelden kurar, düzenler, siler (10 Aralık).
   Ay tanımı yoksa kart görünmez. SEED ilk açılışta tabloya bir kez yazılır.
 - Kart temsilcilerin Canlı panelinde de görünür; Cliq'e yönetici gönderir.
+- Her takımın bir ekip sorumlusu olabilir (yönetici, 27 Aralık); takımın üyelerinden biri.
 
 Bonus (yönetici, 27 Aralık 2026; Ocak 2027'den):
 - Ekip eşiği: o ayın satış ekibi hedefi, 2026 çeyrek ortalaması × 1,5 (Orta) ve
@@ -27,10 +31,27 @@ from typing import Any
 
 from pusula.commission import COUNTED_PACKAGES, as_of_moment, elapsed_workdays
 from pusula.config import get_org_id
+from pusula.churn import RENEWAL_PACKAGE
 from pusula.metrics import TZ
+from pusula.paket import OWNERS as RETENTION_OWNERS
 from pusula.panel_ciro import month_first, month_last
-from pusula.panel_data import connect
+from pusula.panel_data import Rep, connect, load_reps
 from pusula.sifir_satis import WON_STAGE
+
+RECO_PACKAGE = RENEWAL_PACKAGE
+RECO_WEIGHT = 1 / 3
+
+
+def contest_reps() -> list[Rep]:
+    """Takımlara seçilebilenler: satış ekibi + elde tutma ekibi (Re-Co yapanlar)."""
+    sales = load_reps()
+    known = {r.rep_id for r in sales}
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT rep_id, full_name FROM reps WHERE org_id = %s AND active AND full_name = ANY(%s) ORDER BY full_name",
+            (get_org_id(), list(RETENTION_OWNERS)),
+        ).fetchall()
+    return sales + [Rep(str(r[0]), str(r[1])) for r in rows if str(r[0]) not in known]
 
 # Ekip satış eşiği (Orta, İyi): 2026 çeyrek ortalaması × 1,5 / × 1,8 (2027 OKR).
 _Q = {1: (58, 70), 2: (72, 86), 3: (81, 97), 4: (98, 117)}
@@ -52,6 +73,8 @@ class Team:
     renk: str
     # (Zoho user id, kartta görünen ad); id sabit, isim değişse de takım bozulmaz.
     uyeler: tuple[tuple[str, str], ...]
+    # Ekip sorumlusunun rep_id'si; boşsa yok.
+    sorumlu: str = ""
 
 
 @dataclass(frozen=True)
@@ -140,6 +163,7 @@ def teams_json(contest: Contest) -> list[dict[str, Any]]:
             "slogan": t.slogan,
             "renk": t.renk,
             "uyeler": [{"rep_id": rid, "ad": name} for rid, name in t.uyeler],
+            "sorumlu": t.sorumlu,
         }
         for t in contest.takimlar
     ]
@@ -157,6 +181,7 @@ def contest_from_row(ad: str, odul: str, takimlar: list[dict[str, Any]]) -> Cont
                 slogan=str(t.get("slogan") or ""),
                 renk=str(t.get("renk") or RENKLER[i % len(RENKLER)]),
                 uyeler=tuple((str(m["rep_id"]), str(m["ad"])) for m in t["uyeler"]),
+                sorumlu=str(t.get("sorumlu") or ""),
             )
             for i, t in enumerate(takimlar)
         ),
@@ -210,6 +235,9 @@ def validate(payload: dict[str, Any], reps: dict[str, str]) -> Contest:
             members.append((rid, shown))
         if not members:
             raise ValueError(f"{name}: en az bir kişi seçilmeli")
+        sorumlu = str(t.get("sorumlu") or "")
+        if sorumlu and sorumlu not in {rid for rid, _ in members}:
+            raise ValueError(f"{name}: ekip sorumlusu takımın üyesi olmalı")
         teams.append(
             Team(
                 key=f"t{i + 1}",
@@ -218,6 +246,7 @@ def validate(payload: dict[str, Any], reps: dict[str, str]) -> Contest:
                 slogan=_text(t.get("slogan"), "Slogan", 80, required=False),
                 renk=renk,
                 uyeler=tuple(members),
+                sorumlu=sorumlu,
             )
         )
     return Contest(ad=ad, odul=odul, takimlar=tuple(teams))
@@ -328,34 +357,39 @@ def standings(
     elapsed: float,
     month_wd: int,
 ) -> dict[str, Any]:
-    """Saf: skor tablosu. sales: sayılan satışlar (rep_id, kapanış günü), en yeni önce.
+    """Saf: skor tablosu. sales: sayılan satışlar (rep_id, kapanış günü[, puan]), en yeni önce;
+    puan verilmezse 1 (Re-Co 1/3).
     upto: skorun kapandığı gün (ay sonu, bugün veya geçmiş gün). today: "bugün" sayacı
     için gün; geçmiş gün görünümünde o gün. elapsed/month_wd: tahmin için iş günü."""
     first, last = month_first(month), month_last(month)
     owner = {rid: team.key for team in contest.takimlar for rid, _ in team.uyeler}
     display = {rid: name for team in contest.takimlar for rid, name in team.uyeler}
-    counted = [(rid, d) for rid, d in sales if rid in owner and first <= d <= upto]
-    per_rep = Counter(rid for rid, _ in counted)
-    per_rep_today = Counter(rid for rid, d in counted if d == today)
+    counted = [(s[0], s[1], s[2] if len(s) > 2 else 1.0) for s in sales if s[0] in owner and first <= s[1] <= upto]
+    per_rep: Counter[str] = Counter()
+    per_rep_today: Counter[str] = Counter()
+    for rid, d, w in counted:
+        per_rep[rid] += w
+        if d == today:
+            per_rep_today[rid] += w
 
     n_days = (upto - first).days + 1
     series: dict[str, list[int]] = {}
     for team in contest.takimlar:
-        daily = [0] * n_days
-        for rid, d in counted:
+        daily = [0.0] * n_days
+        for rid, d, w in counted:
             if owner[rid] == team.key:
-                daily[(d - first).days] += 1
-        run, cum = 0, []
+                daily[(d - first).days] += w
+        run, cum = 0.0, []
         for v in daily:
             run += v
-            cum.append(run)
+            cum.append(round(run, 2))
         series[team.key] = cum
 
     remaining_wd = max(month_wd - elapsed, 0.0)
     finished = upto >= last and remaining_wd == 0
     teams = []
     for team in contest.takimlar:
-        total = sum(per_rep[rid] for rid, _ in team.uyeler)
+        total = round(sum(per_rep[rid] for rid, _ in team.uyeler), 2)
         forecast = total / elapsed * month_wd if elapsed > 0 and not finished else float(total)
         teams.append(
             {
@@ -364,11 +398,12 @@ def standings(
                 "ikon": team.ikon,
                 "slogan": team.slogan,
                 "renk": team.renk,
+                "sorumlu": team.sorumlu,
                 "puan": total,
-                "bugun": sum(per_rep_today[rid] for rid, _ in team.uyeler),
+                "bugun": round(sum(per_rep_today[rid] for rid, _ in team.uyeler), 2),
                 "tahmin": round(forecast, 1),
                 "uyeler": [
-                    {"rep_id": rid, "ad": name, "puan": per_rep[rid], "bugun": per_rep_today[rid]}
+                    {"rep_id": rid, "ad": name, "puan": round(per_rep[rid], 2), "bugun": round(per_rep_today[rid], 2)}
                     for rid, name in team.uyeler
                 ],
                 "seri": series[team.key],
@@ -376,13 +411,16 @@ def standings(
         )
 
     ranked = sorted(teams, key=lambda t: t["puan"], reverse=True)
-    gap = ranked[0]["puan"] - ranked[1]["puan"] if len(ranked) > 1 else ranked[0]["puan"]
+    gap = round(ranked[0]["puan"] - ranked[1]["puan"], 2) if len(ranked) > 1 else ranked[0]["puan"]
     leader = ranked[0]["key"] if gap > 0 else None
     chaser = ranked[1] if leader and len(ranked) > 1 else None
 
+    best = round(max(per_rep.values(), default=0), 2)
+    mvp = [name for rid, name in display.items() if best and round(per_rep[rid], 2) == best]
     target = TEAM_TARGET.get(f"{first:%Y-%m}")
-    team_total = sum(t["puan"] for t in teams)
-    team_forecast = sum(t["tahmin"] for t in teams)
+    # Ekip eşiği 2026 satış ekibinin yeni satışından; Re-Co (1/3 puan) eşiğe sayılmaz.
+    team_total = round(sum(w for _, _, w in counted if w >= 1), 2)
+    team_forecast = team_total / elapsed * month_wd if elapsed > 0 and not finished else float(team_total)
     bonus_now = team_bonus(team_total, target)
     hedef = (
         {
@@ -404,13 +442,11 @@ def standings(
         else None
     )
 
-    best = max(per_rep.values(), default=0)
-    mvp = [name for rid, name in display.items() if best and per_rep[rid] == best]
 
     team_of = {rid: next(t for t in contest.takimlar if t.key == owner[rid]) for rid in owner}
     feed = [
-        {"ad": display[rid], "takim": team_of[rid].key, "renk": team_of[rid].renk, "ikon": team_of[rid].ikon, "gun": d}
-        for rid, d in counted[:FEED_SIZE]
+        {"ad": display[rid], "takim": team_of[rid].key, "renk": team_of[rid].renk, "ikon": team_of[rid].ikon, "gun": d, "reco": w < 1}
+        for rid, d, w in counted[:FEED_SIZE]
     ]
 
     return {
@@ -450,14 +486,15 @@ def load_contest(month: date, now: datetime, asof: date | None = None) -> dict[s
             conn.execute(
                 """
                 SELECT owner_rep_id,
-                       coalesce(closing_date, (created_at AT TIME ZONE 'Europe/Istanbul')::date) AS gun
+                       coalesce(closing_date, (created_at AT TIME ZONE 'Europe/Istanbul')::date) AS gun,
+                       package
                 FROM deal_packages
                 WHERE org_id = %s AND stage = %s AND package = ANY(%s) AND owner_rep_id = ANY(%s)
                   AND coalesce(closing_date, (created_at AT TIME ZONE 'Europe/Istanbul')::date)
                       BETWEEN %s AND %s
                 ORDER BY gun DESC, updated_at DESC NULLS LAST
                 """,
-                (get_org_id(), WON_STAGE, list(COUNTED_PACKAGES), ids, first, upto),
+                (get_org_id(), WON_STAGE, [*COUNTED_PACKAGES, RECO_PACKAGE], ids, first, upto),
             ).fetchall()
             if exists and exists[0]
             else []
@@ -465,7 +502,7 @@ def load_contest(month: date, now: datetime, asof: date | None = None) -> dict[s
     elapsed, month_wd = elapsed_workdays(month, now)
     board = standings(
         contest,
-        [(str(r[0]), r[1]) for r in rows],
+        [(str(r[0]), r[1], RECO_WEIGHT if r[2] == RECO_PACKAGE else 1.0) for r in rows],
         month,
         upto,
         today if first <= today <= last else None,

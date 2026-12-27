@@ -1069,7 +1069,7 @@ def contest_list(user: AuthUser = Depends(admin_user)) -> Any:
             "renkler": contests.RENKLER,
             "en_az": contests.MIN_TEAMS,
             "en_fazla": contests.MAX_TEAMS,
-            "temsilciler": load_reps(),
+            "temsilciler": contests.contest_reps(),
         }
     )
 
@@ -1080,7 +1080,7 @@ def contest_save(month: str, body: ContestBody, user: AuthUser = Depends(admin_u
     require_database()
     try:
         chosen = contests.parse_month(month)
-        reps = {r.rep_id: r.full_name for r in load_reps()}
+        reps = {r.rep_id: r.full_name for r in contests.contest_reps()}
         game = contests.validate(body.model_dump(), reps)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

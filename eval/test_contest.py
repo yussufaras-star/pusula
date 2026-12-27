@@ -141,6 +141,27 @@ def test_validate_rejects(change, message) -> None:
         validate(_payload(**change), REPS)
 
 
+def test_team_lead_must_be_member() -> None:
+    base = {"ad": "Ocak", "odul": "Ödül", "takimlar": [
+        {"ad": "A", "renk": "altin", "uyeler": [{"rep_id": "r1"}, {"rep_id": "r2"}], "sorumlu": "r2"},
+        {"ad": "B", "renk": "mor", "uyeler": [{"rep_id": "r3"}]},
+    ]}
+    game = validate(base, REPS)
+    assert game.takimlar[0].sorumlu == "r2" and game.takimlar[1].sorumlu == ""
+    assert contest_from_row(game.ad, game.odul, teams_json(game)) == game
+    base["takimlar"][1]["sorumlu"] = "r1"
+    with pytest.raises(ValueError, match="ekip sorumlusu"):
+        validate(base, REPS)
+
+
+def test_reco_counts_one_third() -> None:
+    # 3 Re-Co = 1 satış (yönetici, 27 Aralık): r1 bir satış + üç Re-Co = 2 puan.
+    sales = [("r1", date(2026, 12, 3), 1 / 3), ("r1", date(2026, 12, 3), 1 / 3), ("r1", date(2026, 12, 2), 1 / 3), ("r1", date(2026, 12, 2)), ("r3", date(2026, 12, 2))]
+    b = standings(GAME, sales, DEC, date(2026, 12, 3), date(2026, 12, 3), elapsed=2.0, month_wd=26)
+    a = next(t for t in b["takimlar"] if t["key"] == "a")
+    assert a["puan"] == 2.0 and a["bugun"] == 0.67 and a["seri"] == [0.0, 1.33, 2.0]
+    assert b["fark"] == 1.0 and b["mvp"] == ["Abdullah"] and b["mvp_puan"] == 2.0
+    assert [f["reco"] for f in b["akis"]][:2] == [True, True]
 def test_team_bonus_thresholds() -> None:
     from pusula.contest import TEAM_TARGET, team_bonus
 
@@ -163,3 +184,12 @@ def test_finished_2027_month_pays_only_winning_team() -> None:
     mid = standings(GAME, sales, jan, date(2027, 1, 15), date(2027, 1, 15), elapsed=12.0, month_wd=26)
     assert mid["hedef"]["odenecek"] == []
     assert standings(GAME, [], DEC, date(2026, 12, 31), None, elapsed=26.0, month_wd=26)["hedef"] is None
+
+
+def test_reco_not_in_team_threshold() -> None:
+    # Re-Co takım skoruna sayılır ama ekip eşiğine (bonus) sayılmaz.
+    jan = date(2027, 1, 1)
+    sales = [("r3", date(2027, 1, 10))] * 50 + [("r1", date(2027, 1, 12), 1 / 3)] * 30
+    b = standings(GAME, sales, jan, date(2027, 1, 31), None, elapsed=26.0, month_wd=26)
+    assert b["hedef"]["ekip"] == 50 and b["hedef"]["bonus"] == 0
+    assert next(x for x in b["takimlar"] if x["key"] == "a")["puan"] == 10.0
