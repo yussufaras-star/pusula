@@ -42,3 +42,13 @@ def test_unlisted_prim_is_flagged_and_zero_sales_skipped() -> None:
     assert [(r["name"], r["listed"]) for r in out["sales"]] == [("Yeni Kişi", False)]
     assert out["totals"]["prim_usd"] == 0.0
     assert out["mentors"] == []
+
+
+def test_contest_bonus_goes_to_winner_salary_row() -> None:
+    contest = {"contest": {"ad": "Ocak"}, "kazanan": "a", "bitti": True,
+               "hedef": {"orta": 58, "iyi": 70, "odenecek": [{"rep_id": "r1", "ad": "Deniz", "bonus": 5000}]}}
+    sales = {"reps": [{"rep_id": "r1", "name": "Deniz Yıldız", "sayilan": 0, "ciro": 0.0, "oran": 2.0, "prim": 0.0}]}
+    out = month_table(SALARIES, sales, None, FX, contest)
+    deniz = out["people"][0]
+    assert (deniz["yarisma"], deniz["prim"], deniz["odenecek"]) == (5000.0, 5000.0, 55000.0)
+    assert out["totals"]["yarisma"] == 5000.0 and out["contest"]["bonus"][0]["listed"]

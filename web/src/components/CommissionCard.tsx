@@ -132,6 +132,19 @@ export function CommissionCard({
   const [help, setHelp] = useState(false);
   const cols = (isAdmin ? 1 : 0) + (closed ? 6 : 7);
   const reps = [...(data?.reps ?? [])].sort((a, b) => b.sayilan - a.sayilan || b.ciro - a.ciro);
+  // Kademe metni ayın kuralından (2026: 25 / 30, 2027: 10 / 18 / 22).
+  const tiers = data?.tiers ?? [];
+  const tierText = tiers
+    .filter((t) => t.esik > 0)
+    .map((t) => `${t.esik} → ${pct(t.oran)}`)
+    .join(", ");
+  const rateText = tiers
+    .map((t, i) => {
+      const next = tiers[i + 1];
+      if (i === 0) return next ? `${next.esik} altı ${pct(t.oran)}` : pct(t.oran);
+      return next ? `${t.esik}–${next.esik - 1} ${pct(t.oran)}` : `${t.esik} ve üzeri ${pct(t.oran)}`;
+    })
+    .join(" · ");
 
   return (
     <section
@@ -191,7 +204,7 @@ export function CommissionCard({
                     <th className="num">Oran</th>
                     <th className="num">Prim</th>
                     {closed ? null : <th className="num">Ay sonu tahmini</th>}
-                    <th>%5 hedefi</th>
+                    <th>Sonraki kademe</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -221,7 +234,10 @@ export function CommissionCard({
                         </div>
                       </td>
                       <td className="num">{pct(r.oran)}</td>
-                      <td className="num cm-prim">{tl(r.prim)}</td>
+                      <td className="num cm-prim">
+                        {tl(r.prim)}
+                        {r.iade_dusum ? <div className="sub">iade −{tl(r.iade_dusum)}</div> : null}
+                      </td>
                       {closed ? null : (
                         <td className="num wrap">
                           {tl(r.tahmin_prim)}
@@ -273,7 +289,7 @@ export function CommissionCard({
                     <span className="cm-key-fill" /> Mavi dolu kısım: bu ay gerçekleşen Premium/Plus satış
                   </span>
                   <span>
-                    <span className="cm-key-tick" /> Koyu dik çizgiler: kademe eşikleri (25 → %3, 30 → %5)
+                    <span className="cm-key-tick" /> Koyu dik çizgiler: kademe eşikleri ({tierText})
                   </span>
                   {closed ? null : (
                     <span>
@@ -286,9 +302,10 @@ export function CommissionCard({
                   Satış görünmüyorsa temsilcinin "satışları gör" listesine bakın: Zoho'da aşaması "Kapandı Kazanıldı" değilse,
                   kapanış tarihi başka aydaysa veya paket alanı boşsa nedeni orada yazar. Listede hiç yoksa satış başka birinin
                   üzerindedir (alttaki "sahibi ekipte olmayan" listesi) ya da henüz çekilmemiştir. Sayılan: ay içinde kazanılan {data.packages.join(", ")}. Ciro: o ay "Kapandı Kazanıldı" olan tüm satışlar
-                  (Kamp ve diğer paketler dahil). Oran: 25'in altı %2,5 · 25–29 %3 · 30 ve üzeri %5;
+                  (Kamp ve diğer paketler dahil). Oran: {rateText};
                   prim o ay kazanılan tüm satışların cirosu üzerinden. Tahmin: iş günü başına hız × ayın {data.month_workdays} iş
-                  günü (geçen {num(data.elapsed_workdays)}). "%5 hedefi": 30 satışa kalan, günlük gereken ve %5'e çıkınca bugünkü ciroyla oluşacak prim farkı.
+                  günü (geçen {num(data.elapsed_workdays)}). "Sonraki kademe": hedef kademeye kalan satış, günlük gereken ve o kademeye
+                  çıkınca bugünkü ciroyla oluşacak prim farkı. Ay kapandıktan sonra iade edilen satışın primi iadenin görüldüğü aydan düşülür.
                 </p>
               </>
             ) : null}

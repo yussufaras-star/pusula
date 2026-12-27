@@ -70,7 +70,7 @@ export function SalaryMonth({
             label="Prim"
             value={short(t.prim_usd)}
             title={usd(t.prim_usd)}
-            expected={`satış ${tl(t.satis_prim)} · mentor ${usd(t.mentor_prim)}`}
+            expected={`satış ${tl(t.satis_prim)}${t.yarisma ? ` · yarışma ${tl(t.yarisma)}` : ""} · mentor ${usd(t.mentor_prim)}`}
           />
           <StatTile
             label="Ödenecek"
@@ -187,6 +187,7 @@ function Pay({ data }: { data: SalaryMonthPayload }) {
                       p.prim
                         ? [
                             p.satis_prim ? `satış ${tl(p.satis_prim)}` : "",
+                            p.yarisma ? `yarışma ${tl(p.yarisma)}` : "",
                             p.mentor_prim ? `mentor ${usd(p.mentor_prim)}` : "",
                           ]
                             .filter(Boolean)
@@ -226,10 +227,65 @@ function Pay({ data }: { data: SalaryMonthPayload }) {
   );
 }
 
+function ContestBonus({
+  c,
+}: {
+  c: NonNullable<SalaryMonthPayload["contest"]>;
+}) {
+  const h = c.hedef;
+  let text = "Bu ay için ekip eşiği yok (bonus 2027 hedefleriyle başlar).";
+  if (h && c.bitti) {
+    text = c.bonus.length
+      ? `Kazanan takıma kişi başı ${tl(h.bonus)}.`
+      : c.kazanan
+        ? "Ekip Orta eşiğin altında kaldı, bonus yok."
+        : "Yarış berabere bitti, bonus yok.";
+  } else if (h) {
+    text = `Ay sürüyor: şu an ${h.bonus ? `kazanan takıma kişi başı ${tl(h.bonus)}` : "Orta eşiğin altında"}, ay sonu tahmini ekip ~${Math.round(h.ekip_tahmin)}.`;
+  }
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Takım yarışı bonusu</h2>
+        <span className="muted">{c.ad} · yalnız kazanan takım · TL</span>
+      </div>
+      <div className="card-body">
+        <p>
+          {h ? `Ekip ${h.ekip} satış (Orta ${h.orta}, İyi ${h.iyi}). ` : ""}
+          {text}
+        </p>
+        {c.bonus.length ? (
+          <div className="table-wrap">
+            <table className="board fin-table">
+              <thead>
+                <tr>
+                  <th>Temsilci</th>
+                  <th className="num">Bonus</th>
+                </tr>
+              </thead>
+              <tbody>
+                {c.bonus.map((r) => (
+                  <tr key={r.name}>
+                    <td className="wrap">{r.name}</td>
+                    <td className="num">
+                      <b>{tl(r.bonus)}</b>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
 function Unlisted({ data }: { data: SalaryMonthPayload }) {
   const names = [
     ...data.sales.filter((r) => !r.listed && r.prim),
     ...data.mentors.filter((r) => !r.listed && r.prim),
+    ...(data.contest?.bonus ?? []).filter((r) => !r.listed),
   ].map((r) => r.name);
   if (!names.length) return null;
   return (
@@ -245,6 +301,8 @@ function Prim({ data }: { data: SalaryMonthPayload }) {
   const tiers = data.sales_tiers
     .map((x) => `${x.esik}+ %${nf.format(x.oran)}`)
     .join(" · ");
+  const refunds = data.sales.some((r) => r.iade_dusum);
+  const c = data.contest;
   return (
     <>
       <section className="card">
@@ -264,6 +322,7 @@ function Prim({ data }: { data: SalaryMonthPayload }) {
                     <th className="num">Premium / Plus</th>
                     <th className="num">Ciro</th>
                     <th className="num">Oran</th>
+                    {refunds ? <th className="num">İade düşümü</th> : null}
                     <th className="num">Prim</th>
                   </tr>
                 </thead>
@@ -274,13 +333,18 @@ function Prim({ data }: { data: SalaryMonthPayload }) {
                       <td className="num">{r.sayilan}</td>
                       <td className="num">{tl(r.ciro)}</td>
                       <td className="num">%{nf.format(r.oran)}</td>
+                      {refunds ? (
+                        <td className="num">
+                          {dash(r.iade_dusum, (v) => `−${tl(v)}`)}
+                        </td>
+                      ) : null}
                       <td className="num">
                         <b>{tl(r.prim)}</b>
                       </td>
                     </tr>
                   ))}
                   <tr className="pay-total">
-                    <td colSpan={4}>
+                    <td colSpan={refunds ? 5 : 4}>
                       <b>Toplam</b>
                     </td>
                     <td className="num">
@@ -294,10 +358,13 @@ function Prim({ data }: { data: SalaryMonthPayload }) {
             <p className="muted">Bu ay henüz kazanılan satış yok.</p>
           )}
           <p className="muted">
-            Kademe: {tiers}. Kaynak: Canlı'daki prim kartıyla aynı hesap.
+            Kademe: {tiers}. Kaynak: Canlı'daki prim kartıyla aynı hesap. Ay
+            kapandıktan sonra iade edilen satışın primi iadenin görüldüğü aydan
+            düşülür.
           </p>
         </div>
       </section>
+      {c ? <ContestBonus c={c} /> : null}
       <section className="card">
         <div className="card-head">
           <h2>Mentor primi</h2>

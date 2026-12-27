@@ -4,7 +4,7 @@ import { usePolling } from "../api";
 import { ContestAdmin } from "./ContestAdmin";
 import { ShareButton } from "./ShareButton";
 import { int, num } from "../format";
-import type { ContestPayload, ContestTeam } from "../types";
+import type { ContestPayload, ContestTarget, ContestTeam } from "../types";
 
 const monthFmt = new Intl.DateTimeFormat("tr-TR", { month: "long", year: "numeric", timeZone: "UTC" });
 const dayFmt = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", timeZone: "UTC" });
@@ -33,6 +33,37 @@ function headline(d: ContestPayload, teams: ContestTeam[]): string {
     return `${lead} ${chaser.ad} öne geçmek için iş günü başına ${num(d.yetisme)} fazla satış yapmalı.`;
   }
   return lead;
+}
+
+const tlFmt = new Intl.NumberFormat("tr-TR");
+
+/** Ekip eşiği: ekip toplamı Orta'yı geçerse kazanan takıma bonus, İyi'yi geçerse iki katı. */
+function TargetBar({ h, over }: { h: ContestTarget; over: boolean }) {
+  const max = Math.max(h.iyi, h.ekip, over ? 0 : h.ekip_tahmin) * 1.08;
+  const at = (v: number) => `${Math.min((v / max) * 100, 100)}%`;
+  const [mid, high] = h.bonus_tl;
+  const status = h.bonus
+    ? `${over ? "Kazanan takıma" : "Şu an kazanan takıma"} kişi başı ${tlFmt.format(h.bonus)} TL`
+    : `Orta eşiğe ${h.orta - h.ekip} satış kaldı`;
+  return (
+    <div className="ct-target">
+      <div className="ct-target-head">
+        <b>Ekip {h.ekip}</b>
+        {!over ? <span> · ay sonu ~{Math.round(h.ekip_tahmin)}</span> : null}
+        <span className="spacer" />
+        <span>{status}</span>
+      </div>
+      <div className="ct-target-bar" role="img" aria-label={`Ekip ${h.ekip}, Orta ${h.orta}, İyi ${h.iyi}`}>
+        <span className="ct-target-fill" style={{ width: at(h.ekip) }} />
+        {!over ? <span className="ct-target-proj" style={{ left: at(h.ekip_tahmin) }} /> : null}
+        <span className="ct-target-mark" style={{ left: at(h.orta) }} />
+        <span className="ct-target-mark" style={{ left: at(h.iyi) }} />
+      </div>
+      <div className="ct-target-legend">
+        Orta {h.orta} → kazanan takıma kişi başı {tlFmt.format(mid)} TL · İyi {h.iyi} → {tlFmt.format(high)} TL · yalnız kazanan takım alır
+      </div>
+    </div>
+  );
 }
 
 /** Kümülatif yarış eğrisi: ay boyunca takımların puanı, kesikli çizgi ay sonu tahmini. */
@@ -181,6 +212,8 @@ export function ContestCard({ isAdmin, syncTick = 0, day = null }: { isAdmin: bo
           ) : null}
         </div>
       </div>
+
+      {data.hedef ? <TargetBar h={data.hedef} over={!!data.bitti} /> : null}
 
       <div
         className={`ct-arena${duel ? "" : " ct-arena-n"}`}

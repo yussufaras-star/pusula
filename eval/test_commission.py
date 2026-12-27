@@ -84,3 +84,25 @@ def test_past_day_view_uses_end_of_that_day() -> None:
     # 13 Ekim gün sonu: 10 tam iş günü + 13'ü tamamı = 11.
     done, total = elapsed_workdays(date(2026, 10, 1), as_of_moment(date(2026, 10, 13)))
     assert (done, total) == (11.0, 26)
+
+
+def test_2027_tiers_and_next_step() -> None:
+    from pusula.commission import TIERS_2027, tiers_for
+
+    assert tiers_for(date(2026, 12, 15)) is not TIERS_2027 and tiers_for(date(2027, 1, 1)) is TIERS_2027
+    assert [rate_for(n, TIERS_2027) for n in (0, 9, 10, 17, 18, 21, 22, 40)] == [2.0, 2.0, 3.0, 3.0, 4.0, 4.0, 5.0, 5.0]
+    # 2027'de sonraki adım bir üst kademe.
+    assert next_tier(7, TIERS_2027) == (10, 3.0)
+    assert next_tier(15, TIERS_2027) == (18, 4.0)
+    assert next_tier(20, TIERS_2027) == (22, 5.0)
+    assert next_tier(22, TIERS_2027) is None
+
+
+def test_refund_deduction_uses_closing_month_rate() -> None:
+    from pusula.commission import refund_deductions
+
+    jan = date(2027, 1, 1)
+    # Ocak'ta bugün 17 sayılı satış + sonradan iade edilen 1 → ödendiği an 18 (%4).
+    out = refund_deductions([("r1", jan, 50000.0)], {("r1", jan): 17})
+    assert out["r1"] == [{"ay": jan, "tutar": 50000.0, "oran": 4.0, "dusum": 2000.0}]
+    assert refund_deductions([], {}) == {}

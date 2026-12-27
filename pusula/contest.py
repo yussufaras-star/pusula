@@ -8,6 +8,13 @@ Kural (yönetici, 9 Aralık 2026):
 - Yarışmalar contests tablosunda; yönetici panelden kurar, düzenler, siler (10 Aralık).
   Ay tanımı yoksa kart görünmez. SEED ilk açılışta tabloya bir kez yazılır.
 - Kart temsilcilerin Canlı panelinde de görünür; Cliq'e yönetici gönderir.
+
+Bonus (yönetici, 27 Aralık 2026; Ocak 2027'den):
+- Ekip eşiği: o ayın satış ekibi hedefi, 2026 çeyrek ortalaması × 1,5 (Orta) ve
+  × 1,8 (İyi), çeyrek içinde aylık sabit (TEAM_TARGET). Ekip = yarışmadaki tüm takımlar.
+- Yalnız kazanan takım alır: ekip Orta'yı geçtiyse üye başı 5.000 TL, İyi'yi
+  geçtiyse 10.000 TL; Orta altında ve berabere bitişte bonus yok.
+- Bonus maaşla ödenir (Finans → Maaş ve prim → Ay ödeme tablosu).
 """
 
 from __future__ import annotations
@@ -24,6 +31,12 @@ from pusula.metrics import TZ
 from pusula.panel_ciro import month_first, month_last
 from pusula.panel_data import connect
 from pusula.sifir_satis import WON_STAGE
+
+# Ekip satış eşiği (Orta, İyi): 2026 çeyrek ortalaması × 1,5 / × 1,8 (2027 OKR).
+_Q = {1: (58, 70), 2: (72, 86), 3: (81, 97), 4: (98, 117)}
+TEAM_TARGET: dict[str, tuple[int, int]] = {f"2027-{m:02d}": _Q[(m - 1) // 3 + 1] for m in range(1, 13)}
+# Kazanan takımda üye başı bonus (TL): Orta, İyi.
+BONUS_TRY = (5000, 10000)
 
 # Takım renkleri (web: .ct-team-<renk>).
 RENKLER: tuple[str, ...] = ("altin", "mor", "mavi", "yesil", "kirmizi", "turkuaz")
@@ -298,6 +311,14 @@ def _lead_changes(series: dict[str, list[int]]) -> int:
     return changes
 
 
+def team_bonus(total: float, target: tuple[int, int] | None) -> int:
+    """Saf: ekip toplamına göre kazanan takımın üye başı bonusu (TL)."""
+    if not target:
+        return 0
+    mid, high = target
+    return BONUS_TRY[1] if total >= high else BONUS_TRY[0] if total >= mid else 0
+
+
 def standings(
     contest: Contest,
     sales: list[tuple[str, date]],
@@ -359,6 +380,30 @@ def standings(
     leader = ranked[0]["key"] if gap > 0 else None
     chaser = ranked[1] if leader and len(ranked) > 1 else None
 
+    target = TEAM_TARGET.get(f"{first:%Y-%m}")
+    team_total = sum(t["puan"] for t in teams)
+    team_forecast = sum(t["tahmin"] for t in teams)
+    bonus_now = team_bonus(team_total, target)
+    hedef = (
+        {
+            "orta": target[0],
+            "iyi": target[1],
+            "ekip": team_total,
+            "ekip_tahmin": round(team_forecast, 1),
+            "bonus": bonus_now,
+            "tahmin_bonus": team_bonus(team_forecast, target),
+            "bonus_tl": list(BONUS_TRY),
+            # Ay bitince kazananın üyelerine ödenecek bonus.
+            "odenecek": (
+                [{"rep_id": m["rep_id"], "ad": m["ad"], "bonus": bonus_now} for m in next(t for t in teams if t["key"] == leader)["uyeler"]]
+                if finished and leader and bonus_now
+                else []
+            ),
+        }
+        if target
+        else None
+    )
+
     best = max(per_rep.values(), default=0)
     mvp = [name for rid, name in display.items() if best and per_rep[rid] == best]
 
@@ -384,6 +429,7 @@ def standings(
         "akis": feed,
         "ilk_gun": first,
         "son_gun": last,
+        "hedef": hedef,
     }
 
 

@@ -10,11 +10,21 @@ Kural (yönetici, 13 Ekim):
   gereken ve prim farkı ona göre (yönetici, 13 Ekim).
 - Ay sonu tahmini: iş günü başına hız × ayın iş günü (pazar hariç); bugün
   mesainin geçen kısmı kadar sayılır.
+
+2027 kuralı (yönetici, 27 Aralık 2026; Ocak 2027'den):
+- Oran: 10 satışın altı %2 · 10-17 %3 · 18-21 %4 · 22 ve üzeri %5.
+- Sonraki adım bir üst kademe (dört kademede en üstü çoğu temsilciye uzak).
+- İade düşümü: ay kapandıktan sonra iade edilen (aşaması İptaller-İadeler
+  olan) satışın cirosu × kapandığı ayın oranı, iadenin görüldüğü ayın priminden
+  düşülür; ay içindeki iade zaten satıştan çıkar. Prim eksiye düşmez.
+- SatıCan'ın kapattığı satış sayılmaz: prim yalnız satış temsilcilerine
+  (reps.category = 'sales'); SatıCan müşteriyi ekibe aktarır, satışı temsilci kapatır.
 Kaynak tablo pusula.ingest.deal_packages (saatlik).
 """
 
 from __future__ import annotations
 
+from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -25,19 +35,31 @@ from pusula.panel_data import connect, load_reps
 from pusula.sifir_satis import WON_STAGE
 
 COUNTED_PACKAGES = ("Rexven-Premium", "Rexven-Plus", "Rexven-Premium-Kamp")
+REFUND_STAGE = "İptaller-İadeler"
+Tiers = tuple[tuple[int, float], ...]
 # (en az adet, oran %) büyükten küçüğe.
-TIERS: tuple[tuple[int, float], ...] = ((30, 5.0), (25, 3.0), (0, 2.5))
+TIERS: Tiers = ((30, 5.0), (25, 3.0), (0, 2.5))
+TIERS_2027: Tiers = ((22, 5.0), (18, 4.0), (10, 3.0), (0, 2.0))
+RULE_2027 = date(2027, 1, 1)
 
 
-def rate_for(count: float) -> float:
+def tiers_for(month: date) -> Tiers:
+    return TIERS_2027 if month_first(month) >= RULE_2027 else TIERS
+
+
+def rate_for(count: float, tiers: Tiers = TIERS) -> float:
     n = int(count)
-    return next(rate for floor, rate in TIERS if n >= floor)
+    return next(rate for floor, rate in tiers if n >= floor)
 
 
-def next_tier(count: int) -> tuple[int, float] | None:
-    """Hedef kademe: en üst kademe (eşik, oran); ona ulaşıldıysa None."""
-    top = TIERS[0]
-    return top if count < top[0] else None
+def next_tier(count: int, tiers: Tiers = TIERS) -> tuple[int, float] | None:
+    """Hedef kademe (eşik, oran); en üstteyse None. 2026: hep en üst kademe;
+    2027 (dört kademe): bir üst kademe."""
+    if tiers is TIERS:
+        top = tiers[0]
+        return top if count < top[0] else None
+    above = [t for t in tiers if t[0] > count]
+    return above[-1] if above else None
 
 
 def elapsed_workdays(month: date, now: datetime) -> tuple[float, int]:
@@ -61,18 +83,18 @@ def elapsed_workdays(month: date, now: datetime) -> tuple[float, int]:
 
 
 def rep_progress(
-    *, counted: int, all_sales: int, ciro: float, elapsed: float, month_wd: int
+    *, counted: int, all_sales: int, ciro: float, elapsed: float, month_wd: int, tiers: Tiers = TIERS
 ) -> dict[str, Any]:
     """Saf: tek temsilcinin ilerlemesi, tahmini ve sonraki kademe."""
-    rate = rate_for(counted)
+    rate = rate_for(counted, tiers)
     remaining_wd = max(month_wd - elapsed, 0.0)
     if elapsed > 0 and remaining_wd > 0:
         f_counted = counted / elapsed * month_wd
         f_ciro = ciro / elapsed * month_wd
     else:
         f_counted, f_ciro = float(counted), ciro
-    f_rate = rate_for(f_counted)
-    nxt = next_tier(counted)
+    f_rate = rate_for(f_counted, tiers)
+    nxt = next_tier(counted, tiers)
     step = None
     if nxt:
         floor, nrate = nxt
@@ -104,9 +126,43 @@ def as_of_moment(day: date) -> datetime:
     return datetime(day.year, day.month, day.day, 23, 59, tzinfo=TZ)
 
 
+def refund_deductions(
+    refunds: list[tuple[str, date, float]], won: dict[tuple[str, date], int]
+) -> dict[str, list[dict[str, Any]]]:
+    """Saf: ay kapandıktan sonra iade edilen satışlar → temsilci başına düşüm satırları.
+    refunds: (rep_id, kapanış ayı, tutar); won: (rep_id, ay) → o ayın bugünkü sayılan adedi.
+    Oran kapandığı ayınki, iade edilenler de sayılarak (prim onunla ödendi)."""
+    back = Counter((rid, m) for rid, m, _ in refunds)
+    out: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for rid, m, amount in refunds:
+        rate = rate_for(won.get((rid, m), 0) + back[(rid, m)], tiers_for(m))
+        out[rid].append({"ay": m, "tutar": round(amount, 2), "oran": rate, "dusum": round(rate / 100 * amount, 2)})
+    return out
+
+
+REFUND_SQL = """
+SELECT owner_rep_id, date_trunc('month', coalesce(closing_date, (created_at AT TIME ZONE 'Europe/Istanbul')::date))::date,
+       coalesce(amount, 0)::float
+FROM deal_packages
+WHERE org_id = %s AND stage = %s AND package = ANY(%s)
+  AND coalesce(closing_date, (created_at AT TIME ZONE 'Europe/Istanbul')::date) BETWEEN %s AND %s
+  AND (updated_at AT TIME ZONE 'Europe/Istanbul')::date BETWEEN %s AND %s
+"""
+
+WON_BY_MONTH_SQL = """
+SELECT owner_rep_id, date_trunc('month', coalesce(closing_date, (created_at AT TIME ZONE 'Europe/Istanbul')::date))::date,
+       count(*)::int
+FROM deal_packages
+WHERE org_id = %s AND stage = %s AND package = ANY(%s)
+  AND coalesce(closing_date, (created_at AT TIME ZONE 'Europe/Istanbul')::date) BETWEEN %s AND %s
+GROUP BY 1, 2
+"""
+
+
 def load_commission(month: date, now: datetime, asof: date | None = None) -> dict[str, Any]:
     """asof: paneldeki geçmiş gün; ay başından o güne kadarki satışlar, tahmin o güne göre."""
     first, last = month_first(month), month_last(month)
+    tiers = tiers_for(first)
     upper = min(asof, last) if asof else last
     if asof:
         now = as_of_moment(asof)
@@ -132,6 +188,23 @@ def load_commission(month: date, now: datetime, asof: date | None = None) -> dic
             if exists and exists[0]
             else []
         )
+        refund_rows: list[Any] = []
+        won: dict[tuple[str, date], int] = {}
+        if exists and exists[0] and first >= RULE_2027:
+            # Bu ay iade aşamasına geçen, önceki bir ayda kapanmış satış (updated_at = iadenin görüldüğü an).
+            refund_rows = conn.execute(
+                REFUND_SQL,
+                (get_org_id(), REFUND_STAGE, list(COUNTED_PACKAGES), RULE_2027, first - timedelta(days=1), first, upper),
+            ).fetchall()
+            if refund_rows:
+                lo = min(r[1] for r in refund_rows)
+                won = {
+                    (str(r[0]), r[1]): int(r[2])
+                    for r in conn.execute(
+                        WON_BY_MONTH_SQL, (get_org_id(), WON_STAGE, list(COUNTED_PACKAGES), lo, first - timedelta(days=1))
+                    ).fetchall()
+                }
+    deductions = refund_deductions([(str(r[0]), r[1], float(r[2])) for r in refund_rows], won)
     by_rep = {str(r[0]): r for r in rows}
     elapsed, month_wd = elapsed_workdays(month, now)
     out = []
@@ -139,8 +212,14 @@ def load_commission(month: date, now: datetime, asof: date | None = None) -> dic
         _, counted, all_sales, ciro, counted_ciro = by_rep.get(rep.rep_id, (rep.rep_id, 0, 0, 0.0, 0.0))
         item = rep_progress(
             counted=int(counted), all_sales=int(all_sales), ciro=float(ciro),
-            elapsed=elapsed, month_wd=month_wd,
+            elapsed=elapsed, month_wd=month_wd, tiers=tiers,
         )
+        iade = deductions.get(rep.rep_id, [])
+        dusum = round(sum(x["dusum"] for x in iade), 2)
+        item["prim_brut"] = item["prim"]
+        item["iade_dusum"] = dusum
+        item["iadeler"] = iade
+        item["prim"] = round(max(item["prim"] - dusum, 0.0), 2)
         out.append(
             {
                 "rep_id": rep.rep_id,
@@ -159,7 +238,7 @@ def load_commission(month: date, now: datetime, asof: date | None = None) -> dic
         "elapsed_workdays": round(elapsed, 2),
         "month_workdays": month_wd,
         "packages": COUNTED_PACKAGES,
-        "tiers": [{"esik": floor, "oran": rate} for floor, rate in sorted(TIERS)],
+        "tiers": [{"esik": floor, "oran": rate} for floor, rate in sorted(tiers)],
         "reps": out,
     }
 
