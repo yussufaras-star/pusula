@@ -272,7 +272,7 @@ def create_week(
 def payroll_due(conn: psycopg.Connection, day: date) -> dict[str, list[tuple[str, Decimal, str]]]:
     """Şirket başına 'day' gün sonundaki maaş ve prim borcu (etiket, tutar, para birimi).
 
-    Prim ay başından o güne kazanılan primdir (TL), maaşla aynı şirketten ödenir.
+    Prim ay başından o güne kazanılan primdir (satış TL, mentor $), maaşla aynı şirketten ödenir.
     Satış verisine ulaşılamazsa prim satırı atlanır, maaş satırları kalır."""
     lines = payroll.load_payroll(conn)
     out = {c: payroll.accrued_payroll(lines, c, day) for c in {line.company_id for line in lines}}
@@ -293,6 +293,20 @@ def payroll_due(conn: psycopg.Connection, day: date) -> dict[str, list[tuple[str
             prim[company] = prim.get(company, Decimal("0")) + Decimal(str(rep["prim"]))
     for company, amount in prim.items():
         out.setdefault(company, []).append((payroll.PRIM_LABEL, amount, "TRY"))
+    try:
+        from pusula.mentor_prim import load_mentor_prim
+
+        mentors = load_mentor_prim(day, as_of_moment(day), asof=day)["mentors"]
+    except Exception:  # sipariş verisi yoksa mentor primi atlanır
+        logger.warning("Birikmiş mentor primi okunamadı", exc_info=True)
+        return out
+    usd: dict[str, Decimal] = {}
+    for m in mentors:
+        if m["prim"]:
+            company = owner.get(str(m["name"]).strip().casefold(), "llc")
+            usd[company] = usd.get(company, Decimal("0")) + Decimal(str(m["prim"]))
+    for company, amount in usd.items():
+        out.setdefault(company, []).append((payroll.PRIM_LABEL, amount, "USD"))
     return out
 
 
