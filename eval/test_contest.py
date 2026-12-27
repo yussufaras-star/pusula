@@ -139,3 +139,13 @@ def test_validate_builds_contest_with_defaults() -> None:
 def test_validate_rejects(change, message) -> None:
     with pytest.raises(ValueError, match=message):
         validate(_payload(**change), REPS)
+
+
+def test_reco_counts_one_third() -> None:
+    # 3 Re-Co = 1 satış (yönetici, 27 Aralık): r1 bir satış + üç Re-Co = 2 puan.
+    sales = [("r1", date(2026, 12, 3), 1 / 3), ("r1", date(2026, 12, 3), 1 / 3), ("r1", date(2026, 12, 2), 1 / 3), ("r1", date(2026, 12, 2)), ("r3", date(2026, 12, 2))]
+    b = standings(GAME, sales, DEC, date(2026, 12, 3), date(2026, 12, 3), elapsed=2.0, month_wd=26)
+    a = next(t for t in b["takimlar"] if t["key"] == "a")
+    assert a["puan"] == 2.0 and a["bugun"] == 0.67 and a["seri"] == [0.0, 1.33, 2.0]
+    assert b["fark"] == 1.0 and b["mvp"] == ["Abdullah"] and b["mvp_puan"] == 2.0
+    assert [f["reco"] for f in b["akis"]][:2] == [True, True]

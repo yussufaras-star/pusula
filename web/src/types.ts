@@ -1327,7 +1327,7 @@ export interface ContestPayload {
   mvp?: string[];
   mvp_puan?: number;
   takimlar?: ContestTeam[];
-  akis?: { ad: string; takim: string; renk: string; ikon: string; gun: string }[];
+  akis?: { ad: string; takim: string; renk: string; ikon: string; gun: string; reco?: boolean }[];
   ilk_gun?: string;
   son_gun?: string;
 }
