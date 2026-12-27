@@ -11,7 +11,7 @@ MAR, APR = date(2026, 3, 1), date(2026, 4, 1)
 
 
 def test_proposed_tiers() -> None:
-    assert [tier_rate(PROPOSED_TIERS, n) for n in (0, 9, 10, 17, 18, 40)] == [2.0, 2.0, 3.5, 3.5, 5.0, 5.0]
+    assert [tier_rate(PROPOSED_TIERS, n) for n in (0, 9, 10, 17, 18, 21, 22, 40)] == [2.0, 2.0, 3.0, 3.0, 4.0, 4.0, 5.0, 5.0]
 
 
 def test_sales_audit_rule_paid_and_proposal() -> None:
@@ -22,12 +22,12 @@ def test_sales_audit_rule_paid_and_proposal() -> None:
     ]
     out = sales_audit(sales, {("A", MAR): 10500.0, ("B", MAR): 5000.0}, {"A": 40000.0})
     a = next(p for p in out["people"] if p["person"] == "A")
-    # 2026: 25 altı %2,5 · öneri: 10 → %3,5, 20 → %5
-    assert a["rule_avg"] == 15000 and a["new_avg"] == (14000 + 40000) / 2
+    # 2026: 25 altı %2,5 · 2027: 10 → %3, 20 → %4
+    assert a["rule_avg"] == 15000 and a["new_avg"] == (12000 + 32000) / 2
     assert a["paid_months"] == 1 and a["paid_diff"] == 500 and a["rule_share"] == 0.375
     t = out["totals"]
     assert t["top_tier_months"] == 0 and t["counted_max"] == 20 and t["unpaid_months"] == 1
-    assert t["rule_total"] == 35000 and t["new_total"] == 14000 + 40000 + 4000
+    assert t["rule_total"] == 35000 and t["new_total"] == 12000 + 32000 + 4000
     assert out["people"][0]["person"] == "A"  # en yüksek ciro önce
 
 

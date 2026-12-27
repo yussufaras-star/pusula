@@ -7198,3 +7198,51 @@ section.ct-card .ct-manage {
 .mp-board .cm-bar {
   margin-bottom: 26px;
 }
+
+/* Yarışma: ekip eşiği (Orta / İyi) ve kazanan takımın bonusu */
+.ct-target {
+  position: relative;
+  margin: 4px 0 14px;
+  color: var(--ct-ink-2);
+  font-size: 13px;
+}
+.ct-target-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+  margin-bottom: 6px;
+}
+.ct-target-head b {
+  color: var(--ct-ink, inherit);
+}
+.ct-target-bar {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.ct-target-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #f5b324, #ffe39a);
+}
+.ct-target-proj,
+.ct-target-mark {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 14px;
+  transform: translateX(-1px);
+}
+.ct-target-mark {
+  background: var(--ct-ink-2);
+}
+.ct-target-proj {
+  border-left: 2px dashed #ffe39a;
+}
+.ct-target-legend {
+  margin-top: 6px;
+  font-size: 12px;
+}

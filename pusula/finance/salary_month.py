@@ -4,7 +4,8 @@ Maaşlar fin_salary_year tablosunda, karar tablosundaki (2027 Maaş Karar Tablos
 "Döviz" sekmesi) haliyle durur: kişi, şirket, birim, kendi para biriminde aylık
 tutar ve tablodaki $ karşılığı. Hesaplanmaz, elle yazılan tutardır.
 
-Ay tablosu: maaş + o ayın primi. Satış primi TL (pusula.commission), mentor
+Ay tablosu: maaş + o ayın primi. Satış primi TL (pusula.commission, iade düşümü
+sonrası), takım yarışı bonusu TL (pusula.contest, ay bitince kazanan takıma), mentor
 primi $ (pusula.mentor_prim); kişinin maaş para birimine güncel kurla çevrilir.
 Prim maaşla aynı ödemede verilir. Ad eşleşmesi büyük/küçük harf ve boşluk
 duyarsız; maaş listesinde bulunamayan prim ayrıca gösterilir.
@@ -73,7 +74,11 @@ def _r(v: float) -> float:
 
 
 def month_table(
-    salaries: list[dict[str, Any]], sales: dict[str, Any] | None, mentors: dict[str, Any] | None, fx: FxTable
+    salaries: list[dict[str, Any]],
+    sales: dict[str, Any] | None,
+    mentors: dict[str, Any] | None,
+    fx: FxTable,
+    contest: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Saf: maaş listesi + o ayın primleri → ödeme tablosu ve prim tabloları."""
     by_key = {_key(s["person"]): s for s in salaries}
@@ -93,10 +98,21 @@ def month_table(
                 "sayilan": rep["sayilan"],
                 "ciro": rep["ciro"],
                 "oran": rep["oran"],
+                "iade_dusum": rep.get("iade_dusum", 0.0),
                 "prim": rep["prim"],
                 "listed": k in by_key,
             }
         )
+    hedef = (contest or {}).get("hedef") or {}
+    bonus_rows = []
+    bonus_try: dict[str, float] = {}
+    # Yarışmada kısa ad tutulur; tam ad satış temsilcisi kaydından (rep_id).
+    full = {str(r["rep_id"]): str(r["name"]) for r in (sales or {}).get("reps", []) if r.get("rep_id")}
+    for b in hedef.get("odenecek", []):
+        name = full.get(str(b["rep_id"]), str(b["ad"]))
+        k = _key(name)
+        bonus_try[k] = bonus_try.get(k, 0.0) + float(b["bonus"])
+        bonus_rows.append({"name": name, "bonus": b["bonus"], "listed": k in by_key})
     for m in (mentors or {}).get("mentors", []):
         k = _key(str(m["name"]))
         prim = float(m["prim"] or 0)
@@ -116,14 +132,15 @@ def month_table(
     for s in salaries:
         k = _key(s["person"])
         cur_rate = _rate(fx, s["currency"])
-        p_try, p_usd = prim_try.get(k, 0.0), prim_usd.get(k, 0.0)
+        p_try, p_usd = prim_try.get(k, 0.0) + bonus_try.get(k, 0.0), prim_usd.get(k, 0.0)
         # Prim $ karşılığı güncel kurla; kişinin para birimine oradan.
         prim_in_usd = p_try * try_usd + p_usd
         prim_local = prim_in_usd / cur_rate if cur_rate else 0.0
         people.append(
             {
                 **s,
-                "satis_prim": _r(p_try),
+                "satis_prim": _r(prim_try.get(k, 0.0)),
+                "yarisma": _r(bonus_try.get(k, 0.0)),
                 "mentor_prim": _r(p_usd),
                 "prim": _r(prim_local),
                 "prim_usd": _r(prim_in_usd),
@@ -136,12 +153,16 @@ def month_table(
         "prim_usd": _r(sum(p["prim_usd"] for p in people)),
         "odenecek_usd": _r(sum(p["odenecek_usd"] for p in people)),
         "satis_prim": _r(sum(float(r["prim"] or 0) for r in sales_rows)),
+        "yarisma": _r(sum(float(r["bonus"]) for r in bonus_rows)),
         "mentor_prim": _r(sum(float(r["prim"] or 0) for r in mentor_rows)),
     }
     return {
         "people": people,
         "sales": sales_rows,
         "mentors": mentor_rows,
+        "contest": {"ad": (contest or {}).get("contest", {}).get("ad"), "kazanan": (contest or {}).get("kazanan"),
+                    "bitti": (contest or {}).get("bitti"), "hedef": hedef or None, "bonus": bonus_rows}
+        if (contest or {}).get("contest") else None,
         "totals": totals,
         "headcount": len(people),
         "usd_try": _r(1 / try_usd) if try_usd else None,
@@ -155,6 +176,7 @@ def month_table(
 def load_month(conn: psycopg.Connection, month: date, now: datetime, fx: FxTable) -> dict[str, Any]:
     """Ayın ödeme tablosu: maaşlar o yılın listesinden, primler canlı hesaptan."""
     from pusula.commission import load_commission
+    from pusula.contest import load_contest
     from pusula.mentor_prim import load_mentor_prim
 
     ensure_schema(conn)
@@ -168,5 +190,12 @@ def load_month(conn: psycopg.Connection, month: date, now: datetime, fx: FxTable
         mentors = load_mentor_prim(month, now)
     except Exception:
         mentors, errors = None, [*errors, "mentor primi okunamadı"]
-    return {"month": month.replace(day=1), "year": month.year, "errors": errors, **month_table(salaries, sales, mentors, fx)}
+    try:
+        contest = load_contest(month, now)
+    except Exception:
+        contest, errors = None, [*errors, "takım yarışı okunamadı"]
+    return {
+        "month": month.replace(day=1), "year": month.year, "errors": errors,
+        **month_table(salaries, sales, mentors, fx, contest),
+    }
 

@@ -30,8 +30,19 @@ export interface Meta extends FxMeta {
   categories: Category[];
 }
 
-export type Provider = "mercury" | "wise" | "stripe" | "revolut" | "kuveytturk" | "garanti" | "rexven" | "kontoflux" | "csv" | "manual";
-export type AccountType = "bank" | "fintech" | "payment" | "card" | "shipping" | "other";
+export type Provider =
+  | "mercury"
+  | "wise"
+  | "stripe"
+  | "revolut"
+  | "kuveytturk"
+  | "garanti"
+  | "rexven"
+  | "kontoflux"
+  | "csv"
+  | "manual";
+export type AccountType =
+  "bank" | "fintech" | "payment" | "card" | "shipping" | "other";
 
 export interface Account {
   id: number;
@@ -80,7 +91,9 @@ export interface Overview extends FxMeta {
     cash_local: number | null;
     accounts: number;
   }[];
-  history: ({ day: string; total: number } & Partial<Record<CompanyId, number>>)[];
+  history: ({ day: string; total: number } & Partial<
+    Record<CompanyId, number>
+  >)[];
   projection: WeekClose[];
   lowest: WeekClose | null;
   alerts: {
@@ -112,7 +125,13 @@ export interface Tx {
 
 export interface Flows extends FxMeta {
   months: { month: string; in: number; out: number; net: number }[];
-  categories: { id: string | null; name: string; in: number; out: number; count: number }[];
+  categories: {
+    id: string | null;
+    name: string;
+    in: number;
+    out: number;
+    count: number;
+  }[];
   totals: { in: number; out: number; net: number };
   transactions: Tx[];
   total: number;
@@ -142,7 +161,14 @@ export interface ProjWeek {
   in: number;
   out: number;
   close: number;
-  items: { item_id: number | null; title: string; company_id: CompanyId; day: string; usd: number; overdue: boolean }[];
+  items: {
+    item_id: number | null;
+    title: string;
+    company_id: CompanyId;
+    day: string;
+    usd: number;
+    overdue: boolean;
+  }[];
 }
 
 export interface Projection extends FxMeta {
@@ -155,7 +181,12 @@ export interface Projection extends FxMeta {
   items: PlannedItem[];
 }
 
-export type SectionKey = "current_assets" | "noncurrent_assets" | "current_liabilities" | "longterm_liabilities" | "equity";
+export type SectionKey =
+  | "current_assets"
+  | "noncurrent_assets"
+  | "current_liabilities"
+  | "longterm_liabilities"
+  | "equity";
 
 export interface SnapshotLine {
   id: number;
@@ -168,7 +199,16 @@ export interface SnapshotLine {
   label: string;
   amount: number;
   currency: string;
-  origin: "account" | "planned" | "intercompany" | "wallet" | "receivable" | "tax" | "loan" | "payroll" | "manual";
+  origin:
+    | "account"
+    | "planned"
+    | "intercompany"
+    | "wallet"
+    | "receivable"
+    | "tax"
+    | "loan"
+    | "payroll"
+    | "manual";
   sort: number;
 }
 
@@ -185,7 +225,13 @@ export interface Sheet {
   eliminated_receivables_usd: number;
   eliminated_payables_usd: number;
   elimination_gap_usd: number;
-  sections: { key: SectionKey; title: string; side: "asset" | "liability"; usd: number; groups: { name: string; usd: number }[] }[];
+  sections: {
+    key: SectionKey;
+    title: string;
+    side: "asset" | "liability";
+    usd: number;
+    groups: { name: string; usd: number }[];
+  }[];
   ratios: {
     current: number | null;
     acid_test: number | null;
@@ -225,7 +271,12 @@ export interface Snapshots {
   previous_consolidated: SheetBrief | null;
   totals: { assets_usd: number; debts_usd: number; equity_usd: number };
   missing_fx: string[];
-  catalog: { key: SectionKey; title: string; side: "asset" | "liability"; groups: string[] }[];
+  catalog: {
+    key: SectionKey;
+    title: string;
+    side: "asset" | "liability";
+    groups: string[];
+  }[];
   // Yalnız anlık bilançoda (kaydedilmez)
   live?: boolean;
   as_of?: string;
@@ -330,14 +381,27 @@ export interface StatementPreview {
   date_from: string | null;
   date_to: string | null;
   last_balance: number | null;
-  sample: { booked_at: string; description: string; amount: number; balance: number | null }[];
+  sample: {
+    booked_at: string;
+    description: string;
+    amount: number;
+    balance: number | null;
+  }[];
 }
 
 export interface SyncReport {
   skipped?: string;
   seconds?: number;
   fx?: { ok: boolean; rows?: number; error?: string };
-  accounts?: { account_id: number; name: string; ok: boolean; inserted?: number; warning?: string; error?: string; skipped?: string }[];
+  accounts?: {
+    account_id: number;
+    name: string;
+    ok: boolean;
+    inserted?: number;
+    warning?: string;
+    error?: string;
+    skipped?: string;
+  }[];
 }
 
 export interface CategoryRule {
@@ -362,7 +426,15 @@ export interface UncategorizedRow {
   first: string;
   last: string;
   /** En yeni 50 hareket */
-  txs: { id: number; account: string; booked_at: string; amount: number; currency: string; amount_usd: number; description: string }[];
+  txs: {
+    id: number;
+    account: string;
+    booked_at: string;
+    amount: number;
+    currency: string;
+    amount_usd: number;
+    description: string;
+  }[];
 }
 
 export interface Uncategorized {
@@ -414,7 +486,12 @@ export interface TaxScenario {
   tax_ytd_usd: number | null;
   rate: number | null;
   current: boolean;
-  partners: { name: string; share: number; income_usd: number; tax_usd: number }[];
+  partners: {
+    name: string;
+    share: number;
+    income_usd: number;
+    tax_usd: number;
+  }[];
 }
 
 export interface TaxAdvice {
@@ -429,7 +506,14 @@ export interface TaxPayload extends FxMeta {
   year: number;
   start: string;
   end: string;
-  base: { cash_usd: number; seller_usd: number; producer_usd: number; loans_usd: number; affiliate_usd: number; net_assets_usd: number };
+  base: {
+    cash_usd: number;
+    seller_usd: number;
+    producer_usd: number;
+    loans_usd: number;
+    affiliate_usd: number;
+    net_assets_usd: number;
+  };
   year_start: {
     source: "manual" | "auto";
     net_usd: number;
@@ -439,13 +523,29 @@ export interface TaxPayload extends FxMeta {
     producer_usd: number | null;
     prior_tax_usd: number | null;
   } | null;
-  profit: { ytd_usd: number; projected_usd: number; elapsed_days: number } | null;
-  payments: { since: string; partners_usd: number; contractors_usd: number; irs_usd: number };
+  profit: {
+    ytd_usd: number;
+    projected_usd: number;
+    elapsed_days: number;
+  } | null;
+  payments: {
+    since: string;
+    partners_usd: number;
+    contractors_usd: number;
+    irs_usd: number;
+  };
   advice: TaxAdvice[];
   settings: TaxSettings;
   foreign_share: number;
   foreign_share_estimate: number | null;
-  accounts: { id: number; name: string; currency: string; balance: number; balance_usd: number; balance_at: string | null }[];
+  accounts: {
+    id: number;
+    name: string;
+    currency: string;
+    balance: number;
+    balance_usd: number;
+    balance_at: string | null;
+  }[];
   wallets: Wallet[];
   scenarios: TaxScenario[];
   deposits: {
@@ -454,8 +554,19 @@ export interface TaxPayload extends FxMeta {
     refunds_usd: number;
     without_ref: number;
     customers: number;
-    channels: { account_id: number; name: string; usd: number; count: number }[];
-    top: { ref: string; name: string; usd: number; count: number; last: string | null }[];
+    channels: {
+      account_id: number;
+      name: string;
+      usd: number;
+      count: number;
+    }[];
+    top: {
+      ref: string;
+      name: string;
+      usd: number;
+      count: number;
+      last: string | null;
+    }[];
   };
 }
 
@@ -548,8 +659,23 @@ export interface PayrollPayload extends FxMeta {
   staff_headcount: number;
   per_head_monthly_usd: number | null;
   burden_ratio: number | null;
-  inactive: Omit<PayrollLine, "net" | "brut" | "employee" | "employer" | "benefits" | "severance" | "total" | "total_usd">[];
-  params: { tr_sgk_isveren: number; tr_kidem_tavan: number; tr_asgari_brut: number; de_umlagen: number };
+  inactive: Omit<
+    PayrollLine,
+    | "net"
+    | "brut"
+    | "employee"
+    | "employer"
+    | "benefits"
+    | "severance"
+    | "total"
+    | "total_usd"
+  >[];
+  params: {
+    tr_sgk_isveren: number;
+    tr_kidem_tavan: number;
+    tr_asgari_brut: number;
+    de_umlagen: number;
+  };
 }
 
 // --- maaş ve prim pusulası (/api/finance/compass) ---
@@ -662,11 +788,25 @@ export interface CompassPerson {
   fold_delta: number | null;
   /** LLC'ye geçiş seçilebilir mi; öbür seçeneğin 2027 maaşı ve maliyeti */
   llc_can: boolean;
-  llc_alt: { pay27: { currency: string; amount: number } | null; pay27_tl: number | null; cost27_usd: number } | null;
+  llc_alt: {
+    pay27: { currency: string; amount: number } | null;
+    pay27_tl: number | null;
+    cost27_usd: number;
+  } | null;
   /** Pusula önerisi: tek cümlelik karar ve rakamlı gerekçe */
-  advice: { headline: string; items: { tone: "good" | "warn" | "info"; text: string }[] } | null;
+  advice: {
+    headline: string;
+    items: { tone: "good" | "warn" | "info"; text: string }[];
+  } | null;
   /** şu an ayrılsa yaklaşık kıdem tazminatı (AŞ bordrosu) */
-  severance: { years: number; gross: number; capped: number; cap: number; amount: number; net: number } | null;
+  severance: {
+    years: number;
+    gross: number;
+    capped: number;
+    cap: number;
+    amount: number;
+    net: number;
+  } | null;
   germany: boolean;
   prim_2026_usd: number | null;
   raise_2026: { old: number; new: number; rate: number } | null;
@@ -751,7 +891,14 @@ export interface KpiPayload {
     };
   };
   mentor: {
-    kpis: { key: string; name: string; weight: number; measure: string; target: string; source: string }[];
+    kpis: {
+      key: string;
+      name: string;
+      weight: number;
+      measure: string;
+      target: string;
+      source: string;
+    }[];
     /** Zoho Stores: mağazanın mentoru (Store Growth Owner) başına */
     mentors: {
       person: string;
@@ -801,7 +948,15 @@ export interface CompassPayload {
   };
   people: CompassPerson[];
   kpi?: KpiPayload;
-  companies: { company_id: CompanyId; headcount: number; staff: number; cost_usd: number; cost27_usd: number; rate_local: number; median_rate: number | null }[];
+  companies: {
+    company_id: CompanyId;
+    headcount: number;
+    staff: number;
+    cost_usd: number;
+    cost27_usd: number;
+    rate_local: number;
+    median_rate: number | null;
+  }[];
   totals: {
     /** 2026 aylık ortalama işveren maliyeti, her ay o ayın kuruyla */
     cost26_avg_usd: number;
@@ -813,7 +968,10 @@ export interface CompassPayload {
     staff_rate_local: number | null;
   };
   history: {
-    months: (Omit<CompassQuarter, "quarter" | "months"> & { month: string; quarter: string })[];
+    months: (Omit<CompassQuarter, "quarter" | "months"> & {
+      month: string;
+      quarter: string;
+    })[];
     quarters: CompassQuarter[];
     q4_2025: CompassQuarter | null;
     prim_2026_usd: number;
@@ -1000,7 +1158,15 @@ export interface PlatformScreen {
       bakiye_gun: string | null;
       acilis: number;
     }[];
-    manual: { id: number; carrier: string; kind: "odeme" | "bakiye"; day: string; amount: number; currency: string; note: string }[];
+    manual: {
+      id: number;
+      carrier: string;
+      kind: "odeme" | "bakiye";
+      day: string;
+      amount: number;
+      currency: string;
+      note: string;
+    }[];
     bills: {
       carrier: string;
       from: string;
@@ -1017,7 +1183,13 @@ export interface PlatformScreen {
   labels: {
     from: string | null;
     until: string | null;
-    rows: { carrier: string; platform: PlatformId; siparis: number; gelir: number; maliyet: number }[];
+    rows: {
+      carrier: string;
+      platform: PlatformId;
+      siparis: number;
+      gelir: number;
+      maliyet: number;
+    }[];
     no_label: { siparis: number; gelir: number } | null;
     no_wallet: { siparis: number; maliyet: number } | null;
   };
@@ -1184,7 +1356,12 @@ export interface SeyirStop {
   until: string;
   status: SeyirStatus;
   reason: string | null; // neden öne alındı (tatil) ya da neye dikkat (arife)
-  done: { by: string; name: string | null; at: string | null; note: string | null } | null;
+  done: {
+    by: string;
+    name: string | null;
+    at: string | null;
+    note: string | null;
+  } | null;
 }
 
 export interface Seyir {
@@ -1207,6 +1384,7 @@ export interface SalaryMonthPerson {
   amount_usd: number;
   notes: string | null;
   satis_prim: number;
+  yarisma: number;
   mentor_prim: number;
   prim: number;
   prim_usd: number;
@@ -1219,13 +1397,52 @@ export interface SalaryMonthPayload {
   year: number;
   errors: string[];
   people: SalaryMonthPerson[];
-  sales: { name: string; sayilan: number; ciro: number; oran: number; prim: number; listed: boolean }[];
-  mentors: { name: string; siparis: number; oran: number | null; prim: number | null; prim_try: number | null; listed: boolean }[];
-  totals: { maas_usd: number; prim_usd: number; odenecek_usd: number; satis_prim: number; mentor_prim: number };
+  sales: {
+    name: string;
+    sayilan: number;
+    ciro: number;
+    oran: number;
+    iade_dusum: number;
+    prim: number;
+    listed: boolean;
+  }[];
+  mentors: {
+    name: string;
+    siparis: number;
+    oran: number | null;
+    prim: number | null;
+    prim_try: number | null;
+    listed: boolean;
+  }[];
+  totals: {
+    maas_usd: number;
+    prim_usd: number;
+    odenecek_usd: number;
+    satis_prim: number;
+    yarisma: number;
+    mentor_prim: number;
+  };
+  contest: {
+    ad: string | null;
+    kazanan: string | null;
+    bitti: boolean | null;
+    hedef: {
+      orta: number;
+      iyi: number;
+      ekip: number;
+      ekip_tahmin: number;
+      bonus: number;
+    } | null;
+    bonus: { name: string; bonus: number; listed: boolean }[];
+  } | null;
   headcount: number;
   usd_try: number | null;
   sales_tiers: { esik: number; oran: number }[];
-  mentor_team: { siparis: number; hedef: number | null; oran: number | null } | null;
+  mentor_team: {
+    siparis: number;
+    hedef: number | null;
+    oran: number | null;
+  } | null;
   mentor_closed: boolean | null;
   mentor_data_end: string | null;
   fx_date: string | null;
