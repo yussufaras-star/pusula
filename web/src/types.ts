@@ -47,15 +47,7 @@ export type RepStatus =
   | "izinli"
   | "muaf";
 
-export type SegmentKind =
-  | "dolu"
-  | "toplanti"
-  | "mola"
-  | "kayip"
-  | "girilmemis"
-  | "muaf"
-  | "kesinti"
-  | "telafi";
+export type SegmentKind = "dolu" | "toplanti" | "mola" | "kayip" | "girilmemis" | "muaf" | "kesinti" | "telafi";
 
 export type TimeEntryKind = "mola" | "egitim" | "kesinti" | "telafi";
 export type TimeEntryStatus = "bekliyor" | "onayli" | "reddedildi";
@@ -207,8 +199,7 @@ export interface RepRef {
 }
 
 // pusula/meetings.py classify / summarize çıktısı.
-export type MeetingState =
-  "geldi" | "gelmedi" | "bekleniyor" | "suruyor" | "bilinmiyor" | "iptal";
+export type MeetingState = "geldi" | "gelmedi" | "bekleniyor" | "suruyor" | "bilinmiyor" | "iptal";
 
 export interface MeetingItem {
   rep_id: string;
@@ -248,8 +239,7 @@ export interface Meetings {
 }
 
 // pusula/targets.py — kural hedefleri ve "bu saate kadar" payı.
-export type TargetMetric =
-  "arama" | "ulasilan" | "ulasma_orani" | "randevu" | "sure_ort" | "doluluk";
+export type TargetMetric = "arama" | "ulasilan" | "ulasma_orani" | "randevu" | "sure_ort" | "doluluk";
 export type TargetSource = "standart" | "ortalama";
 
 export interface TargetItem {
@@ -263,13 +253,7 @@ export interface TargetItem {
 export type Targets = Partial<Record<TargetMetric, TargetItem>>;
 
 // pusula/pace_nudges.py list_queue.
-export type NudgeStatus =
-  | "bekliyor"
-  | "gonderiliyor"
-  | "gonderildi"
-  | "reddedildi"
-  | "suresi_doldu"
-  | "hata";
+export type NudgeStatus = "bekliyor" | "gonderiliyor" | "gonderildi" | "reddedildi" | "suresi_doldu" | "hata";
 
 export interface NudgeItem {
   id: number;
@@ -284,8 +268,7 @@ export interface NudgeItem {
   sent_at: string | null;
   failure: string | null;
   shadow: boolean | null;
-  kind?:
-    "tempo" | "portfoy" | "randevu_ara" | "randevu_hatirlat" | "randevu_oda";
+  kind?: "tempo" | "portfoy" | "randevu_ara" | "randevu_hatirlat" | "randevu_oda";
 }
 
 export interface NudgeQueue {
@@ -419,13 +402,7 @@ export interface CommissionRep {
   tahmin_ciro: number;
   tahmin_oran: number;
   tahmin_prim: number;
-  sonraki: {
-    esik: number;
-    oran: number;
-    kalan: number;
-    gunluk_gereken: number | null;
-    ek_prim: number;
-  } | null;
+  sonraki: { esik: number; oran: number; kalan: number; gunluk_gereken: number | null; ek_prim: number } | null;
   ciro_sayilan: number;
   ciro_diger: number;
   diger_satis: number;
@@ -719,8 +696,7 @@ export interface LeadCiroPayload {
 export type OkrKind = "taahhut" | "iddiali";
 export type OkrStatus = "taslak" | "aktif" | "kapandi";
 export type OkrUnit = "tl" | "adet" | "yuzde" | "sn" | "gun" | "sayi";
-export type KrStatus =
-  "baslamadi" | "veri_yok" | "yolunda" | "risk" | "geride" | "tamam" | "kacti";
+export type KrStatus = "baslamadi" | "veri_yok" | "yolunda" | "risk" | "geride" | "tamam" | "kacti";
 export type CfrKind = "konusma" | "geri_bildirim" | "takdir";
 
 export interface OkrCheckin {
@@ -811,12 +787,7 @@ export interface OkrBoard {
   state: "gelecek" | "suruyor" | "bitti";
   objectives: OkrObjective[];
   annual: { id: number; title: string; owner: string }[];
-  aligned_parents: {
-    id: number;
-    title: string;
-    owner: string;
-    quarter: number;
-  }[];
+  aligned_parents: { id: number; title: string; owner: string; quarter: number }[];
   counts: Record<string, number>;
   summary: {
     team_score: number | null;
@@ -838,8 +809,7 @@ export interface OkrBoard {
 // pusula/conversations.py — Görüşme Analizleri.
 // SONAR-41 boyutları (K1-K5); etiketler API'den gelir.
 export type ConvScoreKey = string;
-export type ConvStatus =
-  "bekliyor" | "yazildi" | "analiz_edildi" | "hata" | "atlandi";
+export type ConvStatus = "bekliyor" | "yazildi" | "analiz_edildi" | "hata" | "atlandi";
 
 export interface ConvObjectionStat {
   adet: number;
@@ -856,15 +826,8 @@ export interface ConvStats {
   dakika: number;
   puanlar: Record<ConvScoreKey, number | null>;
   puan_ort: number | null;
-  davranislar: Record<
-    string,
-    { ort: number | null; adet: number; zayif: number }
-  >;
-  crm: {
-    notlu: number;
-    oran: number | null;
-    puanlar: Record<string, number | null>;
-  };
+  davranislar: Record<string, { ort: number | null; adet: number; zayif: number }>;
+  crm: { notlu: number; oran: number | null; puanlar: Record<string, number | null> };
   ilgi_ort: number | null;
   musaitlik?: {
     adet: number;
@@ -883,13 +846,7 @@ export interface ConvStats {
 
 export interface ConvRepNarrative {
   ozet: string;
-  odak: {
-    kod?: string;
-    baslik: string;
-    neden: string;
-    alinti: string;
-    nasil: string;
-  };
+  odak: { kod?: string; baslik: string; neden: string; alinti: string; nasil: string };
   guclu: string[];
   dikkat: string[];
 }
@@ -944,11 +901,7 @@ export interface ConvWeek {
   week_start: string;
   week_end: string;
   durum: Record<ConvStatus, number> & { kota_disi?: number };
-  team: {
-    stats: ConvStats;
-    narrative: ConvTeamNarrative | null;
-    created_at: string;
-  } | null;
+  team: { stats: ConvStats; narrative: ConvTeamNarrative | null; created_at: string } | null;
   reps: {
     rep_id: string;
     name: string;
@@ -962,11 +915,7 @@ export interface ConvWeek {
   maliyet?: { analiz_usd: number; analiz_adet: number; haftalik_usd: number };
   bugs: ConvBug[];
   ornekler?: ConvExample[];
-  ornek_temsilci?: {
-    rep_id: string;
-    rep_name: string;
-    ornek: ConvExample | null;
-  }[];
+  ornek_temsilci?: { rep_id: string; rep_name: string; ornek: ConvExample | null }[];
   score_labels: Record<ConvScoreKey, string>;
   sonar: ConvSonarRef;
 }
@@ -1018,50 +967,23 @@ export interface ConvAnalysis {
   ozet: string;
   tur: string;
   temsilci_konusmaci: string;
-  musteri: {
-    ihtiyaclar: string[];
-    ilgi: number;
-    duygu: "olumlu" | "notr" | "olumsuz";
-  };
-  itirazlar: {
-    tip: string;
-    alinti: string;
-    karsilandi: "evet" | "kismen" | "hayir";
-  }[];
+  musteri: { ihtiyaclar: string[]; ilgi: number; duygu: "olumlu" | "notr" | "olumsuz" };
+  itirazlar: { tip: string; alinti: string; karsilandi: "evet" | "kismen" | "hayir" }[];
   sonar?: { kod: string; puan: number; alinti: string; dogrusu?: string }[];
-  crm?: {
-    not_var: boolean;
-    gerekmez?: boolean;
-    gerekmez_neden?: "kisa" | "kart";
-    puanlar: Record<string, number>;
-    yorum: string;
-  };
+  crm?: { not_var: boolean; gerekmez?: boolean; gerekmez_neden?: "kisa" | "kart"; puanlar: Record<string, number>; yorum: string };
   guclu: ConvQuoted[];
   gelisim: ConvQuoted[];
   sonraki_adim: { var: boolean; tarih_net: boolean; aciklama: string };
-  musaitlik?: {
-    temsilci_sordu?: boolean;
-    musait_degil: boolean;
-    tutma: "tuttu" | "kismen" | "birakti" | "uygulanmaz";
-    geri_arama_net: boolean;
-    alinti: string;
-  };
+  musaitlik?: { temsilci_sordu?: boolean; musait_degil: boolean; tutma: "tuttu" | "kismen" | "birakti" | "uygulanmaz"; geri_arama_net: boolean; alinti: string };
   riskler: { tip: string; aciklama: string; alinti: string }[];
   sozler: string[];
 }
 
-export interface ConvItemDetail extends Omit<
-  ConvItemSummary,
-  | "itirazlar"
-  | "puan"
-  | "ilgi"
-  | "sonraki_adim"
-  | "crm_not"
-  | "risk"
-  | "tur"
-  | "ozet"
-  | "analiz_edilebilir"
-> {
+export interface ConvItemDetail
+  extends Omit<
+    ConvItemSummary,
+    "itirazlar" | "puan" | "ilgi" | "sonraki_adim" | "crm_not" | "risk" | "tur" | "ozet" | "analiz_edilebilir"
+  > {
   notes?: { bu: string[]; onceki: string[] };
   analysis: ConvAnalysis | null;
   transcript: string | null;
@@ -1353,13 +1275,7 @@ export interface SalesOverview {
       onceki_lead: number;
       degisim_lead: number | null;
     };
-    elde: {
-      ciro: number;
-      onceki_ciro: number;
-      degisim: number | null;
-      yenileme: number;
-      onceki_yenileme: number;
-    };
+    elde: { ciro: number; onceki_ciro: number; degisim: number | null; yenileme: number; onceki_yenileme: number };
   };
   elde: {
     churn?: number | null;
@@ -1415,13 +1331,7 @@ export interface ContestPayload {
   mvp?: string[];
   mvp_puan?: number;
   takimlar?: ContestTeam[];
-  akis?: {
-    ad: string;
-    takim: string;
-    renk: string;
-    ikon: string;
-    gun: string;
-  }[];
+  akis?: { ad: string; takim: string; renk: string; ikon: string; gun: string }[];
   ilk_gun?: string;
   son_gun?: string;
   /** 2027: ekip eşiği (Orta / İyi) ve kazanan takımın üye başı bonusu. */
@@ -1478,12 +1388,7 @@ export interface MentorPrimTeam {
   havuz: number | null;
   tahmin_oran: number | null;
   tahmin_havuz: number | null;
-  sonraki: {
-    esik: number;
-    oran: number;
-    kalan: number;
-    gunluk_gereken: number | null;
-  } | null;
+  sonraki: { esik: number; oran: number; kalan: number; gunluk_gereken: number | null } | null;
 }
 
 export interface MentorPrimRow {
