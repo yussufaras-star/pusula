@@ -71,7 +71,12 @@ METRICS: dict[str, Metric] = {
     "sure_ort": Metric("Ort. görüşme süresi", "sn", False),
     "gunluk_arama": Metric("Günlük arama", "sayi", False),
     "dongu_gun": Metric("Satış döngüsü (medyan gün)", "gun", False, "down"),
+    # Görüşme kalitesi: analiz edilen aramaların SONAR-41 puanı (conv_items, Ağustos 2026'dan).
+    "sonar_ort": Metric("SONAR-41 ortalaması (5 üzerinden)", "sayi", False),
+    "sonar_iyi": Metric("3,5+ puanlı görüşme payı", "yuzde", False),
 }
+SONAR_START = date(2026, 8, 1)
+SONAR_GOOD = 3.5
 
 
 # --- dönem --------------------------------------------------------------------
@@ -570,6 +575,45 @@ def _ready(conn: Any) -> bool:
 def _rows(cur: Any) -> list[dict[str, Any]]:
     cols = [d.name for d in cur.description]
     return [dict(zip(cols, row)) for row in cur.fetchall()]
+
+
+SONAR_SQL = """
+WITH c AS (
+    SELECT rep_id,
+           (SELECT avg((e->>'puan')::numeric) FROM jsonb_array_elements(coalesce(analysis->'sonar', '[]'::jsonb)) e
+            WHERE coalesce((e->>'puan')::numeric, 0) > 0) AS s
+    FROM conv_items
+    WHERE org_id = %s AND kind = 'call' AND status = 'analiz_edildi' AND rep_id = ANY(%s)
+      AND occurred_at >= %s AND occurred_at < %s
+)
+SELECT rep_id, sum(s)::float, count(*)::int, count(*) FILTER (WHERE s >= %s)::int
+FROM c WHERE s IS NOT NULL GROUP BY rep_id
+"""
+
+
+def sonar_rollup(rows: list[tuple[str, float, int, int]]) -> dict[str, dict[str, float]]:
+    """Saf: temsilci başına (puan toplamı, görüşme, iyi görüşme) → ortalama ve iyi payı; ekip hepsinin toplamı."""
+    out: dict[str, dict[str, float]] = {}
+    for owner, total, n, good in [*rows, (TEAM, sum(r[1] for r in rows), sum(r[2] for r in rows), sum(r[3] for r in rows))]:
+        if n:
+            out[owner] = {"sonar_ort": round(total / n, 2), "sonar_iyi": round(good / n * 100, 1)}
+    return out
+
+
+def sonar_values(first: date, end: date, rep_ids: list[str]) -> dict[str, dict[str, float]]:
+    """Dönemde analiz edilen aramaların SONAR-41 ortalaması ve iyi görüşme payı (satış temsilcileri)."""
+    with connect() as conn:
+        if not _ready_table(conn, "conv_items"):
+            return {}
+        rows = conn.execute(
+            SONAR_SQL, (get_org_id(), rep_ids, first, end + timedelta(days=1), SONAR_GOOD)
+        ).fetchall()
+    return sonar_rollup([(str(r[0]), float(r[1]), int(r[2]), int(r[3])) for r in rows])
+
+
+def _ready_table(conn: Any, name: str) -> bool:
+    row = conn.execute("SELECT to_regclass(%s)", (name,)).fetchone()
+    return bool(row and row[0])
 
 
 def load_year(year: int) -> dict[str, list[dict[str, Any]]]:
