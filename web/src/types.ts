@@ -1302,6 +1302,8 @@ export interface ContestTeam {
   slogan: string;
   /** Takım rengi (web: .ct-team-<renk>). */
   renk: string;
+  /** Ekip sorumlusunun rep_id'si; boşsa yok. */
+  sorumlu?: string;
   puan: number;
   bugun: number;
   tahmin: number;
@@ -1340,6 +1342,7 @@ export interface ContestTeamDef {
   slogan: string;
   renk: string;
   uyeler: { rep_id: string; ad: string }[];
+  sorumlu?: string;
 }
 
 export interface ContestDef {

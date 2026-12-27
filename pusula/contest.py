@@ -11,6 +11,7 @@ Kural (yönetici, 9 Aralık 2026):
 - Yarışmalar contests tablosunda; yönetici panelden kurar, düzenler, siler (10 Aralık).
   Ay tanımı yoksa kart görünmez. SEED ilk açılışta tabloya bir kez yazılır.
 - Kart temsilcilerin Canlı panelinde de görünür; Cliq'e yönetici gönderir.
+- Her takımın bir ekip sorumlusu olabilir (yönetici, 27 Aralık); takımın üyelerinden biri.
 """
 
 from __future__ import annotations
@@ -60,6 +61,8 @@ class Team:
     renk: str
     # (Zoho user id, kartta görünen ad); id sabit, isim değişse de takım bozulmaz.
     uyeler: tuple[tuple[str, str], ...]
+    # Ekip sorumlusunun rep_id'si; boşsa yok.
+    sorumlu: str = ""
 
 
 @dataclass(frozen=True)
@@ -148,6 +151,7 @@ def teams_json(contest: Contest) -> list[dict[str, Any]]:
             "slogan": t.slogan,
             "renk": t.renk,
             "uyeler": [{"rep_id": rid, "ad": name} for rid, name in t.uyeler],
+            "sorumlu": t.sorumlu,
         }
         for t in contest.takimlar
     ]
@@ -165,6 +169,7 @@ def contest_from_row(ad: str, odul: str, takimlar: list[dict[str, Any]]) -> Cont
                 slogan=str(t.get("slogan") or ""),
                 renk=str(t.get("renk") or RENKLER[i % len(RENKLER)]),
                 uyeler=tuple((str(m["rep_id"]), str(m["ad"])) for m in t["uyeler"]),
+                sorumlu=str(t.get("sorumlu") or ""),
             )
             for i, t in enumerate(takimlar)
         ),
@@ -218,6 +223,9 @@ def validate(payload: dict[str, Any], reps: dict[str, str]) -> Contest:
             members.append((rid, shown))
         if not members:
             raise ValueError(f"{name}: en az bir kişi seçilmeli")
+        sorumlu = str(t.get("sorumlu") or "")
+        if sorumlu and sorumlu not in {rid for rid, _ in members}:
+            raise ValueError(f"{name}: ekip sorumlusu takımın üyesi olmalı")
         teams.append(
             Team(
                 key=f"t{i + 1}",
@@ -226,6 +234,7 @@ def validate(payload: dict[str, Any], reps: dict[str, str]) -> Contest:
                 slogan=_text(t.get("slogan"), "Slogan", 80, required=False),
                 renk=renk,
                 uyeler=tuple(members),
+                sorumlu=sorumlu,
             )
         )
     return Contest(ad=ad, odul=odul, takimlar=tuple(teams))
@@ -369,6 +378,7 @@ def standings(
                 "ikon": team.ikon,
                 "slogan": team.slogan,
                 "renk": team.renk,
+                "sorumlu": team.sorumlu,
                 "puan": total,
                 "bugun": round(sum(per_rep_today[rid] for rid, _ in team.uyeler), 2),
                 "tahmin": round(forecast, 1),

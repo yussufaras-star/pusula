@@ -7198,3 +7198,14 @@ section.ct-card .ct-manage {
 .mp-board .cm-bar {
   margin-bottom: 26px;
 }
+
+.ct-lead-tag {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--accent-soft);
+  color: var(--accent);
+  vertical-align: 1px;
+}

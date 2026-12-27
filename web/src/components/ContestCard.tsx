@@ -99,6 +99,7 @@ function TeamPanel({ t, d }: { t: ContestTeam; d: ContestPayload }) {
           <li key={m.rep_id}>
             <span className="ct-m-name">
               {m.ad}
+              {t.sorumlu === m.rep_id ? <span className="ct-lead-tag" title="Ekip sorumlusu">sorumlu</span> : null}
               {d.mvp?.includes(m.ad) ? <span title="Şu an en çok satış yapan"> ⭐</span> : null}
             </span>
             <span className="ct-m-bar">
