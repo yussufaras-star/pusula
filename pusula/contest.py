@@ -4,7 +4,7 @@ Kural (yönetici, 9 Aralık 2026):
 - Puan = prim kartında sayılan satış adedi (Kapandı Kazanıldı Rexven-Premium,
   Rexven-Plus, Rexven-Premium-Kamp; pusula.commission ile aynı). Yalnız "Kamp"
   paketi sayılmaz.
-- Re-Co (yenileme) 1/3 puan: 3 Re-Co = 1 satış (yönetici, 27 Aralık; Eylül–Aralık 2026'da
+- Re-Co (yenileme) 1/3 puan: 3 Re-Co = 1 satış; takım skoruna sayılır, ekip eşiğine (bonus) sayılmaz (yönetici, 27 Aralık; Eylül–Aralık 2026'da
   ekip ayda ~12 yeni satış, Nihat ~36 Re-Co; bilet ~46 bin / ~18 bin TL). Elde tutma ekibi
   (paket.OWNERS) takımlara eklenebilir.
 - Takım puanı = üyelerin toplamı (takımlar farklı büyüklükte olabilir).
@@ -12,6 +12,13 @@ Kural (yönetici, 9 Aralık 2026):
   Ay tanımı yoksa kart görünmez. SEED ilk açılışta tabloya bir kez yazılır.
 - Kart temsilcilerin Canlı panelinde de görünür; Cliq'e yönetici gönderir.
 - Her takımın bir ekip sorumlusu olabilir (yönetici, 27 Aralık); takımın üyelerinden biri.
+
+Bonus (yönetici, 27 Aralık 2026; Ocak 2027'den):
+- Ekip eşiği: o ayın satış ekibi hedefi, 2026 çeyrek ortalaması × 1,5 (Orta) ve
+  × 1,8 (İyi), çeyrek içinde aylık sabit (TEAM_TARGET). Ekip = yarışmadaki tüm takımlar.
+- Yalnız kazanan takım alır: ekip Orta'yı geçtiyse üye başı 5.000 TL, İyi'yi
+  geçtiyse 10.000 TL; Orta altında ve berabere bitişte bonus yok.
+- Bonus maaşla ödenir (Finans → Maaş ve prim → Ay ödeme tablosu).
 """
 
 from __future__ import annotations
@@ -46,6 +53,11 @@ def contest_reps() -> list[Rep]:
         ).fetchall()
     return sales + [Rep(str(r[0]), str(r[1])) for r in rows if str(r[0]) not in known]
 
+# Ekip satış eşiği (Orta, İyi): 2026 çeyrek ortalaması × 1,5 / × 1,8 (2027 OKR).
+_Q = {1: (58, 70), 2: (72, 86), 3: (81, 97), 4: (98, 117)}
+TEAM_TARGET: dict[str, tuple[int, int]] = {f"2027-{m:02d}": _Q[(m - 1) // 3 + 1] for m in range(1, 13)}
+# Kazanan takımda üye başı bonus (TL): Orta, İyi.
+BONUS_TRY = (5000, 10000)
 
 # Takım renkleri (web: .ct-team-<renk>).
 RENKLER: tuple[str, ...] = ("altin", "mor", "mavi", "yesil", "kirmizi", "turkuaz")
@@ -328,6 +340,14 @@ def _lead_changes(series: dict[str, list[int]]) -> int:
     return changes
 
 
+def team_bonus(total: float, target: tuple[int, int] | None) -> int:
+    """Saf: ekip toplamına göre kazanan takımın üye başı bonusu (TL)."""
+    if not target:
+        return 0
+    mid, high = target
+    return BONUS_TRY[1] if total >= high else BONUS_TRY[0] if total >= mid else 0
+
+
 def standings(
     contest: Contest,
     sales: list[tuple[str, date]],
@@ -397,6 +417,31 @@ def standings(
 
     best = round(max(per_rep.values(), default=0), 2)
     mvp = [name for rid, name in display.items() if best and round(per_rep[rid], 2) == best]
+    target = TEAM_TARGET.get(f"{first:%Y-%m}")
+    # Ekip eşiği 2026 satış ekibinin yeni satışından; Re-Co (1/3 puan) eşiğe sayılmaz.
+    team_total = round(sum(w for _, _, w in counted if w >= 1), 2)
+    team_forecast = team_total / elapsed * month_wd if elapsed > 0 and not finished else float(team_total)
+    bonus_now = team_bonus(team_total, target)
+    hedef = (
+        {
+            "orta": target[0],
+            "iyi": target[1],
+            "ekip": team_total,
+            "ekip_tahmin": round(team_forecast, 1),
+            "bonus": bonus_now,
+            "tahmin_bonus": team_bonus(team_forecast, target),
+            "bonus_tl": list(BONUS_TRY),
+            # Ay bitince kazananın üyelerine ödenecek bonus.
+            "odenecek": (
+                [{"rep_id": m["rep_id"], "ad": m["ad"], "bonus": bonus_now} for m in next(t for t in teams if t["key"] == leader)["uyeler"]]
+                if finished and leader and bonus_now
+                else []
+            ),
+        }
+        if target
+        else None
+    )
+
 
     team_of = {rid: next(t for t in contest.takimlar if t.key == owner[rid]) for rid in owner}
     feed = [
@@ -420,6 +465,7 @@ def standings(
         "akis": feed,
         "ilk_gun": first,
         "son_gun": last,
+        "hedef": hedef,
     }
 
 

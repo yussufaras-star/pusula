@@ -7177,7 +7177,8 @@ section.ct-card .ct-manage {
 
 /* SatıCan arama listesi */
 .sc-queue-counts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
-.sc-queue-form { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.sc-queue-form { display: grid; grid-template-columns: minmax(200px, 280px) minmax(160px, 200px) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+@media (max-width: 1100px) { .sc-queue-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 @media (max-width: 720px) { .sc-queue-form { grid-template-columns: 1fr; } }
 
 /* --- mentor primi -------------------------------------------------------- */
@@ -7208,4 +7209,52 @@ section.ct-card .ct-manage {
   background: var(--accent-soft);
   color: var(--accent);
   vertical-align: 1px;
+}
+
+/* Yarışma: ekip eşiği (Orta / İyi) ve kazanan takımın bonusu */
+.ct-target {
+  position: relative;
+  margin: 4px 0 14px;
+  color: var(--ct-ink-2);
+  font-size: 13px;
+}
+.ct-target-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+  margin-bottom: 6px;
+}
+.ct-target-head b {
+  color: var(--ct-ink, inherit);
+}
+.ct-target-bar {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.ct-target-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #f5b324, #ffe39a);
+}
+.ct-target-proj,
+.ct-target-mark {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 14px;
+  transform: translateX(-1px);
+}
+.ct-target-mark {
+  background: var(--ct-ink-2);
+}
+.ct-target-proj {
+  border-left: 2px dashed #ffe39a;
+}
+.ct-target-legend {
+  margin-top: 6px;
+  font-size: 12px;
 }

@@ -1207,6 +1207,7 @@ export interface SalaryMonthPerson {
   amount_usd: number;
   notes: string | null;
   satis_prim: number;
+  yarisma: number;
   mentor_prim: number;
   prim: number;
   prim_usd: number;
@@ -1219,9 +1220,16 @@ export interface SalaryMonthPayload {
   year: number;
   errors: string[];
   people: SalaryMonthPerson[];
-  sales: { name: string; sayilan: number; ciro: number; oran: number; prim: number; listed: boolean }[];
+  sales: { name: string; sayilan: number; ciro: number; oran: number; iade_dusum: number; prim: number; listed: boolean }[];
   mentors: { name: string; siparis: number; oran: number | null; prim: number | null; prim_try: number | null; listed: boolean }[];
-  totals: { maas_usd: number; prim_usd: number; odenecek_usd: number; satis_prim: number; mentor_prim: number };
+  totals: { maas_usd: number; prim_usd: number; odenecek_usd: number; satis_prim: number; yarisma: number; mentor_prim: number };
+  contest: {
+    ad: string | null;
+    kazanan: string | null;
+    bitti: boolean | null;
+    hedef: { orta: number; iyi: number; ekip: number; ekip_tahmin: number; bonus: number } | null;
+    bonus: { name: string; bonus: number; listed: boolean }[];
+  } | null;
   headcount: number;
   usd_try: number | null;
   sales_tiers: { esik: number; oran: number }[];

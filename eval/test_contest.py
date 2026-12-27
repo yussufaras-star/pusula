@@ -162,3 +162,34 @@ def test_reco_counts_one_third() -> None:
     assert a["puan"] == 2.0 and a["bugun"] == 0.67 and a["seri"] == [0.0, 1.33, 2.0]
     assert b["fark"] == 1.0 and b["mvp"] == ["Abdullah"] and b["mvp_puan"] == 2.0
     assert [f["reco"] for f in b["akis"]][:2] == [True, True]
+def test_team_bonus_thresholds() -> None:
+    from pusula.contest import TEAM_TARGET, team_bonus
+
+    assert TEAM_TARGET["2027-01"] == (58, 70) and TEAM_TARGET["2027-12"] == (98, 117)
+    assert team_bonus(57, (58, 70)) == 0
+    assert team_bonus(58, (58, 70)) == 5000
+    assert team_bonus(70, (58, 70)) == 10000
+    assert team_bonus(90, None) == 0
+
+
+def test_finished_2027_month_pays_only_winning_team() -> None:
+    jan = date(2027, 1, 1)
+    # Ekip 60 (Orta 58 geçildi, İyi 70 değil): kazanan Rexvenistler, üye başı 5.000 TL.
+    sales = [("r3", date(2027, 1, 10))] * 35 + [("r1", date(2027, 1, 12))] * 25
+    b = standings(GAME, sales, jan, date(2027, 1, 31), None, elapsed=26.0, month_wd=26)
+    h = b["hedef"]
+    assert (h["orta"], h["iyi"], h["ekip"], h["bonus"]) == (58, 70, 60, 5000)
+    assert [(m["ad"], m["bonus"]) for m in h["odenecek"]] == [("Miray", 5000), ("Beytullah", 5000), ("Ayşe", 5000)]
+    # Ay bitmeden ödeme listesi boş; 2026'da hedef yok.
+    mid = standings(GAME, sales, jan, date(2027, 1, 15), date(2027, 1, 15), elapsed=12.0, month_wd=26)
+    assert mid["hedef"]["odenecek"] == []
+    assert standings(GAME, [], DEC, date(2026, 12, 31), None, elapsed=26.0, month_wd=26)["hedef"] is None
+
+
+def test_reco_not_in_team_threshold() -> None:
+    # Re-Co takım skoruna sayılır ama ekip eşiğine (bonus) sayılmaz.
+    jan = date(2027, 1, 1)
+    sales = [("r3", date(2027, 1, 10))] * 50 + [("r1", date(2027, 1, 12), 1 / 3)] * 30
+    b = standings(GAME, sales, jan, date(2027, 1, 31), None, elapsed=26.0, month_wd=26)
+    assert b["hedef"]["ekip"] == 50 and b["hedef"]["bonus"] == 0
+    assert next(x for x in b["takimlar"] if x["key"] == "a")["puan"] == 10.0

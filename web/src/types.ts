@@ -406,6 +406,10 @@ export interface CommissionRep {
   ciro_sayilan: number;
   ciro_diger: number;
   diger_satis: number;
+  /** 2027: ay kapandıktan sonra iade edilen satışların düşümü; prim = prim_brut − düşüm. */
+  prim_brut?: number;
+  iade_dusum?: number;
+  iadeler?: { ay: string; tutar: number; oran: number; dusum: number }[];
 }
 
 export interface CommissionPayload {
@@ -1332,6 +1336,19 @@ export interface ContestPayload {
   akis?: { ad: string; takim: string; renk: string; ikon: string; gun: string; reco?: boolean }[];
   ilk_gun?: string;
   son_gun?: string;
+  /** 2027: ekip eşiği (Orta / İyi) ve kazanan takımın üye başı bonusu. */
+  hedef?: ContestTarget | null;
+}
+
+export interface ContestTarget {
+  orta: number;
+  iyi: number;
+  ekip: number;
+  ekip_tahmin: number;
+  bonus: number;
+  tahmin_bonus: number;
+  bonus_tl: [number, number];
+  odenecek: { rep_id: string; ad: string; bonus: number }[];
 }
 
 // pusula/web/app.py /api/contests (yarışma yönetimi, yalnız yönetici).
