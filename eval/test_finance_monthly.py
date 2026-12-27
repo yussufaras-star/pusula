@@ -169,3 +169,36 @@ def test_company_tax_annualizes_llc_profit_over_period(monkeypatch) -> None:
     assert seen == [Decimal("1200")] and tax == Decimal("60") and rate == Decimal("0.2")
     # TR/GmbH yasal oran, dönem uzunluğundan bağımsız
     assert monthly.company_tax(None, "tr", Decimal("100"), Decimal(12))[1] == Decimal("0.25")
+
+
+def test_kargo_cost_uses_bank_before_label_dump() -> None:
+    """Etiket dökümü başlamadan önceki günlerde kargo maliyeti bankadaki kargo ödemesi, ödeyen şirkette."""
+    from decimal import Decimal
+
+    from pusula.finance.fx import FxTable
+
+    class Rows:
+        def __init__(self, rows: list[tuple]) -> None:
+            self.rows = rows
+
+        def fetchone(self) -> tuple:
+            return self.rows[0]
+
+        def fetchall(self) -> list[tuple]:
+            return self.rows
+
+    class Conn:
+        def execute(self, sql: str, params: tuple = ()) -> Rows:
+            if "min((ordered_at" in sql:
+                return Rows([(date(2026, 7, 1), date(2026, 11, 30))])
+            if "FROM fin_transactions" in sql:
+                assert params[2] == date(2026, 7, 1)
+                return Rows([("llc", date(2026, 6, 5), "USD", Decimal("1000")), ("gmbh", date(2026, 6, 9), "USD", Decimal("50"))])
+            if "FROM fin_shipping_labels" in sql:
+                return Rows([("nestshipper", date(2026, 7, 2), Decimal("700"))])
+            return Rows([])
+
+    cost, dump_end, ratio, bank = monthly.kargo_cost(Conn(), FxTable([]), date(2026, 6, 1), date(2026, 7, 31))
+    assert bank == Decimal("1050")
+    assert cost == {"llc": Decimal("1700"), "gmbh": Decimal("50")}
+    assert dump_end == date(2026, 11, 30) and ratio is None
