@@ -33,6 +33,9 @@ RULE_FROM = date(2026, 12, 26)
 RULE_LOOKBACK = timedelta(hours=36)
 CALL_START, CALL_END = time(9, 30), time(21, 0)
 SKIP_TAGS = {"aranmamalı", "numara hatalı"}
+# Bu Lead Status'lardaki adaylar hiç aranmaz (seçenekte de çıkmaz).
+SKIP_STATUSES = {"Aranmamalı", "İletişim Kurulamadı/Numara Hatalı"}
+FILTER_MAX = 2000
 REPEAT_GAP = timedelta(days=7)
 BATCH_MAX = 200
 API = "https://api.elevenlabs.io"
@@ -117,7 +120,7 @@ def add(conn: Any, items: list[dict[str, Any]], *, kaynak: str, created_by: str,
     skipped = {"etiket": 0, "numara": 0, "tekrar": 0}
     for item in items:
         tags = {t.lower() for t in item.get("etiketler") or []}
-        if tags & SKIP_TAGS:
+        if tags & SKIP_TAGS or item.get("durum") in SKIP_STATUSES:
             skipped["etiket"] += 1
             continue
         phone = phone_e164(item.get("telefon"))
@@ -142,20 +145,23 @@ def add(conn: Any, items: list[dict[str, Any]], *, kaynak: str, created_by: str,
 
 # --- Zoho ---------------------------------------------------------------------------------------------
 
+FIELDS = "Full_Name,Phone,Mobile,Tag,Lead_Status"
+
+
 def _zoho_leads(ids: list[str]) -> list[dict[str, Any]]:
     from pusula.zoho.crm import _request
 
     out = []
     for start in range(0, len(ids), 100):
         r = _request("GET", "/crm/v7/Leads", params={"ids": ",".join(ids[start:start + 100]),
-                                                     "fields": "Full_Name,Phone,Mobile,Tag"})
+                                                     "fields": FIELDS})
         out += r.json().get("data", []) if r.status_code == 200 else []
     return out
 
 
 def _item(row: dict[str, Any]) -> dict[str, Any]:
     return {"telefon": row.get("Mobile") or row.get("Phone"), "ad": row.get("Full_Name"), "lead_id": row.get("id"),
-            "etiketler": [t.get("name", "") for t in row.get("Tag") or []]}
+            "etiketler": [t.get("name", "") for t in row.get("Tag") or []], "durum": row.get("Lead_Status")}
 
 
 def lead_tags() -> list[str]:
@@ -165,16 +171,36 @@ def lead_tags() -> list[str]:
     return sorted(t["name"] for t in r.json().get("tags", []))
 
 
-def tagged_leads(tag: str) -> list[dict[str, Any]]:
-    """Zoho'da bu etiketi taşıyan adaylar (en fazla 2.000)."""
+def lead_statuses(conn: Any) -> list[dict[str, Any]]:
+    """Lead Status seçenekleri ve aday sayısı (leads tablosu, Zoho'dan saatlik); aranmayacaklar hariç."""
+    rows = conn.execute(
+        "SELECT status, count(*) FROM leads WHERE org_id = %s AND status IS NOT NULL GROUP BY 1 ORDER BY 2 DESC",
+        (get_org_id(),),
+    ).fetchall()
+    return [{"ad": st, "sayi": n} for st, n in rows if st not in SKIP_STATUSES]
+
+
+def _escape(value: str) -> str:
+    return re.sub(r"([(),\\])", r"\\\1", value.strip())
+
+
+def criteria(status: str | None, tag: str | None) -> str:
+    """Saf: Zoho arama ölçütü; Lead Status ve/veya etiket."""
+    parts = [f"(Lead_Status:equals:{_escape(status)})" if status else "", f"(Tag:equals:{_escape(tag)})" if tag else ""]
+    parts = [p for p in parts if p]
+    if not parts:
+        raise ValueError("Lead Status ya da etiket seçin")
+    return parts[0] if len(parts) == 1 else f"({parts[0]}and{parts[1]})"
+
+
+def filtered_leads(status: str | None, tag: str | None) -> list[dict[str, Any]]:
+    """Zoho'da bu Lead Status'taki (ve etiketi taşıyan) adaylar (en fazla 2.000)."""
     from pusula.zoho.crm import _request
 
-    if not tag.strip() or any(ch in tag for ch in "(),"):
-        raise ValueError("Geçersiz etiket")
+    rule = criteria(status, tag)
     out: list[dict[str, Any]] = []
-    for page in range(1, 11):
-        r = _request("GET", "/crm/v7/Leads/search", params={
-            "criteria": f"(Tag:equals:{tag})", "fields": "Full_Name,Phone,Mobile,Tag", "per_page": 200, "page": page})
+    for page in range(1, FILTER_MAX // 200 + 1):
+        r = _request("GET", "/crm/v7/Leads/search", params={"criteria": rule, "fields": FIELDS, "per_page": 200, "page": page})
         if r.status_code != 200:
             break
         body = r.json()
@@ -184,10 +210,16 @@ def tagged_leads(tag: str) -> list[dict[str, Any]]:
     return out
 
 
-def add_tag(tag: str, neden: str, created_by: str) -> dict[str, int]:
-    items = tagged_leads(tag)
+def filter_label(status: str | None, tag: str | None) -> str:
+    return " · ".join(x for x in (status, f"#{tag}" if tag else None) if x)
+
+
+def add_filter(status: str | None, tag: str | None, neden: str, created_by: str) -> dict[str, int]:
+    if status in SKIP_STATUSES:
+        raise ValueError("Bu durumdaki adaylar aranmaz")
+    items = filtered_leads(status, tag)
     with connect() as conn:
-        result = add(conn, items, kaynak="etiket", created_by=created_by, etiket=tag, neden=neden)
+        result = add(conn, items, kaynak="etiket", created_by=created_by, etiket=filter_label(status, tag), neden=neden)
         conn.commit()
     return {"bulunan": len(items), **result}
 

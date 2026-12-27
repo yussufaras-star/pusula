@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from pusula import satican, satican_arama, satican_ses
 from pusula.panel_auth import AuthUser
+from pusula.panel_data import connect
 from pusula.panel_perms import SATICAN, SATICAN_CALLS, SATICAN_TALK
 from pusula.web.auth import need
 
@@ -39,8 +40,9 @@ class StageBody(BaseModel):
     done: bool
 
 
-class TagCallBody(BaseModel):
-    etiket: str = Field(min_length=1, max_length=100)
+class FilterCallBody(BaseModel):
+    durum: str = Field(default="", max_length=100)
+    etiket: str = Field(default="", max_length=100)
     neden: str = Field(default="", max_length=200)
 
 
@@ -206,16 +208,19 @@ def call_queue() -> Any:
     return jsonable_encoder(satican_arama.load_queue())
 
 
-@calls_router.get("/etiketler")
-def call_tags() -> Any:
-    return {"etiketler": satican_arama.lead_tags()}
+@calls_router.get("/secenekler")
+def call_options() -> Any:
+    """Toplu arama filtresi: Lead Status'lar (aday sayısıyla) ve Zoho etiketleri."""
+    with connect() as conn:
+        statuses = satican_arama.lead_statuses(conn)
+    return {"durumlar": statuses, "etiketler": satican_arama.lead_tags()}
 
 
-@calls_router.post("/etiket")
-def call_tag(body: TagCallBody, user: AuthUser = Depends(need(SATICAN_CALLS))) -> Any:
-    """Zoho etiketiyle toplu arama: etiketli adaylar listeye girer, hat açıksa hemen planlanır."""
+@calls_router.post("/filtre")
+def call_filter(body: FilterCallBody, user: AuthUser = Depends(need(SATICAN_CALLS))) -> Any:
+    """Lead Status ve/veya etiketle toplu arama: adaylar listeye girer, hat açıksa hemen planlanır."""
     try:
-        result = satican_arama.add_tag(body.etiket.strip(), body.neden.strip(), user.email)
+        result = satican_arama.add_filter(body.durum.strip() or None, body.etiket.strip() or None, body.neden.strip(), user.email)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {**result, "gonderim": satican_arama.dispatch()}
