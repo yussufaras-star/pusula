@@ -227,7 +227,7 @@ def _payroll_view(conn: Any, scope: Sequence[str], on: date) -> dict[str, Any]:
 
     payroll.ensure_schema(conn)
     compass.ensure_schema(conn)
-    lines = payroll.load_payroll(conn)
+    lines = payroll.load_payroll(conn, on)
     return compass.compass_view(
         lines, compass.load_history(conn), compass.load_plan(conn), load_fx(conn, compass.FX_SINCE), list(scope), on
     )
@@ -243,9 +243,12 @@ def payroll_forecast(conn: Any, scope: Sequence[str], on: date) -> Payroll:
     from pusula.finance import compass
 
     view = _payroll_view(conn, scope, on)
+    now = Decimal(str(sum(c["cost_usd"] for c in view["companies"])))
+    # Plan yılı başladıysa satırlar zaten o yılın maaşları; zam ikinci kez uygulanmaz.
+    started = on >= date(compass.PLAN_YEAR, 1, 1)
     return Payroll(
-        now=Decimal(str(sum(c["cost_usd"] for c in view["companies"]))),
-        planned=Decimal(str(sum(c["cost27_usd"] for c in view["companies"]))),
+        now=now,
+        planned=now if started else Decimal(str(sum(c["cost27_usd"] for c in view["companies"]))),
         plan_from=date(compass.PLAN_YEAR, 1, 1),
         approved=compass.load_approval(conn) is not None,
     )

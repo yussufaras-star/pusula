@@ -172,3 +172,16 @@ def test_accrued_payroll_contract_and_scope() -> None:
     ]
     out = payroll.accrued_payroll(lines, "llc", date(2026, 12, 10))
     assert out == [(payroll.NET_LABEL, Decimal("1000.0"), "USD")]
+
+
+def test_valid_on_switches_lines_at_year_start() -> None:
+    from datetime import date
+    from decimal import Decimal
+
+    from pusula.finance.payroll import FinPayroll, valid_on
+
+    old = FinPayroll(person="Deniz", company_id="tr", kind="bordro", currency="TRY", amount=Decimal("40000"), valid_to=date(2026, 12, 31))
+    new = FinPayroll(person="Deniz", company_id="llc", kind="sozlesme", currency="TRY", amount=Decimal("66000"), valid_from=date(2027, 1, 1))
+    always = FinPayroll(person="Can", company_id="llc", kind="sozlesme", currency="USD", amount=Decimal("5000"))
+    assert [valid_on(x, date(2026, 12, 31)) for x in (old, new, always)] == [True, False, True]
+    assert [valid_on(x, date(2027, 1, 1)) for x in (old, new, always)] == [False, True, True]

@@ -902,7 +902,7 @@ def payroll_screen(company: str = views.ALL) -> Any:
     with connect() as conn:
         payroll.ensure_schema(conn)
         companies = store.load_companies(conn)
-        lines = payroll.load_payroll(conn)
+        lines = payroll.load_payroll(conn, _now().date())
         fx = load_fx(conn, _now().date())
     view = payroll.payroll_view(lines, fx, _scope(company, companies))
     latest = fx.latest_date()
@@ -922,7 +922,8 @@ def compass_screen(company: str = views.ALL) -> Any:
         payroll.ensure_schema(conn)
         compass.ensure_schema(conn)
         companies = store.load_companies(conn)
-        lines = payroll.load_payroll(conn)
+        # Zam çalışması plan yılından önceki (2026) maaşlar üzerine kurulu.
+        lines = payroll.load_payroll(conn, date(compass.PLAN_YEAR - 1, 12, 31))
         history = compass.load_history(conn)
         plan = compass.load_plan(conn)
         approval = compass.load_approval(conn)

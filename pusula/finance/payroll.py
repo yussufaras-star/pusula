@@ -16,6 +16,10 @@ Satırlar (fin_payroll) ödeme kanalıdır; bir kişinin birden çok satırı ol
                   %3,6 emeklilik payı öder, işveren götürü ~%31,5.
 - sozlesme      : fatura / sözleşme / freelancer. Maliyet ödenen tutardır.
 
+Geçerlilik: valid_from / valid_to (boş = sınırsız). Yeni yıl maaşları ayrı satır
+olarak girilir, eski satır yıl sonunda kapanır; her hesap o günün satırlarını
+kullanır (load_payroll(conn, on)). 2027 maaşları 1 Ocak 2027'de geçerli.
+
 Parametreler tek yerde (TR, DE); yıl değişince burası güncellenir.
 """
 
@@ -55,19 +59,25 @@ CREATE TABLE IF NOT EXISTS fin_payroll (
     notes       text,
     sort        integer NOT NULL DEFAULT 0,
     created_at  timestamptz NOT NULL DEFAULT now(),
+    valid_from  date,
+    valid_to    date,
     CHECK (kind = 'sozlesme' OR company_id IN ('tr', 'gmbh'))
 );
 ALTER TABLE fin_payroll ENABLE ROW LEVEL SECURITY;
 """
+VALIDITY_SQL = """
+ALTER TABLE fin_payroll ADD COLUMN IF NOT EXISTS valid_from date;
+ALTER TABLE fin_payroll ADD COLUMN IF NOT EXISTS valid_to date;
+"""
 
 COLUMNS = (
     "id, person, unit, c_level, start_date, company_id, kind, currency, amount, basis, meal,"
-    " label, active, notes, sort, created_at"
+    " label, active, notes, sort, created_at, valid_from, valid_to"
 )
 WRITABLE = frozenset(
     {
         "person", "unit", "c_level", "start_date", "company_id", "kind", "currency", "amount",
-        "basis", "meal", "label", "active", "notes", "sort",
+        "basis", "meal", "label", "active", "notes", "sort", "valid_from", "valid_to",
     }
 )
 
@@ -91,6 +101,8 @@ class FinPayroll(BaseModel):
     notes: str | None = None
     sort: int = 0
     created_at: datetime | None = None
+    valid_from: date | None = None
+    valid_to: date | None = None
 
     @model_validator(mode="after")
     def _bordro_company(self) -> FinPayroll:
@@ -104,12 +116,24 @@ def ensure_schema(conn: psycopg.Connection) -> None:
     row = conn.execute("SELECT to_regclass('fin_payroll')").fetchone()
     if row is None or row[0] is None:
         conn.execute(SCHEMA_SQL)
+        return
+    has = conn.execute(
+        "SELECT 1 FROM information_schema.columns WHERE table_name = 'fin_payroll' AND column_name = 'valid_to'"
+    ).fetchone()
+    if not has:
+        conn.execute(VALIDITY_SQL)
 
 
-def load_payroll(conn: psycopg.Connection) -> list[FinPayroll]:
+def valid_on(line: FinPayroll, on: date) -> bool:
+    return (line.valid_from is None or line.valid_from <= on) and (line.valid_to is None or line.valid_to >= on)
+
+
+def load_payroll(conn: psycopg.Connection, on: date | None = None) -> list[FinPayroll]:
+    """Ödeme satırları; on verilirse yalnız o gün geçerli olanlar."""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(f"SELECT {COLUMNS} FROM fin_payroll ORDER BY sort, person, id")
-        return [FinPayroll(**r) for r in cur.fetchall()]
+        lines = [FinPayroll(**r) for r in cur.fetchall()]
+    return [line for line in lines if valid_on(line, on)] if on else lines
 
 
 def load_payroll_row(conn: psycopg.Connection, row_id: int) -> dict[str, Any] | None:

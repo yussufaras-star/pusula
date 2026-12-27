@@ -1,6 +1,7 @@
 """Önerilen OKR taslağı: 2026 (yıl başı planı) ve 2027 yılı + dört çeyrek.
 
-2026 rakamları yöneticinin yıl başı planıdır (PLAN_2026). 2027 ve 2026 Q4
+2026 rakamları yöneticinin yıl başı planıdır (PLAN_2026). 2027: yöneticinin
+27 Aralık 2026 kararı (PLAN_2027; Orta ×1,5 hedef, İyi ×1,8 iddialı). 2026 Q4
 kaldıraç hedefleri 2026 gerçekleşmesinden türetildi (pusula.sales_report, 19 Ekim):
 Q3 ciro 6,92 M TL, 190 satış, ort. satış 36,4 bin TL, ulaşma %66,3,
 katılım %36,3, toplantıya dönüş %15,6, satış oranı %4,4, doluluk %38,5,
@@ -130,108 +131,103 @@ def _year_2026() -> list[dict[str, Any]]:
     return out
 
 
+# 2027 planı (yönetici, 27 Aralık 2026): 2026 gerçekleşmesi × senaryo çarpanı.
+# Taban (deal_packages, Aralık ay sonuna tamamlandı): satış çeyrek 116 / 143 / 161 / 195,
+# ciro 7,86 / 9,14 / 9,91 / 11,60 M TL. Orta ×1,5 (hedef), İyi ×1,8 (iddialı).
+# Aylık satış hedefi takım yarışı eşiğiyle aynı (pusula.contest.TEAM_TARGET).
+# Lead: 2026 ikinci yarısında satış başına ~36 lead; Orta için ayda ~2.800 (Q1 2.300'den).
+PLAN_2027 = {
+    "orta_satis": [58, 72, 81, 98],
+    "iyi_satis": [70, 86, 97, 117],
+    "orta_ciro": [11_786_000, 13_707_000, 14_866_000, 17_404_000],
+    "iyi_ciro": [14_144_000, 16_448_000, 17_839_000, 20_884_000],
+    "lead": [2300, 2800, 2800, 2800],
+}
+
+
+def _n(v: float) -> str:
+    return f"{v:,.0f}".replace(",", ".")
+
+
+def _quarter_krs(q: int, scenario: str) -> list[dict[str, Any]]:
+    monthly = PLAN_2027[f"{scenario}_satis"][q - 1]
+    ciro = PLAN_2027[f"{scenario}_ciro"][q - 1]
+    krs = [
+        {**_kr(f"{3 * monthly} yeni müşteri (ayda {monthly})", "satis", 0, 3 * monthly, "adet"), "phasing": [monthly] * 3},
+        {**_kr(f"Ciro {_mn(ciro)}", "ciro", 0, ciro, "tl"), "phasing": [ciro / 3] * 3},
+    ]
+    if scenario == "orta":
+        lead = PLAN_2027["lead"][q - 1]
+        krs.append({**_kr(f"{_n(3 * lead)} lead gelir (ayda {_n(lead)})", "gelen_lead", 0, 3 * lead, "adet"), "phasing": [lead] * 3})
+    return krs
+
+
 def _year_2027() -> list[dict[str, Any]]:
-    draft = "taslak"
-    return [
+    active = "aktif"
+    orta = sum(3 * m for m in PLAN_2027["orta_satis"])
+    iyi = sum(3 * m for m in PLAN_2027["iyi_satis"])
+    lead_year = sum(3 * v for v in PLAN_2027["lead"])
+
+    def months(key: str) -> list[float]:
+        return [v for v in PLAN_2027[key] for _ in range(3)]
+
+    out: list[dict[str, Any]] = [
         # --- yıllık: çeyrek hedefleri bunlara hizalanır ---
         {
-            "key": "y_buyume", "quarter": 0, "kind": "iddiali", "status": draft,
-            "title": "Rexven satışını öngörülebilir bir büyüme motoruna dönüştür",
-            "description": "2026'da kurduğumuz ölçüm altyapısını 2027'de büyümeye çeviriyoruz.",
+            "key": "y_kazanim", "quarter": 0, "kind": "taahhut", "status": active,
+            "title": f"Yeni üye kazanımını 1,5 katına çıkar: {_n(orta)} yeni müşteri",
+            "description": (
+                "2026: ~615 yeni müşteri, ~38,5 M TL ciro. 2027 hedefi Orta senaryo (×1,5); "
+                "maaş artışını geri kazanmanın yolu satışın büyümesi. Aylık hedef takım yarışı eşiğiyle aynı."
+            ),
             "krs": [
-                _kr("Yıllık ciro 50 M TL", "ciro", 0, 50_000_000, "tl"),
-                _kr("1.290 satış", "satis", 0, 1290, "adet"),
-                _kr("Satış döngüsü medyanı 8,6 günden 5 güne", "dongu_gun", 8.6, 5, "gun", "down"),
+                {**_kr(f"{_n(orta)} yeni müşteri (satış)", "satis", 0, orta, "adet"), "phasing": months("orta_satis")},
+                {**_kr(f"Ciro {_mn(sum(PLAN_2027['orta_ciro']))}", "ciro", 0, sum(PLAN_2027["orta_ciro"]), "tl"),
+                 "phasing": [v / 3 for v in PLAN_2027["orta_ciro"] for _ in range(3)]},
+                _kr("Satış başına lead 36'dan 30'a", None, 36, 30, "sayi", "down"),
             ],
         },
         {
-            "key": "y_ekip", "quarter": 0, "kind": "taahhut", "status": draft,
-            "title": "Her temsilci her çeyrek kendi rekorunu kıran bir satış profesyoneli olsun",
-            "description": "Büyüme kişi eklemekten değil, her temsilcinin verimini artırmaktan gelecek.",
+            "key": "y_yakit", "quarter": 0, "kind": "taahhut", "status": active,
+            "title": "Satışın yakıtını sağla: daha fazla data, SatıCan ile ilk gün temas",
+            "description": (
+                "Son 3 ayda ayda ~1.720 lead geldi; Orta hedef için ~2.800 gerekiyor (+%60). "
+                "Data artmazsa en iyi ihtimalle Kötü senaryo (×1,2). Pazarlama / data sorumlusunun hedefi, satış primine bağlı değil."
+            ),
             "krs": [
-                _kr("Doluluk yıl boyunca %80", "doluluk", 38.5, 80, "yuzde"),
-                _kr("Haftalık OKR check-in uyumu %90", None, 0, 90, "yuzde"),
-                _kr("Her temsilcinin her çeyrek en az 1 kişisel OKR'ı (5 temsilci × 4 çeyrek = 20)", None, 0, 20, "adet"),
-            ],
-        },
-        # --- Q1 ---
-        {
-            "quarter": 1, "kind": "taahhut", "status": draft, "parent": "y_buyume",
-            "title": "Yıla güçlü başla: ilk çeyrekte yıllık planın %22'si",
-            "krs": [
-                _kr("Çeyrek cirosu 11 M TL", "ciro", 0, 11_000_000, "tl"),
-                _kr("290 satış", "satis", 0, 290, "adet"),
-                _kr("Ortalama satış tutarı 40 bin TL", "ort_satis", 38_000, 40_000, "tl"),
+                {**_kr(f"{_n(lead_year)} lead gelir", "gelen_lead", 0, lead_year, "adet"), "phasing": months("lead")},
+                _kr("SatıCan yeni lead'lerin %100'üne ilk gün ulaşır", None, 0, 100, "yuzde"),
             ],
         },
         {
-            "quarter": 1, "kind": "iddiali", "status": draft, "parent": "y_ekip",
-            "title": "Huninin ağzını boşa harcama: her lead'e hızlı ve kaliteli temas",
+            "key": "y_iyi", "quarter": 0, "kind": "iddiali", "status": active,
+            "title": f"İyi senaryoya uzan: {_n(iyi)} yeni müşteri",
+            "description": "İyi senaryo (×1,8): data ve SatıCan tam çalışırsa. Ekip bu ayın İyi eşiğini geçerse kazanan takımın bonusu ikiye katlanır.",
             "krs": [
-                _kr("Ulaşma oranı %70", "ulasma_orani", 66, 70, "yuzde"),
-                _kr("Atanan lead'in %90'ı ilk 24 saatte aranır", None, 0, 90, "yuzde"),
-                _kr("Ortalama görüşme süresi 300 sn", "sure_ort", 260, 300, "sn"),
-            ],
-        },
-        # --- Q2 ---
-        {
-            "quarter": 2, "kind": "taahhut", "status": draft, "parent": "y_buyume",
-            "title": "Büyümeyi hızlandır: Q2'de 12 M TL",
-            "krs": [
-                _kr("Çeyrek cirosu 12 M TL", "ciro", 0, 12_000_000, "tl"),
-                _kr("310 satış", "satis", 0, 310, "adet"),
-                _kr("Satış döngüsü medyanı 6 gün", "dongu_gun", 8, 6, "gun", "down"),
-            ],
-        },
-        {
-            "quarter": 2, "kind": "iddiali", "status": draft, "parent": "y_buyume",
-            "title": "Toplantıları satış makinesine çevir",
-            "krs": [
-                _kr("Toplantı katılım oranı %60", "katilim_orani", 50, 60, "yuzde"),
-                _kr("Ulaşılan lead'den toplantıya dönüş %25", "toplanti_donus", 20, 25, "yuzde"),
-                _kr("Satış oranı %6,5", "satis_orani", 5, 6.5, "yuzde"),
-            ],
-        },
-        # --- Q3 ---
-        {
-            "quarter": 3, "kind": "taahhut", "status": draft, "parent": "y_buyume",
-            "title": "Yaz durgunluğunu kır: Q3'te 13 M TL",
-            "description": "2026'da Ağustos en zayıf ayımızdı (1,69 M TL). 2027'de yaz çukuru olmayacak.",
-            "krs": [
-                _kr("Çeyrek cirosu 13 M TL", "ciro", 0, 13_000_000, "tl"),
-                _kr("330 satış", "satis", 0, 330, "adet"),
-                _kr("En zayıf ayın cirosu en az 4 M TL", None, 0, 4_000_000, "tl"),
-            ],
-        },
-        {
-            "quarter": 3, "kind": "iddiali", "status": draft, "parent": "y_buyume",
-            "title": "Sepeti büyüt: müşteri başına daha fazla değer",
-            "krs": [
-                _kr("Ortalama satış tutarı 45 bin TL", "ort_satis", 40_000, 45_000, "tl"),
-                _kr("Satışların %30'u üst paket", None, 0, 30, "yuzde"),
-                _kr("Satış oranı %7", "satis_orani", 6, 7, "yuzde"),
-            ],
-        },
-        # --- Q4 ---
-        {
-            "quarter": 4, "kind": "taahhut", "status": draft, "parent": "y_buyume",
-            "title": "Yılı rekorla kapat: Q4'te 14 M TL",
-            "krs": [
-                _kr("Çeyrek cirosu 14 M TL", "ciro", 0, 14_000_000, "tl"),
-                _kr("360 satış", "satis", 0, 360, "adet"),
-                _kr("Satış döngüsü medyanı 5 gün", "dongu_gun", 6, 5, "gun", "down"),
-            ],
-        },
-        {
-            "quarter": 4, "kind": "taahhut", "status": draft, "parent": "y_ekip",
-            "title": "2028'e hazır gir: ekip ve süreç olgunluğu",
-            "krs": [
-                _kr("Doluluk %85", "doluluk", 80, 85, "yuzde"),
-                _kr("2028 OKR taslağı 15 Aralık'a kadar hazır (0/1)", None, 0, 1, "sayi"),
-                _kr("Yıl sonu her temsilcinin kişisel OKR ortalaması 0,7+", None, 0, 0.7, "sayi"),
+                {**_kr(f"{_n(iyi)} yeni müşteri (satış)", "satis", 0, iyi, "adet"), "phasing": months("iyi_satis")},
+                {**_kr(f"Ciro {_mn(sum(PLAN_2027['iyi_ciro']))}", "ciro", 0, sum(PLAN_2027["iyi_ciro"]), "tl"),
+                 "phasing": [v / 3 for v in PLAN_2027["iyi_ciro"] for _ in range(3)]},
             ],
         },
     ]
+    titles = {
+        1: "Yıla sağlam başla",
+        2: "Hızlan: SatıCan ve data tam devrede",
+        3: "Yaz çukuru yok",
+        4: "Yılı rekorla kapat",
+    }
+    for q in range(1, 5):
+        out.append({
+            "quarter": q, "kind": "taahhut", "status": active, "parent": "y_kazanim",
+            "title": f"{titles[q]}: ayda {PLAN_2027['orta_satis'][q - 1]} satış",
+            "krs": _quarter_krs(q, "orta"),
+        })
+        out.append({
+            "quarter": q, "kind": "iddiali", "status": active, "parent": "y_iyi",
+            "title": f"İyi eşiği: ayda {PLAN_2027['iyi_satis'][q - 1]} satış",
+            "krs": _quarter_krs(q, "iyi"),
+        })
+    return out
 
 
 TEMPLATES = {2026: _year_2026, 2027: _year_2027}
