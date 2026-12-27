@@ -130,13 +130,31 @@ def service_sales(conn: psycopg.Connection, fx: FxTable, a: date, b: date) -> li
     return [out[k] for k in SERVICE_ORDER if k in out]
 
 
-def kargo_cost(conn: psycopg.Connection, fx: FxTable, a: date, b: date) -> tuple[dict[str, Decimal], date | None, Decimal | None]:
+def kargo_cost(
+    conn: psycopg.Connection, fx: FxTable, a: date, b: date
+) -> tuple[dict[str, Decimal], date | None, Decimal | None, Decimal]:
     """Etiket maliyeti (dolar, etiketi ödeyen şirket başına) ve dökümün son günü; döküm b'den önce bitiyorsa
-    kalan günlerin tahmini için son KARGO_RATIO_DAYS günün maliyet / satıcıdan kesilen oranı."""
+    kalan günlerin tahmini için son KARGO_RATIO_DAYS günün maliyet / satıcıdan kesilen oranı. Döküm
+    başlamadan önceki günlerde etiket yok: maliyet taşıyıcılara bankadan yapılan kargo ödemeleri (ödeyen
+    şirkette); dördüncü değer bu banka payı."""
     conn.execute(platforms.ORDER_SQL)
-    last = conn.execute("SELECT max((ordered_at AT TIME ZONE 'Europe/Istanbul')::date) FROM fin_shipping_labels").fetchone()
-    dump_end = last[0] if last and last[0] else None
+    first, last = conn.execute(
+        "SELECT min((ordered_at AT TIME ZONE 'Europe/Istanbul')::date), max((ordered_at AT TIME ZONE 'Europe/Istanbul')::date)"
+        " FROM fin_shipping_labels"
+    ).fetchone() or (None, None)
+    dump_end = last
     cost: dict[str, Decimal] = defaultdict(Decimal)
+    bank = ZERO
+    bank_until = min(b, first - timedelta(days=1)) if first else b
+    if a <= bank_until:
+        for company, d, cur, amount in conn.execute(
+            "SELECT company_id, booked_at::date, currency, -amount FROM fin_transactions"
+            " WHERE category_id = %s AND booked_at >= %s AND booked_at < %s",
+            (platforms.KARGO_CATEGORY, a, bank_until + timedelta(days=1)),
+        ).fetchall():
+            v = _usd(fx, Decimal(amount), cur, d)
+            cost[company or MAIN] += v
+            bank += v
     for carrier, d, amount in conn.execute(
         """
         SELECT carrier, (ordered_at AT TIME ZONE 'Europe/Istanbul')::date, sum(cost) FROM fin_shipping_labels
@@ -160,7 +178,7 @@ def kargo_cost(conn: psycopg.Connection, fx: FxTable, a: date, b: date) -> tuple
             (r0, dump_end),
         ).fetchone()[0]
         ratio = Decimal(labels) / Decimal(gelir) if gelir else None
-    return dict(cost), dump_end, ratio
+    return dict(cost), dump_end, ratio, bank
 
 
 def _split(total: Decimal, weights: dict[str, Decimal]) -> dict[str, Decimal]:
@@ -492,7 +510,7 @@ def period_result(conn: psycopg.Connection, fx: FxTable, first: date, last: date
         p["magaza_maliyet"][shop] += sum((g(f"magaza_{x}_maliyet") for x in ("urun", "tasarim", "hediye")), ZERO)
         kargo_gelir += g("kargo_gelir")
         store_kargo_base[shop] += g("magaza_kargo_gelir")
-    cost_by, dump_end, ratio = kargo_cost(conn, fx, a, b)
+    cost_by, dump_end, ratio, kargo_banka = kargo_cost(conn, fx, a, b)
     cost = sum(cost_by.values(), ZERO)
     tahmin = ZERO
     if ratio is not None and dump_end is not None:
@@ -563,7 +581,9 @@ def period_result(conn: psycopg.Connection, fx: FxTable, first: date, last: date
     settings = store.load_tax_settings(conn, MAIN)
     label = {c.id: c.name.replace("Rexven ", "") for c in companies}
     notes = {
-        "kargo": "girişimci siparişlerinin etiketleri" + (f" · {dump_end.day}.{dump_end.month:02d} sonrası tahmin" if tahmin and dump_end else ""),
+        "kargo": "girişimci siparişlerinin etiketleri"
+        + (f" · {round(kargo_banka):,} $ döküm öncesi banka ödemesi".replace(",", ".") if kargo_banka else "")
+        + (f" · {dump_end.day}.{dump_end.month:02d} sonrası tahmin" if tahmin and dump_end else ""),
         "clemta": clemta.label(book, clemta_n),
         "vergi": " · ".join(
             f"{label[c]} {tax.STRUCTURE_LABEL[settings.structure] + ' ' if c == MAIN else ''}{_rate(rates[c])}"
