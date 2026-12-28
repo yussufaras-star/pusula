@@ -300,7 +300,7 @@ def payroll_due(conn: psycopg.Connection, day: date) -> dict[str, list[tuple[str
     except Exception:  # ürün verisi yoksa mentor primi atlanır
         logger.warning("Birikmiş mentor primi okunamadı", exc_info=True)
         return out
-    # Katalog ve tedarik ($), Re-Co (TL): aynı şekilde kişinin ödendiği şirkete.
+    # İş geliştirme ($), Re-Co (TL): aynı şekilde kişinin ödendiği şirkete.
     extras = mentor_prim.extra_prims(day, as_of_moment(day), asof=day)
     by_cur: dict[tuple[str, str], Decimal] = {}
     rows = [*((m["name"], m["prim"], "USD", "llc") for m in mentors), *((e["name"], e["prim"], e["currency"], "tr") for e in extras)]

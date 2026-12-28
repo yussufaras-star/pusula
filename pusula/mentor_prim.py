@@ -12,7 +12,7 @@ Kural (yönetici, 27–28 Aralık 2026):
 - Prim = mentorun o ayki ürünü × oran. Alt sınır ve tavan yok.
 - Tahmin: verinin olduğu son güne kadarki günlük hız × ayın gün sayısı.
 - Mesaj Pusula'dan gitmez: mentor grubuna özet yerel işten, yalnız yönetici isteyince.
-Katalog ve tedarik geliştirme primi pusula.katalog, Re-Co primi pusula.reco_prim.
+İş geliştirme primi pusula.katalog, Re-Co primi pusula.reco_prim.
 """
 
 from __future__ import annotations
@@ -248,7 +248,7 @@ def load_mentor_prim(month: date, now: datetime, asof: date | None = None) -> di
 
 
 def extra_prims(month: date, now: datetime, asof: date | None = None) -> list[dict[str, Any]]:
-    """Mentorluk dışındaki aylık primler (maaş tablosu ve bilanço için): katalog ve tedarik geliştirme ($),
+    """Mentorluk dışındaki aylık primler (maaş tablosu ve bilanço için): iş geliştirme ($),
     Re-Co (TL). Okunamayan atlanır."""
     from pusula import katalog, reco_prim
 

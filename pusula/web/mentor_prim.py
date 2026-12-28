@@ -1,5 +1,5 @@
 """Mentorluk ve Re-Co primi API'leri: canlı ürün ve mentor primi (/api/mentor-prim), mentor KPI'ları
-(/api/mentor-kpi), katalog ve tedarik geliştirme (/api/katalog), Re-Co primi (/api/reco-prim)."""
+(/api/mentor-kpi), iş geliştirme (/api/katalog), Re-Co primi (/api/reco-prim)."""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ def mentor_kpi(esik: int = ESIK) -> Any:
 
 @router.get("/api/katalog")
 def katalog_view(month: str | None = None, user: AuthUser = Depends(need(KATALOG))) -> Any:
-    """Katalog ve tedarik geliştirme: prim, Rexven ürünü, satılan ürünler ve yeni ürün adayları."""
+    """İş geliştirme: prim, Rexven ürünü, satılan ürünler ve yeni ürün adayları."""
     now = datetime.now(_TZ)
     data = _cached("katalog", _month(month, now), now, katalog.load_katalog)
     # Yeni ürün kararını yalnız tam yetkili verir (kişi kendi primini onaylamaz).

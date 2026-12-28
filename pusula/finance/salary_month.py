@@ -6,7 +6,7 @@ tutar ve tablodaki $ karşılığı. Hesaplanmaz, elle yazılan tutardır.
 
 Ay tablosu: maaş + o ayın primi. Satış primi TL (pusula.commission, iade düşümü
 sonrası), takım yarışı bonusu TL (pusula.contest, ay bitince kazanan takıma), mentor
-primi $ (pusula.mentor_prim, ürün × senaryo oranı), katalog ve tedarik geliştirme primi $
+primi $ (pusula.mentor_prim, ürün × senaryo oranı), iş geliştirme primi $
 (pusula.katalog) ve Re-Co primi TL (pusula.reco_prim); kişinin maaş para birimine güncel
 kurla çevrilir.
 Prim maaşla aynı ödemede verilir. Ad eşleşmesi büyük/küçük harf ve boşluk
@@ -130,7 +130,7 @@ def month_table(
                 "listed": k in by_key,
             }
         )
-    # Katalog ve tedarik ($), Re-Co (TL): kendi para biriminde, kişinin satırında "diğer prim" ($ karşılığı).
+    # İş geliştirme ($), Re-Co (TL): kendi para biriminde, kişinin satırında "diğer prim" ($ karşılığı).
     extra_rows = []
     extra_usd: dict[str, float] = {}
     for e in extras or []:

@@ -64,7 +64,7 @@ function NewRow({ r, canDecide, onDone }: { r: KatalogNew; canDecide: boolean; o
   );
 }
 
-/** Mentorluk · Katalog ve tedarik geliştirme: unvan, prim (Rexven ürünü + yeni ürünler), katalog ve yeni ürün adayları. */
+/** Mentorluk · İş geliştirme: unvan, prim (Rexven ürünü + yeni ürünler), katalog ve yeni ürün adayları. */
 export function KatalogPage() {
   const [month, setMonth] = useState(thisMonth);
   const { data, error, refresh } = usePolling<KatalogPayload>(`/api/katalog?month=${month}`, 10 * 60_000);
@@ -76,9 +76,9 @@ export function KatalogPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>Katalog ve tedarik geliştirme</h1>
+          <h1>İş geliştirme</h1>
           <div className="sub">
-            {data?.kisi ?? "Talha Kuz"} · {data?.unvan ?? "Katalog ve tedarik geliştirme"} · prim = Rexven'in toplam ürünü × senaryo oranı + yeni ürünlerin satışı ×
+            {data?.kisi ?? "Talha Kuz"} · {data?.unvan ?? "İş geliştirme"} · prim = Rexven'in toplam ürünü × senaryo oranı + yeni ürünlerin satışı ×
             0,10 $
           </div>
         </div>

@@ -435,7 +435,7 @@ function Prim({ data }: { data: SalaryMonthPayload }) {
         <section className="card">
           <div className="card-head">
             <h2>Katalog ve Re-Co primi</h2>
-            <span className="muted">Satış → Mentorluk → Katalog ve tedarik, Satış → Re-Co → Prim</span>
+            <span className="muted">Satış → Mentorluk → İş geliştirme, Satış → Re-Co → Prim</span>
           </div>
           <div className="card-body">
             <div className="table-wrap">

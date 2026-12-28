@@ -56,7 +56,7 @@ def test_contest_bonus_goes_to_winner_salary_row() -> None:
 
 def test_extra_prims_join_salary_row_in_usd() -> None:
     extras = [
-        {"name": "Can Ak", "rol": "Katalog ve tedarik geliştirme", "dayanak": "Rexven 90.000 ürün", "prim": 900.0, "currency": "USD"},
+        {"name": "Can Ak", "rol": "İş geliştirme", "dayanak": "Rexven 90.000 ürün", "prim": 900.0, "currency": "USD"},
         {"name": "Deniz Yıldız", "rol": "Re-Co (yenileme)", "dayanak": "Re-Co 600.000 TL", "prim": 21000.0, "currency": "TRY"},
     ]
     out = month_table(SALARIES, None, None, FX, None, extras)
