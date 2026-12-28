@@ -1,91 +1,101 @@
-"""Mentor primi: şirket kademesi, havuz, tahmin, Cliq metinleri (saf)."""
+"""Mentorluk primleri ve KPI'ları (saf): senaryo, tahmin, katalog yeni ürünü, Re-Co, mağaza KPI'ları."""
 
-from datetime import date, datetime
+from datetime import date
 
-from pusula.mentor_prim import (
-    COMPANY_TARGET,
-    complete_until,
-    final_text,
-    mentor_progress,
-    next_tier,
-    owner_on,
-    rate_for,
-    steps,
-    team_progress,
-    weekly_text,
-)
-from pusula.metrics import TZ
+from pusula import katalog, reco_prim
+from pusula.mentor_kpi import rollup, scaled
+from pusula.mentor_prim import ORAN, SENARYO, TOTAL, daily_series, kademe, mentor_progress, scenario_progress
 
 
-def test_steps_are_order_counts() -> None:
-    # Kasım 2027: hedef 143.000; alt eşik %80 (114.400 → 114.500), üst eşik İyi senaryo %123 (175.890 → 176.000).
-    tiers = steps(COMPANY_TARGET["2027-11"])
-    assert tiers == [(0, 0.02), (114500, 0.03), (143000, 0.04), (176000, 0.05)]
-    assert [rate_for(n, tiers) for n in (0, 114499, 114500, 142999, 143000, 175999, 176000)] == [0.02, 0.02, 0.03, 0.03, 0.04, 0.04, 0.05]
-    assert next_tier(120000, tiers) == (143000, 0.04)
-    assert next_tier(180000, tiers) is None
-    # Ocak'ın eşikleri (ekibe duyurulan tablo).
-    assert steps(COMPANY_TARGET["2027-01"])[1:] == [(49500, 0.03), (62000, 0.04), (76500, 0.05)]
+def test_scenarios_cover_2027_and_rise() -> None:
+    assert sorted(SENARYO) == [f"2027-{m:02d}" for m in range(1, 13)]
+    assert all(k < o < i for k, o, i in SENARYO.values())
 
 
-def test_targets_cover_2027() -> None:
-    assert sorted(COMPANY_TARGET) == [f"2027-{m:02d}" for m in range(1, 13)]
+def test_below_orta_is_kotu() -> None:
+    hedef = SENARYO["2027-01"]  # Orta 90.000, İyi 105.000
+    assert [kademe(n, hedef) for n in (0, 89_999, 90_000, 104_999, 105_000)] == [0, 0, 1, 1, 2]
 
 
-def test_closed_month_example() -> None:
-    # Kasım 2027: Rexven 145.000 (hedef 143.000) → 0,04 $; mentorlar 75.000 → havuz 3.000 $, 23.000 siparişli mentor 920 $.
-    team = team_progress(orders=145000, mentor_orders=75000, target=143000, elapsed=30, days=30)
-    assert team["oran"] == 0.04 and team["havuz"] == 3000.0 and team["tahmin_siparis"] == 145000
-    top = mentor_progress(orders=23000, team=team, elapsed=30, days=30)
-    assert top["prim"] == 920.0 and top["pay"] == 30.7
-    # Bir üst kademe 176.000: kalan sipariş, ay bittiği için günlük yok.
-    assert team["sonraki"] == {"esik": 176000, "oran": 0.05, "kalan": 31000, "gunluk_gereken": None}
-    assert top["sonraki_prim"] == 1150.0
+def test_closed_month_prim() -> None:
+    team = scenario_progress(total=95_000, hedef=SENARYO["2027-01"], rates=ORAN, elapsed=31, days=31)
+    assert (team["kademe"], team["oran"], team["tahmin"], team["sonraki"]["ad"], team["sonraki"]["kalan"]) == (1, 0.03, 95_000, "İyi", 10_000)
+    m = mentor_progress(urun=10_000, team=team, mentor_total=40_000, elapsed=31, days=31)
+    assert (m["prim"], m["tahmin_prim"], m["pay"], m["olursa"]) == (300.0, 300.0, 25.0, [200.0, 300.0, 400.0])
 
 
-def test_forecast_uses_pace() -> None:
-    # 15 günde Rexven 66.000: ay sonu 132.000 → 0,03 $; 143.000 için kalan 77.000, 15 günde günde ~5.133.
-    team = team_progress(orders=66000, mentor_orders=34000, target=143000, elapsed=15, days=30)
-    assert team["oran"] == 0.02 and team["tahmin_siparis"] == 132000
-    assert team["tahmin_oran"] == 0.03 and team["tahmin_havuz"] == 2040.0
-    assert team["sonraki"] == {"esik": 143000, "oran": 0.04, "kalan": 77000, "gunluk_gereken": 5133}
-    m = mentor_progress(orders=10500, team=team, elapsed=15, days=30)
-    assert m["tahmin_siparis"] == 21000 and m["tahmin_prim"] == 630.0 and m["sonraki_prim"] == 840.0
+def test_forecast_uses_pace_and_next_scenario() -> None:
+    # 10 günde 30.000: ay sonu ~93.000 → Orta; İyi için 75.000 kaldı, 21 günde günde ~3.571.
+    team = scenario_progress(total=30_000, hedef=SENARYO["2027-01"], rates=ORAN, elapsed=10, days=31)
+    assert (team["kademe"], team["tahmin"], team["tahmin_kademe"], team["tahmin_oran"]) == (0, 93_000, 1, 0.03)
+    assert team["sonraki"] == {"ad": "İyi", "esik": 105_000, "oran": 0.04, "kalan": 75_000, "gunluk_gereken": 3571}
+    m = mentor_progress(urun=3_000, team=team, mentor_total=12_000, elapsed=10, days=31)
+    assert (m["prim"], m["tahmin_urun"], m["tahmin_prim"]) == (60.0, 9_300, 279.0)
 
 
-def test_no_target_month_has_no_prim() -> None:
-    team = team_progress(orders=90000, mentor_orders=50000, target=None, elapsed=20, days=31)
-    assert team["oran"] is None and team["havuz"] is None and team["sonraki"] is None and team["esikler"] == []
-    m = mentor_progress(orders=1000, team=team, elapsed=20, days=31)
-    assert m["prim"] is None and m["tahmin_prim"] is None
+def test_no_scenario_month_has_no_prim() -> None:
+    team = scenario_progress(total=80_000, hedef=SENARYO.get("2026-12"), rates=ORAN, elapsed=28, days=31)
+    assert team["hedef"] is None and team["oran"] is None and team["sonraki"] is None
+    assert mentor_progress(urun=100, team=team, mentor_total=100, elapsed=28, days=31)["prim"] is None
 
 
-def test_complete_until_drops_scan_day() -> None:
-    # 23 Aralık 17:41'de taranan veri 22 Aralık sonuna kadar tamdır.
-    assert complete_until(datetime(2026, 12, 23, 17, 41, tzinfo=TZ), date(2026, 12, 24)) == date(2026, 12, 22)
-    assert complete_until(None, None) is None
+def test_daily_series_newest_first() -> None:
+    rows = [(date(2027, 1, 1), TOTAL, 3000), (date(2027, 1, 1), "Can", 400), (date(2027, 1, 2), TOTAL, 3100)]
+    out = daily_series(rows, ["Can", "Eva"])
+    assert [r["day"] for r in out] == [date(2027, 1, 2), date(2027, 1, 1)]
+    assert out[1] == {"day": date(2027, 1, 1), "rexven": 3000, "mentorlar": {"Can": 400, "Eva": 0}}
 
 
-def test_order_goes_to_owner_of_that_day() -> None:
-    # Ay ortası devir o günden sonrasını taşır; kayıtsız gün önceki son kayda, kayıtlardan önceki gün ilk kayda.
-    snaps = [date(2026, 12, 9), date(2026, 12, 10), date(2026, 12, 12)]
-    assert owner_on(snaps, date(2026, 12, 10)) == date(2026, 12, 10)
-    assert owner_on(snaps, date(2026, 12, 11)) == date(2026, 12, 10)
-    assert owner_on(snaps, date(2026, 12, 20)) == date(2026, 12, 12)
-    assert owner_on(snaps, date(2026, 11, 3)) == date(2026, 12, 9)
+def test_new_product_counts_twelve_months_once_approved() -> None:
+    assert katalog.counts_in(date(2027, 3, 1), date(2027, 3, 20))
+    assert katalog.counts_in(date(2028, 2, 1), date(2027, 3, 20))
+    assert not katalog.counts_in(date(2028, 3, 1), date(2027, 3, 20))
+    rows = [
+        {"product_id": 1, "name": "Kupa", "ilk_gun": date(2027, 2, 3), "durum": "onayli", "tur": "tip", "notes": None},
+        {"product_id": 2, "name": "Çanta", "ilk_gun": date(2027, 2, 9), "durum": "aday", "tur": None, "notes": None},
+        {"product_id": 3, "name": "Eski", "ilk_gun": date(2026, 1, 5), "durum": "onayli", "tur": "ulke", "notes": None},
+    ]
+    total, out = katalog.new_part(rows, date(2027, 2, 1), {1: 120, 2: 50, 3: 999})
+    assert total == 120
+    assert [r["sayilir"] for r in out] == [True, False, False]
+    assert out[0]["bitis"] == date(2028, 2, 1)
 
 
-def _payload(team: dict, closed: bool) -> dict:
-    return {"month": "2027-11-01", "veri_sonu": "2027-11-15", "kapandi": closed, "team": team}
+def test_katalog_rates_are_third_of_mentor() -> None:
+    assert [round(m / 3, 3) for m in ORAN] == [0.007, 0.01, 0.013]
+    assert katalog.ORAN == (0.007, 0.01, 0.013) and katalog.YENI_USD == 0.10
 
 
-def test_texts() -> None:
-    team = team_progress(orders=66000, mentor_orders=34000, target=143000, elapsed=15, days=30)
-    m = {**mentor_progress(orders=10500, team=team, elapsed=15, days=30), "dusen": [{"satici": "Ayşe", "bu_ay": 40, "gecen_ay": 120}]}
-    text = weekly_text(_payload(team, False), m)
-    assert "Kasım 2027" in text and "114.500 → 0,03 $ · 143.000 → 0,04 $ · 176.000 → 0,05 $ (altı 0,02 $)" in text
-    assert "Rexven şu an 66.000 sipariş" in text and "630 $" in text
-    assert "Rexven 143.000 siparişe çıkarsa (0,04 $): 840 $" in text and "günde ~5.133" in text and "Ayşe: 120 → 40" in text
-    done = team_progress(orders=145000, mentor_orders=75000, target=143000, elapsed=30, days=30)
-    m = mentor_progress(orders=23000, team=done, elapsed=30, days=30)
-    assert "23.000 sipariş × 0,04 $ = **920 $**" in final_text(_payload(done, True), m)
+def test_reco_scenarios() -> None:
+    team = scenario_progress(total=600_000, hedef=reco_prim.HEDEF, rates=reco_prim.ORAN, elapsed=30, days=30)
+    assert (team["kademe"], team["oran"], team["sonraki"]["esik"]) == (1, 0.035, 622_000)
+    low = scenario_progress(total=100_000, hedef=reco_prim.HEDEF, rates=reco_prim.ORAN, elapsed=30, days=30)
+    assert low["oran"] == 0.025  # alt sınır yok, Kötü oranı
+
+
+def test_store_kpis() -> None:
+    rows = [
+        # store_id, ad, eski sahip, sahip, eski paket, paket, eski sipariş, sipariş, abonelik bitişi
+        ("s1", "Az", "Can", "Can", "Premium", "Premium", 100, 105, None),  # eşik altı
+        ("s2", "Sıfır", "Can", "Can", "Elite", "Elite", 50, 50, None),  # siparişsiz
+        ("s3", "İyi", "Can", "Can", "Premium", "Premium", 0, 400, None),
+        ("s4", "Düştü", "Can", "Eva", "Premium", "Freemium", 10, 12, None),  # churn Can'a
+        ("s5", "Yükseldi", "Eva", "Eva", "Freemium", "Plus", 0, 90, None),
+        ("s6", "Yeni", None, "Eva", None, "Premium", None, 3, None),  # dönem başında yok
+    ]
+    out = rollup(rows, ["Can", "Eva"], limit=30)
+    can, eva = out["Can"], out["Eva"]
+    assert (can["magaza"], can["ucretli"], can["siparis"], can["siparissiz"]) == (3, 3, 405, 1)
+    assert [s["store_id"] for s in can["esik_alti"]] == ["s2", "s1"]
+    assert [s["store_id"] for s in can["dusen"]] == ["s4"] and can["churn"] == 25.0
+    assert (eva["magaza"], eva["ucretli"], eva["yukselen"], eva["churn"]) == (3, 2, 1, None)
+    assert eva["esik_alti"] == []  # yeni mağazanın dönem başı yok, eşik ölçülmez
+
+
+def test_threshold_scales_to_short_window() -> None:
+    assert scaled(30, 28) == 30 and scaled(30, 14) == 15 and scaled(30, 40) == 30
+
+
+def test_reco_starts_in_2027() -> None:
+    before = scenario_progress(total=600_000, hedef=None, rates=reco_prim.ORAN, elapsed=31, days=31)
+    assert before["oran"] is None and reco_prim.START == date(2027, 1, 1)

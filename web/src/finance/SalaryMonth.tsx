@@ -70,7 +70,7 @@ export function SalaryMonth({
             label="Prim"
             value={short(t.prim_usd)}
             title={usd(t.prim_usd)}
-            expected={`satış ${tl(t.satis_prim)}${t.yarisma ? ` · yarışma ${tl(t.yarisma)}` : ""} · mentor ${usd(t.mentor_prim)}`}
+            expected={`satış ${tl(t.satis_prim)}${t.yarisma ? ` · yarışma ${tl(t.yarisma)}` : ""} · mentor ${usd(t.mentor_prim)}${t.diger_prim_usd ? ` · diğer ${usd(t.diger_prim_usd)}` : ""}`}
           />
           <StatTile
             label="Ödenecek"
@@ -189,6 +189,7 @@ function Pay({ data }: { data: SalaryMonthPayload }) {
                             p.satis_prim ? `satış ${tl(p.satis_prim)}` : "",
                             p.yarisma ? `yarışma ${tl(p.yarisma)}` : "",
                             p.mentor_prim ? `mentor ${usd(p.mentor_prim)}` : "",
+                            p.diger_prim_usd ? `diğer ${usd(p.diger_prim_usd)}` : "",
                           ]
                             .filter(Boolean)
                             .join(" · ")
@@ -285,6 +286,7 @@ function Unlisted({ data }: { data: SalaryMonthPayload }) {
   const names = [
     ...data.sales.filter((r) => !r.listed && r.prim),
     ...data.mentors.filter((r) => !r.listed && r.prim),
+    ...data.extras.filter((r) => !r.listed && r.prim),
     ...(data.contest?.bonus ?? []).filter((r) => !r.listed),
   ].map((r) => r.name);
   if (!names.length) return null;
@@ -369,7 +371,7 @@ function Prim({ data }: { data: SalaryMonthPayload }) {
         <div className="card-head">
           <h2>Mentor primi</h2>
           <span className="muted">
-            mentorun mağazalarının siparişi × şirket kademesinin oranı · $
+            mentorun mağazalarının ürünü × Rexven senaryosunun oranı · $
           </span>
         </div>
         <div className="card-body">
@@ -379,7 +381,7 @@ function Prim({ data }: { data: SalaryMonthPayload }) {
                 <thead>
                   <tr>
                     <th>Mentor</th>
-                    <th className="num">Sipariş</th>
+                    <th className="num">Ürün</th>
                     <th className="num">Oran</th>
                     <th className="num">Prim</th>
                     <th className="num">TL karşılığı</th>
@@ -389,7 +391,7 @@ function Prim({ data }: { data: SalaryMonthPayload }) {
                   {data.mentors.map((r) => (
                     <tr key={r.name}>
                       <td className="wrap">{r.name}</td>
-                      <td className="num">{nf.format(r.siparis)}</td>
+                      <td className="num">{nf.format(r.urun)}</td>
                       <td className="num">
                         {r.oran == null ? "—" : `${nf.format(r.oran * 100)} ¢`}
                       </td>
@@ -418,10 +420,10 @@ function Prim({ data }: { data: SalaryMonthPayload }) {
           )}
           <p className="muted">
             {team?.hedef
-              ? `Şirket bu ay ${nf.format(team.siparis)} sipariş (hedef ${nf.format(team.hedef)}).`
-              : "Bu ay için şirket hedefi yok, oran hesaplanmadı (kademe 2027 hedefleriyle başlar)."}
+              ? `Rexven bu ay ${nf.format(team.toplam)} ürün (Orta ${nf.format(team.hedef.orta)}, İyi ${nf.format(team.hedef.iyi)}).`
+              : "Bu ay için senaryo yok, oran hesaplanmadı (senaryolar 2027'de başlar)."}
             {data.mentor_data_end
-              ? ` Sipariş verisi ${day(data.mentor_data_end)} tarihine kadar.`
+              ? ` Ürün verisi ${day(data.mentor_data_end)} tarihine kadar.`
               : ""}
             {data.mentor_closed
               ? " Ay kapandı."
@@ -429,6 +431,43 @@ function Prim({ data }: { data: SalaryMonthPayload }) {
           </p>
         </div>
       </section>
+      {data.extras.length ? (
+        <section className="card">
+          <div className="card-head">
+            <h2>Katalog ve Re-Co primi</h2>
+            <span className="muted">Satış → Mentorluk → Katalog ve tedarik, Satış → Re-Co → Prim</span>
+          </div>
+          <div className="card-body">
+            <div className="table-wrap">
+              <table className="board fin-table">
+                <thead>
+                  <tr>
+                    <th>Kişi</th>
+                    <th>Dayanak</th>
+                    <th className="num">Prim</th>
+                    <th className="num">$ karşılığı</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.extras.map((r) => (
+                    <tr key={r.name}>
+                      <td className="wrap">
+                        {r.name}
+                        <div className="sub">{r.rol}</div>
+                      </td>
+                      <td className="wrap">{r.dayanak}</td>
+                      <td className="num">
+                        <b>{r.prim == null ? "—" : money(r.prim, r.currency)}</b>
+                      </td>
+                      <td className="num">{usd(r.prim_usd)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      ) : null}
       <Unlisted data={data} />
     </>
   );

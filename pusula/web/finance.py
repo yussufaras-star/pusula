@@ -898,17 +898,25 @@ def delete_decision(decision_id: int) -> Any:
 
 
 @router.get("/payroll")
-def payroll_screen(company: str = views.ALL) -> Any:
+def payroll_screen(company: str = views.ALL, on: date | None = None) -> Any:
+    """Ödeme kayıtları: `on` günü (varsayılan bugün) geçerli satırlar; sonraki dönem değişikliğinin günü."""
+    today = _now().date()
+    day = on or today
     with connect() as conn:
         payroll.ensure_schema(conn)
         companies = store.load_companies(conn)
-        lines = payroll.load_payroll(conn, _now().date())
-        fx = load_fx(conn, _now().date())
+        every = payroll.load_payroll(conn)
+        fx = load_fx(conn, today)
+    lines = [line for line in every if payroll.valid_on(line, day)]
     view = payroll.payroll_view(lines, fx, _scope(company, companies))
     latest = fx.latest_date()
+    upcoming = sorted({line.valid_from for line in every if line.active and line.valid_from and line.valid_from > today})
     return jsonable_encoder(
         {
             **view,
+            "on": day,
+            "today": today,
+            "next_change": upcoming[0] if upcoming else None,
             "fx_date": latest,
             "fx": {k: float(v) for k, v in fx.latest_rates().items()},
             "missing_fx": sorted(fx.missing),

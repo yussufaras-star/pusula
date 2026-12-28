@@ -553,6 +553,10 @@ export interface PayrollPayload extends FxMeta {
   burden_ratio: number | null;
   inactive: Omit<PayrollLine, "net" | "brut" | "employee" | "employer" | "benefits" | "severance" | "total" | "total_usd">[];
   params: { tr_sgk_isveren: number; tr_kidem_tavan: number; tr_asgari_brut: number; de_umlagen: number };
+  /** gösterilen gün, bugün, sonraki dönem değişikliği (ör. 1 Ocak 2027 maaşları) */
+  on: string;
+  today: string;
+  next_change: string | null;
 }
 
 // --- maaş ve prim pusulası (/api/finance/compass) ---
@@ -1212,6 +1216,7 @@ export interface SalaryMonthPerson {
   satis_prim: number;
   yarisma: number;
   mentor_prim: number;
+  diger_prim_usd: number;
   prim: number;
   prim_usd: number;
   odenecek: number;
@@ -1224,8 +1229,10 @@ export interface SalaryMonthPayload {
   errors: string[];
   people: SalaryMonthPerson[];
   sales: { name: string; sayilan: number; ciro: number; oran: number; iade_dusum: number; prim: number; listed: boolean }[];
-  mentors: { name: string; siparis: number; oran: number | null; prim: number | null; prim_try: number | null; listed: boolean }[];
-  totals: { maas_usd: number; prim_usd: number; odenecek_usd: number; satis_prim: number; yarisma: number; mentor_prim: number };
+  mentors: { name: string; urun: number; oran: number | null; prim: number | null; prim_try: number | null; listed: boolean }[];
+  /** Katalog ve tedarik geliştirme ($), Re-Co (TL) */
+  extras: { name: string; rol: string; dayanak: string; prim: number | null; currency: string; prim_usd: number; listed: boolean }[];
+  totals: { maas_usd: number; prim_usd: number; odenecek_usd: number; satis_prim: number; yarisma: number; mentor_prim: number; diger_prim_usd: number };
   contest: {
     ad: string | null;
     kazanan: string | null;
@@ -1236,7 +1243,7 @@ export interface SalaryMonthPayload {
   headcount: number;
   usd_try: number | null;
   sales_tiers: { esik: number; oran: number }[];
-  mentor_team: { siparis: number; hedef: number | null; oran: number | null } | null;
+  mentor_team: { toplam: number; hedef: { kotu: number; orta: number; iyi: number } | null; oran: number | null; kademe: number | null } | null;
   mentor_closed: boolean | null;
   mentor_data_end: string | null;
   fx_date: string | null;

@@ -177,8 +177,12 @@ def test_payroll_due_adds_mentor_prim_in_usd(monkeypatch) -> None:
         return {"mentors": [{"name": "Can Ak", "prim": 150.0}, {"name": "Sıfır", "prim": 0.0}]}
 
     monkeypatch.setattr(mentor_prim, "load_mentor_prim", fake)
+    extras = [{"name": "Can Ak", "prim": 50.0, "currency": "USD"}, {"name": "Kimse", "prim": 2000.0, "currency": "TRY"}]
+    monkeypatch.setattr(mentor_prim, "extra_prims", lambda month, now, asof=None: extras)
     out = weekly.payroll_due(object(), date(2027, 1, 15))
-    assert (PRIM_LABEL, Decimal("150.0"), "USD") in out["llc"]
+    # Mentor ve katalog primi aynı kişinin şirketinde $; listede olmayan Re-Co primi AŞ'de TL.
+    assert (PRIM_LABEL, Decimal("200.0"), "USD") in out["llc"]
+    assert (PRIM_LABEL, Decimal("2000.0"), "TRY") in out["tr"]
     assert seen["asof"] == date(2027, 1, 15)
 
 

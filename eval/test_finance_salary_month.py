@@ -22,7 +22,7 @@ def test_month_table_adds_prim_in_salary_currency() -> None:
     sales = {"reps": [{"name": "deniz  yıldız", "sayilan": 12, "ciro": 200000.0, "oran": 3.5, "prim": 7000.0}], "tiers": []}
     mentors = {
         "team": {"oran": 0.03},
-        "mentors": [{"name": "Can Ak", "siparis": 5000, "prim": 150.0}, {"name": "Eva Lang", "siparis": 1000, "prim": 33.0}],
+        "mentors": [{"name": "Can Ak", "urun": 5000, "prim": 150.0}, {"name": "Eva Lang", "urun": 1000, "prim": 33.0}],
     }
     out = month_table(SALARIES, sales, mentors, FX)
     deniz, can, eva = out["people"]
@@ -52,3 +52,17 @@ def test_contest_bonus_goes_to_winner_salary_row() -> None:
     deniz = out["people"][0]
     assert (deniz["yarisma"], deniz["prim"], deniz["odenecek"]) == (5000.0, 5000.0, 55000.0)
     assert out["totals"]["yarisma"] == 5000.0 and out["contest"]["bonus"][0]["listed"]
+
+
+def test_extra_prims_join_salary_row_in_usd() -> None:
+    extras = [
+        {"name": "Can Ak", "rol": "Katalog ve tedarik geliştirme", "dayanak": "Rexven 90.000 ürün", "prim": 900.0, "currency": "USD"},
+        {"name": "Deniz Yıldız", "rol": "Re-Co (yenileme)", "dayanak": "Re-Co 600.000 TL", "prim": 21000.0, "currency": "TRY"},
+    ]
+    out = month_table(SALARIES, None, None, FX, None, extras)
+    deniz, can, _ = out["people"]
+    # TL prim $'a (1 TL = 0,02 $), sonra kişinin para birimine.
+    assert (deniz["diger_prim_usd"], deniz["prim"], deniz["satis_prim"]) == (420.0, 21000.0, 0.0)
+    assert (can["diger_prim_usd"], can["prim"], can["mentor_prim"]) == (900.0, 45000.0, 0.0)
+    assert out["totals"]["diger_prim_usd"] == 1320.0 and out["totals"]["prim_usd"] == 1320.0
+    assert [r["listed"] for r in out["extras"]] == [True, True]

@@ -17,9 +17,12 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-# Satış operasyonu iki kısım: müşteri edinme (satış ekibi) ve müşteriyi elde
-# tutma (satış sonrası: Nihat, Burcu). Anahtarlar ikisinde de "satis/".
-SALES_TABS = ("genel", "canli", "karsilastir", "pano", "raporlar", "gorusmeler", "ceo", "elde-tutma", "elde-gorusmeler", "elde-mail", "satican", "satican-gorus", "satican-arama", "mentor-prim")
+# Satış operasyonu kısımları: müşteri edinme (satış ekibi), Re-Co (yenileme: Nihat, Burcu),
+# mentorluk (mentorlar, katalog ve tedarik) ve SatıCan. Anahtarların hepsi "satis/".
+SALES_TABS = (
+    "genel", "canli", "karsilastir", "pano", "raporlar", "gorusmeler", "ceo", "elde-tutma", "elde-gorusmeler", "elde-mail",
+    "reco-prim", "satican", "satican-gorus", "satican-arama", "mentor-canli", "mentor-prim", "mentor-kpi", "katalog",
+)
 FINANCE_TABS = ("genel", "seyir", "uyarilar", "gelir", "akis", "karlilik", "projeksiyon", "bilanco", "vergi", "personel", "hesaplar")
 USERS = "kullanicilar"
 FULL = "*"
@@ -37,9 +40,17 @@ SATICAN = "satis/satican"
 SATICAN_TALK = "satis/satican-gorus"
 # SatıCan'ın giden aramaları (operasyon): arama listesi, etiketle toplu arama. Yönetici yetkisiyle.
 SATICAN_CALLS = "satis/satican-arama"
-# Mentor primi: mentorların sipariş primi ve ödeme tablosu. Yönetici yetkisiyle; mentorlar Cliq'ten alır.
+# Mentorluk: canlı ürün, mentor primi, mentor KPI'ları, katalog ve tedarik geliştirme. Re-Co primi.
+# Yönetici yetkisiyle; Katalog sekmesi Talha'ya ayrıca açılabilir (yeni ürün kararını tam yetkili verir).
+MENTOR_CANLI = "satis/mentor-canli"
 MENTOR_PRIM = "satis/mentor-prim"
-REP_TABS = SALES - {SALES_OVERVIEW, "satis/ceo", "satis/elde-tutma", RETENTION_CALLS, "satis/elde-mail", SATICAN, SATICAN_TALK, SATICAN_CALLS, MENTOR_PRIM}
+MENTOR_KPI = "satis/mentor-kpi"
+KATALOG = "satis/katalog"
+RECO_PRIM = "satis/reco-prim"
+REP_TABS = SALES - {
+    SALES_OVERVIEW, "satis/ceo", "satis/elde-tutma", RETENTION_CALLS, "satis/elde-mail", RECO_PRIM,
+    SATICAN, SATICAN_TALK, SATICAN_CALLS, MENTOR_CANLI, MENTOR_PRIM, MENTOR_KPI, KATALOG,
+}
 # Temsilciye kişi kişi açılabilen ek sekmeler: ekip verisi göstermez, temsilci yine yalnız kendi verisini görür.
 REP_EXTRA = frozenset({SATICAN_TALK})
 

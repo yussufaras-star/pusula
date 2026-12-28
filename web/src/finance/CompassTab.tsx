@@ -21,7 +21,7 @@ function defaultMonth(): string {
 }
 
 /** Maaş ve prim: yılın kesin maaşları, ayın ödeme tablosu (maaş + prim), prim tabloları ve ödeme kayıtları
- * (net → brüt → işveren maliyeti; bilanço, gelir tablosu ve fazla nakit buradan beslenir). */
+ * (bilançodaki maaş borcu buradan; gelir tablosu ve fazla nakit bankadan, kayıt yedek). */
 export function CompassTab(props: TabProps) {
   const [view, setView] = useState<View>("salaries");
   const [month, setMonth] = useState(defaultMonth);
