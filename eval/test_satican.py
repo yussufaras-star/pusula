@@ -295,7 +295,7 @@ def test_voice_agent_prompt_and_config():
     # Açılış yöne göre değişkenle gelir; telefon hattından düşen arama değişken taşımaz, varsayılan gelen arama.
     assert conv["agent"]["first_message"].startswith("Merhaba, burası Rexven") and "{" not in conv["agent"]["first_message"]
     assert conv["agent"]["prompt"]["timezone"] == "Europe/Istanbul"
-    assert cfg["platform_settings"]["overrides"]["conversation_config_override"]["agent"] == {"first_message": True}
+    assert cfg["platform_settings"]["overrides"]["conversation_config_override"]["agent"] == {"first_message": True, "prompt": {"prompt": True}}
     assert all("yapay zekâyım" in v for v in satican_ses.OPENINGS.values())
     # Yalnız ElevenLabs sistem değişkenleri: eksik değişkenli görüşme hiç açılmaz.
     assert set(re.findall(r"{{(\w+)}}", prompt)) == {"system__time", "system__caller_id"} and "Gelen arama" in prompt

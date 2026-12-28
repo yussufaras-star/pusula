@@ -94,13 +94,14 @@ function TeamTrial() {
   const { data, error, refresh } = usePolling<{ ekip: TeamMember[] }>("/api/satican-arama/ekip", 120_000);
   const [reason, setReason] = useState("");
   const [kind, setKind] = useState<"satis" | "tanisma">("satis");
-  const [busy, setBusy] = useState<string | null>(null);
+  // Aynı anda birden çok kişi aranabilir; yalnız arama isteği giden satır bekler.
+  const [busy, setBusy] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<string | null>(null);
   const [phone, setPhone] = useState("");
   const [note, setNote] = useState<string | null>(null);
 
   async function call(m: TeamMember) {
-    setBusy(m.eposta);
+    setBusy((b) => new Set(b).add(m.eposta));
     setNote(null);
     try {
       await api("/api/satican-arama/ekip/ara", { method: "POST", body: JSON.stringify({ eposta: m.eposta, neden: reason, tur: kind }) });
@@ -113,7 +114,11 @@ function TeamTrial() {
     } catch (err) {
       setNote(err instanceof ApiError ? err.message : "Arama başlamadı");
     } finally {
-      setBusy(null);
+      setBusy((b) => {
+        const next = new Set(b);
+        next.delete(m.eposta);
+        return next;
+      });
     }
   }
 
@@ -192,8 +197,8 @@ function TeamTrial() {
                   </td>
                   <td>{m.son_arama ? when(m.son_arama) : "-"}</td>
                   <td>
-                    <button className="btn sm primary" disabled={!m.telefon || busy !== null} onClick={() => call(m)}>
-                      {busy === m.eposta ? "Aranıyor…" : "Ara"}
+                    <button className="btn sm primary" disabled={!m.telefon || busy.has(m.eposta)} onClick={() => call(m)}>
+                      {busy.has(m.eposta) ? "Aranıyor…" : "Ara"}
                     </button>
                   </td>
                 </tr>

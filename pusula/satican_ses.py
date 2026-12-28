@@ -131,11 +131,6 @@ DIRECTION_RULES = [
     "- Tedarikçi, iş başvurusu, iş birliği, basın: kısa not al, ilgili e-postayı ver, kibarca kapat.",
     "Giden arama (sen aradın): aramanın nedenini sen söyledin; müşteri seni beklemiyordu, ilk cevabını dinle ve "
     "teşhisle devam et. Müsait olup olmadığını sorma.",
-    "Ekip tanışması: açılışta bir ekip arkadaşına 'hayırlı olsun, artık ben de sahadayım' dediysen karşındaki müşteri "
-    "değil, Rexven ekibinden biri. Sıcak ve samimi konuş, adıyla hitap et (Yusuf Bey gibi), bu ekipte olmaktan mutlu "
-    "olduğunu söyle; satış yapma, not ve geri arama açma. Satış ekibinden biriyse 'aynı ekipteyiz, en iyi satış ekibi "
-    "olma yolunda birlikte ilerleyeceğiz' de. Kısa tut, teşekkür edip kapat. Bu sözleri yalnız ekip tanışmasında söyle; "
-    "gerçek müşteriye ekip arkadaşı gibi konuşma.",
 ]
 
 # Konuşmayı yazıya dökerken sık kaçan özel adlar.
@@ -188,7 +183,9 @@ def agent_config(prompt: str) -> dict[str, Any]:
         # Herkese açık bağlantı yok: deneme ElevenLabs panelinden ya da imzalı bağlantıyla yapılır.
         # Giden aramada açılış görüşme başında değişir; başka hiçbir ayar dışarıdan ezilemez.
         "platform_settings": {"auth": {"enable_auth": True},
-                              "overrides": {"conversation_config_override": {"agent": {"first_message": True}}}},
+                              # Talimat yalnız sunucudan (ekip denemesi) görüşmeye özel bağlamla genişletilir.
+                              "overrides": {"conversation_config_override": {"agent": {"first_message": True,
+                                                                                       "prompt": {"prompt": True}}}}},
     }
 
 
@@ -429,3 +426,13 @@ def call_audio(conversation_id: str) -> bytes:
         raise LookupError("Kayıt yok")
     r.raise_for_status()
     return r.content
+
+
+def live_prompt() -> str:
+    """Ajanın şu anki talimatı (görüşmeye özel bağlam bunun önüne eklenir)."""
+    key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("ELEVENLABS_API_KEY yok")
+    r = httpx.get(f"{API}/v1/convai/agents/{AGENT_ID}", headers={"xi-api-key": key}, timeout=30)
+    r.raise_for_status()
+    return r.json()["conversation_config"]["agent"]["prompt"]["prompt"]

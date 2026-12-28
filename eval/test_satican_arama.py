@@ -117,14 +117,17 @@ def test_team_phone_from_people(monkeypatch):
     assert "satıcan deneme" in sa.SKIP_TAGS and se.TAG.lower() in sa.SKIP_TAGS
 
 
-def test_team_intro_message():
+def test_team_intro_is_short_and_context_knows_the_callee():
     from pusula import satican_ekip as se
 
     at = datetime(2026, 12, 28, 14, 0, tzinfo=TZ)
-    sales = se.intro_message({"ad": "Deniz Yıldız", "hitap": "Bey", "birim": se.SALES_UNIT}, at)
-    assert sales.startswith("İyi günler Deniz Bey, ben Can") and "aynı ekipteyiz" in sales
-    other = se.intro_message({"ad": "Ece Kaya", "hitap": None, "birim": "Destek"}, at)
-    assert other.startswith("İyi günler Ece, ben Can") and "aynı ekipteyiz" not in other
+    sales = {"ad": "Deniz Yıldız", "hitap": "Bey", "birim": se.SALES_UNIT}
+    other = {"ad": "Ece Kaya", "hitap": None, "birim": "Destek"}
+    assert se.intro_message(sales, at).startswith("İyi günler Deniz Bey, ben Can")
+    assert se.intro_message(sales, at).endswith("Nasılsınız?")
+    assert "aynı ekipteyiz" in se.team_context(sales, "tanisma") and "'Deniz Bey'" in se.team_context(sales, "tanisma")
+    assert "aynı ekipteyiz" not in se.team_context(other, "tanisma") and "'Ece'" in se.team_context(other, "tanisma")
+    assert "satış denemesi" in se.team_context(other, "satis")
     assert se.people_members([{"1": [{"EmailID": "a@b.c", "FirstName": "Ece", "Employeestatus": "Active",
                                       "Gender": "Kadın"}]}])[0]["hitap"] == "Hanım"
 
