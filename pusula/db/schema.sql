@@ -525,6 +525,12 @@ INSERT INTO fin_companies (id, name, country, base_currency, match_patterns, sor
     ('gmbh', 'Rexven GmbH', 'DE', 'EUR', ARRAY['%rexven gmbh%'], 2),
     ('tr',   'Rexven TR',   'TR', 'TRY', ARRAY['%rexven%teknoloji%', '%rexven%a.ş%', '%rexven%ltd%'], 3)
 ON CONFLICT (id) DO NOTHING;
+-- LLC'nin Wise havaleleri bir süre eski adla ("Neshe LLC") gitti: TR ve GmbH'ye gelen bu paralar şirketler arası
+UPDATE fin_companies SET match_patterns = match_patterns || ARRAY['%neshe llc%']
+WHERE id = 'llc' AND NOT ('%neshe llc%' = ANY(match_patterns));
+UPDATE fin_transactions SET category_id = 'ic_transfer', counterparty_company_id = 'llc'
+WHERE company_id IN ('tr', 'gmbh') AND counterparty_company_id IS NULL AND user_edited_at IS NULL
+  AND (counterparty ILIKE 'neshe llc%' OR description ILIKE 'neshe llc%' OR description ILIKE 'amir:neshe llc%');
 
 CREATE TABLE IF NOT EXISTS fin_accounts (
     id                   bigserial PRIMARY KEY,
