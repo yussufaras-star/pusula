@@ -43,6 +43,7 @@ class StageBody(BaseModel):
 class TeamCallBody(BaseModel):
     eposta: str = Field(min_length=3, max_length=200)
     neden: str = Field(default="", max_length=200)
+    tur: str = Field(default="satis", max_length=20)
 
 
 class TeamPhoneBody(BaseModel):
@@ -246,7 +247,7 @@ def team_list() -> Any:
 def team_call(body: TeamCallBody) -> Any:
     """Ekip üyesini SatıCan'a hemen aratır; görüşme bulut rutininde puanlanır."""
     try:
-        return satican_ekip.call(body.eposta.strip().lower(), body.neden)
+        return satican_ekip.call(body.eposta.strip().lower(), body.neden, tur=body.tur)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:

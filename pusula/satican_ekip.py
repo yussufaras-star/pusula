@@ -8,6 +8,10 @@ Her üye Zoho'da müşteri adayı olarak durur ki SatıCan gerçek görüşmedek
 bulsun: numara zaten kayıtlıysa o kayıt kullanılır, yoksa "SatıCan deneme" etiketli,
 iş akışı tetiklemeyen bir aday açılır (sahibi yönetici). Bu etiket toplu aramada atlanır.
 Görüşme ElevenLabs'te üyenin e-postasıyla işaretlenir; bulut rutini her görüşmeyi puanlar.
+
+İki tür: "satis" (üye müşteri rolüne girer, açılış gerçek görüşmedeki gibi) ve "tanisma"
+(SatıCan ekibe katıldığını duyurur; satış ekibine ayrıca "aynı ekipteyiz" der). Hitap
+People'daki cinsiyet alanından (Bey/Hanım); alan boşsa yalnız ad.
 """
 
 from __future__ import annotations
@@ -29,6 +33,9 @@ LABEL = "Ekip denemesi"
 PEOPLE_URL = "https://people.zoho.com/people/api/forms/employee/getRecords"
 MAIN_NUMBER_ENV = "VERIMOR_SATICAN_NUMARA"
 MAIN_NUMBER = "903129631963"
+SALES_UNIT = "Satış & Onboarding"
+KINDS = ("satis", "tanisma")
+HONORIFIC = {"erkek": "Bey", "male": "Bey", "kadın": "Hanım", "female": "Hanım"}
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS satican_ekip (
@@ -44,6 +51,7 @@ CREATE TABLE IF NOT EXISTS satican_ekip (
     PRIMARY KEY (org_id, eposta)
 );
 ALTER TABLE satican_ekip ENABLE ROW LEVEL SECURITY;
+ALTER TABLE satican_ekip ADD COLUMN IF NOT EXISTS hitap text;
 """
 
 
@@ -71,7 +79,8 @@ def people_members(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 continue
             name = " ".join(x for x in (rec.get("FirstName"), rec.get("LastName")) if x).strip()
             out.append({"eposta": rec["EmailID"].strip().lower(), "ad": name or rec["EmailID"],
-                        "birim": rec.get("Department") or None, "telefon": member_phone(rec)})
+                        "birim": rec.get("Department") or None, "telefon": member_phone(rec),
+                        "hitap": HONORIFIC.get(str(rec.get("Gender") or "").strip().lower())})
     return out
 
 
@@ -89,10 +98,10 @@ def sync_people() -> dict[str, int]:
         _ensure(conn)
         for m in members:
             conn.execute(
-                """INSERT INTO satican_ekip (org_id, eposta, ad, birim, telefon) VALUES (%s, %s, %s, %s, %s)
+                """INSERT INTO satican_ekip (org_id, eposta, ad, birim, telefon, hitap) VALUES (%s, %s, %s, %s, %s, %s)
                    ON CONFLICT (org_id, eposta) DO UPDATE SET ad = EXCLUDED.ad, birim = EXCLUDED.birim,
-                       telefon = EXCLUDED.telefon, aktif = true, guncellendi = now()""",
-                (get_org_id(), m["eposta"], m["ad"], m["birim"], m["telefon"]),
+                       telefon = EXCLUDED.telefon, hitap = EXCLUDED.hitap, aktif = true, guncellendi = now()""",
+                (get_org_id(), m["eposta"], m["ad"], m["birim"], m["telefon"], m["hitap"]),
             )
         conn.execute("UPDATE satican_ekip SET aktif = false WHERE org_id = %s AND NOT (eposta = ANY(%s))",
                      (get_org_id(), [m["eposta"] for m in members]))
@@ -106,7 +115,7 @@ def load_team() -> list[dict[str, Any]]:
         _ensure(conn)
         rows = conn.cursor(row_factory=dict_row).execute(
             """
-            SELECT e.eposta, e.ad, e.birim, coalesce(e.elle_telefon, e.telefon) AS telefon, e.lead_id,
+            SELECT e.eposta, e.ad, e.birim, e.hitap, coalesce(e.elle_telefon, e.telefon) AS telefon, e.lead_id,
                    (SELECT max(a.created_at) FROM satican_arama a
                     WHERE a.org_id = e.org_id AND a.kaynak = 'elle' AND a.created_by = 'ekip:' || e.eposta) AS son_arama
             FROM satican_ekip e WHERE e.org_id = %s AND e.aktif ORDER BY e.birim NULLS LAST, e.ad
@@ -161,7 +170,22 @@ def ensure_lead(name: str, phone: str) -> str:
     return lead_id
 
 
-def call(eposta: str, neden: str = "", now: datetime | None = None) -> dict[str, Any]:
+def intro_message(member: dict[str, Any], at: datetime) -> str:
+    """Saf: tanışma araması açılışı; satış ekibine "aynı ekipteyiz" eklenir."""
+    from pusula.satican_ses import greeting
+
+    first = (member.get("ad") or "").split()[0] if member.get("ad") else ""
+    name = f"{first} {member['hitap']}" if member.get("hitap") else first
+    team = (" Artık aynı ekipteyiz, ekip arkadaşıyız. Rexven dünyanın en iyi şirketi olma yolunda ilerlerken biz de "
+            "en iyi satış ekibi olma yolunda ilerleyeceğiz." if member.get("birim") == SALES_UNIT else "")
+    return (f"{greeting(at)} {name}, ben Can, Rexven'in yapay zekâ satışçısı. Sizi hayırlı olsun demek için arıyorum: "
+            "artık ben de sahadayım. Bu harika ekibin bir parçası olduğum için çok mutluyum; Rexven ekibine güç katmak "
+            f"için geliyorum.{team} Bir sonraki adımda destek ve mentorluk tarafında da sahada olabilirim. Geliştikçe "
+            "ekibe uyum sağlayacağım; bir sorun olursa buradayım. Sizi ara ara yine arayacağım, o aramalar normal satış "
+            "görüşmesi olacak; siz de müşteri rolüne girebilirsiniz. Hayırlı olsun!")
+
+
+def call(eposta: str, neden: str = "", now: datetime | None = None, tur: str = "satis") -> dict[str, Any]:
     """Ekip üyesini SatıCan'a hemen aratır. Hat (SATICAN_ARAMA) kapalıyken de çalışır: yalnız ekibi arar."""
     from pusula.satican_arama import _opening
     from pusula.satican_ses import AGENT_ID
@@ -176,7 +200,10 @@ def call(eposta: str, neden: str = "", now: datetime | None = None) -> dict[str,
     lead_id = member["lead_id"] or ensure_lead(member["ad"], member["telefon"])
     at = now or datetime.now(TZ)
     reason = neden.strip()
-    first = _opening({"kaynak": "elle" if reason else "kural", "neden": reason}, at)
+    if tur not in KINDS:
+        raise ValueError("Bilinmeyen arama türü")
+    first = intro_message(member, at) if tur == "tanisma" else _opening(
+        {"kaynak": "elle" if reason else "kural", "neden": reason}, at)
     resp = httpx.post(f"{API}/v1/convai/sip-trunk/outbound-call", headers={"xi-api-key": key}, timeout=30, json={
         "agent_id": AGENT_ID, "agent_phone_number_id": phone_id, "to_number": "+" + member["telefon"],
         "conversation_initiation_client_data": {
@@ -193,7 +220,8 @@ def call(eposta: str, neden: str = "", now: datetime | None = None) -> dict[str,
             """INSERT INTO satican_arama (org_id, telefon, ad, lead_id, kaynak, etiket, neden, durum, conversation_id,
                                           hata, created_by, planlanan)
                VALUES (%s, %s, %s, %s, 'elle', %s, %s, %s, %s, %s, %s, %s)""",
-            (get_org_id(), member["telefon"], member["ad"], lead_id, LABEL, reason or None,
+            (get_org_id(), member["telefon"], member["ad"], lead_id, "Tanışma" if tur == "tanisma" else LABEL,
+             reason or None,
              "arandi" if ok else "hata", body.get("conversation_id"), error, f"ekip:{eposta}", at),
         )
         conn.commit()

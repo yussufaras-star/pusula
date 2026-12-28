@@ -7180,7 +7180,7 @@ section.ct-card .ct-manage {
 .sc-queue-form { display: grid; grid-template-columns: minmax(200px, 280px) minmax(160px, 200px) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
 @media (max-width: 1100px) { .sc-queue-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 @media (max-width: 720px) { .sc-queue-form { grid-template-columns: 1fr; } }
-.sc-queue-form.sc-team-form { grid-template-columns: minmax(0, 1fr); margin-bottom: 12px; }
+.sc-queue-form.sc-team-form { grid-template-columns: minmax(220px, 340px) minmax(0, 1fr); margin-bottom: 12px; }
 .sc-team-phone { display: inline-flex; gap: 6px; align-items: center; }
 .sc-team-phone .f-input { width: 150px; }
 
