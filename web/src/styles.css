@@ -163,6 +163,7 @@ select {
 .frame.collapsed .side-user,
 .frame.collapsed .side-head,
 .frame.collapsed .side-title,
+.frame.collapsed .side-umbrella,
 .frame.collapsed .side-nav .lbl {
   display: none;
 }
@@ -333,9 +334,30 @@ select {
   color: var(--ink);
 }
 
-/* Alt başlık: satışın kısmı (Müşteri edinme, Müşteriyi elde tutma) */
-.side-group.sub + .side-group.sub {
+/* Alt başlık: satışın kısmı (Müşteri edinme, Re-Co, Mentorluk…) */
+.side-group.sub + .side-group.sub,
+.side-group.sub + .side-umbrella {
   margin-top: 8px;
+}
+
+/* Çatı: Müşteriyi elde tutma; altındaki kısımlar (Re-Co, Mentorluk) içeride. */
+.side-umbrella {
+  padding: 4px 10px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.side-umbrella + .side-group.sub {
+  margin-top: 0;
+}
+
+.side-group.nested {
+  margin-left: 12px;
+  padding-left: 4px;
+  border-left: 1px solid var(--border);
 }
 
 .side-group {
@@ -545,6 +567,13 @@ select {
   }
   .side-group.sub + .side-group.sub {
     margin-top: 0;
+  }
+  .side-umbrella {
+    display: none;
+  }
+  .side-group.nested {
+    margin-left: 0;
+    padding-left: 10px;
   }
   .side-group.shut a {
     display: flex;
@@ -7295,4 +7324,10 @@ details.fin-details > summary h2::before {
 
 details.fin-details[open] > summary h2::before {
   content: "▾ ";
+}
+
+.frame.collapsed .side-group.nested {
+  margin-left: 0;
+  padding-left: 0;
+  border-left: 0;
 }

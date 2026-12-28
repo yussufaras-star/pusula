@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { usePolling } from "../api";
-import { levelsText, MonthPicker, SCENARIO, ScenarioBar, scenarioAdvice, thisMonth } from "../components/ScenarioBar";
+import { levelsText, MonthPicker, ScenarioBar, scenarioAdvice, thisMonth } from "../components/ScenarioBar";
 import { StatTile } from "../components/StatTile";
 import { int, tl } from "../format";
 import type { RecoPrimPayload } from "../types";
@@ -45,7 +45,7 @@ export function RecoPrimPage() {
             <StatTile
               label="Oran"
               value={pctRate((closed ? t.oran : t.tahmin_oran) ?? data.oranlar[0])}
-              expected={t.tahmin_kademe !== null ? `${SCENARIO[closed ? (t.kademe ?? 0) : t.tahmin_kademe]} senaryo` : ""}
+              expected={t.tahmin_kademe !== null ? `${t.adlar[closed ? (t.kademe ?? 0) : t.tahmin_kademe]} senaryo` : ""}
             />
             <StatTile label="Gün" value={`${data.gecen_gun} / ${data.ay_gunu}`} expected="ay içi" />
           </div>
@@ -57,7 +57,7 @@ export function RecoPrimPage() {
             <div className="card-body">
               <ScenarioBar team={t} closed={closed} fmt={tl} />
               {!closed && data.olursa ? (
-                <p className="muted fn-note">Bu hızla: {SCENARIO.map((s, i) => `${s} olursa ${tl(data.olursa?.[i])}`).join(" · ")}.</p>
+                <p className="muted fn-note">Bu hızla: {t.adlar.map((s, i) => `${s} olursa ${tl(data.olursa?.[i])}`).join(" · ")}.</p>
               ) : null}
               <p className="muted fn-note">
                 Eşikler Mehmet Tek'in abonelik senaryosu: 2026 ortalama Re-Co (478 bin TL/ay) × 1,2 Orta, × 1,3 İyi. Alt sınır ve tavan yok.
