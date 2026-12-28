@@ -31,6 +31,13 @@ def main() -> int:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     load_dotenv()
     report = sync_people_leaves(datetime.now(TZ).date(), back_days=args.back, ahead_days=args.ahead)
+    try:
+        from pusula.satican_ekip import sync_people
+
+        # SatıCan ekip denemesi numaraları; izin senkronunu bozmasın.
+        report["satican_ekip"] = sync_people()
+    except Exception as exc:  # noqa: BLE001
+        report["satican_ekip"] = {"hata": str(exc)[:200]}
     print(json.dumps(report, ensure_ascii=False, indent=2, default=str))
     return 0
 

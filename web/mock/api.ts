@@ -607,6 +607,13 @@ export function mockApi(method: string, url: string): unknown {
     return { month: "2027-11-01", kisi: "Örnek Re-Co Sorumlusu", unvan: "Re-Co (yenileme)", kapandi: false, gecen_gun: 15, ay_gunu: 30,
       oranlar: [0.025, 0.035, 0.045], adet: 16, team, prim: 7250, tahmin_prim: 20300, olursa: [14500, 20300, 26100] };
   }
+  if (path === "/api/satican-arama/ekip")
+    return {
+      ekip: [
+        { eposta: "deniz@ornek.com", ad: "Deniz Yıldız", birim: "Satış & Onboarding", telefon: "905320000001", lead_id: "1", son_arama: "2026-12-28T10:00:00Z" },
+        { eposta: "ece@ornek.com", ad: "Ece Kaya", birim: "Destek", telefon: null, lead_id: null, son_arama: null },
+      ],
+    };
   if (path === "/api/satican-arama/secenekler")
     return {
       durumlar: [{ ad: "Düşünmek İstiyor", sayi: 2004 }, { ad: "1.Arama-Ulaşılamadı", sayi: 522 }, { ad: "Satış Fırsatı", sayi: 340 }],

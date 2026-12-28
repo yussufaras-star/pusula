@@ -32,7 +32,7 @@ RULE_SOURCE = "Register"
 RULE_FROM = date(2026, 12, 26)
 RULE_LOOKBACK = timedelta(hours=36)
 CALL_START, CALL_END = time(9, 30), time(21, 0)
-SKIP_TAGS = {"aranmamalı", "numara hatalı"}
+SKIP_TAGS = {"aranmamalı", "numara hatalı", "satıcan deneme"}
 # Bu Lead Status'lardaki adaylar hiç aranmaz (seçenekte de çıkmaz).
 SKIP_STATUSES = {"Aranmamalı", "İletişim Kurulamadı/Numara Hatalı"}
 FILTER_MAX = 2000

@@ -10,7 +10,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 
-from pusula import satican, satican_arama, satican_ses
+from pusula import satican, satican_arama, satican_ekip, satican_ses
 from pusula.panel_auth import AuthUser
 from pusula.panel_data import connect
 from pusula.panel_perms import SATICAN, SATICAN_CALLS, SATICAN_TALK
@@ -38,6 +38,16 @@ class RoundBody(BaseModel):
 
 class StageBody(BaseModel):
     done: bool
+
+
+class TeamCallBody(BaseModel):
+    eposta: str = Field(min_length=3, max_length=200)
+    neden: str = Field(default="", max_length=200)
+
+
+class TeamPhoneBody(BaseModel):
+    eposta: str = Field(min_length=3, max_length=200)
+    telefon: str = Field(default="", max_length=30)
 
 
 class FilterCallBody(BaseModel):
@@ -224,6 +234,31 @@ def call_filter(body: FilterCallBody, user: AuthUser = Depends(need(SATICAN_CALL
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {**result, "gonderim": satican_arama.dispatch()}
+
+
+@calls_router.get("/ekip")
+def team_list() -> Any:
+    """Ekip denemesi: Zoho People'daki ekip, aranabilir numara ve son deneme araması."""
+    return jsonable_encoder({"ekip": satican_ekip.load_team()})
+
+
+@calls_router.post("/ekip/ara")
+def team_call(body: TeamCallBody) -> Any:
+    """Ekip üyesini SatıCan'a hemen aratır; görüşme bulut rutininde puanlanır."""
+    try:
+        return satican_ekip.call(body.eposta.strip().lower(), body.neden)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@calls_router.post("/ekip/numara")
+def team_phone(body: TeamPhoneBody) -> Any:
+    try:
+        return {"telefon": satican_ekip.set_phone(body.eposta.strip().lower(), body.telefon)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @calls_router.post("/iptal")
