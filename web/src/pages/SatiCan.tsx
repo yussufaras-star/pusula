@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 
 import { api, ApiError, usePolling } from "../api";
 import type { Me } from "../types";
+import { Recording } from "./SatiCanQueue";
 
 // SatıCan: yapay zekâ satışçı. Bilgi (beyin), Antrenman (deneme görüşmeleri), Karne (SONAR-41).
 // Antrenman Claude Code oturumunda yapılır (scripts/satican_session.py); bu sayfa sonucu gösterir.
@@ -152,7 +153,11 @@ export function SatiCanTalkPage({ me }: { me: Me }) {
           <div className="sub">Müşteri rolünde SatıCan'la konuşun · her görüşme puanlanır ve SatıCan'ı geliştirir</div>
         </div>
       </div>
-      <VoiceTry base="/api/satican-gorus" userId={me.email} />
+      <VoiceTry
+        base="/api/satican-gorus"
+        userId={me.email}
+        canListen={(me.perms ?? []).some((p) => p === "*" || p === "satis/satican-arama")}
+      />
     </>
   );
 }
@@ -303,7 +308,7 @@ type Session = { endSession: () => Promise<void>; getId: () => string };
 
 // Sesli deneme: tarayıcı mikrofonla SatıCan'ın ElevenLabs ajanına bağlanır (WebRTC). Anahtar sunucuda kalır;
 // sayfa tek görüşmelik token alır. Kütüphane yalnız "Görüşmeyi başlat"a basılınca yüklenir.
-function VoiceTry({ base, userId }: { base: string; userId: string }) {
+function VoiceTry({ base, userId, canListen }: { base: string; userId: string; canListen: boolean }) {
   const [status, setStatus] = useState<"kapalı" | "bağlanıyor" | "açık">("kapalı");
   const [speaking, setSpeaking] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
@@ -407,7 +412,7 @@ function VoiceTry({ base, userId }: { base: string; userId: string }) {
       </section>
       <section className="card">
         <div className="card-body">
-          <CallTimes key={callsKey} path={`${base}/calls`} />
+          <CallTimes key={callsKey} path={`${base}/calls`} canListen={canListen} />
         </div>
       </section>
     </>
@@ -437,7 +442,7 @@ const callWhen = (unix: number) =>
   new Date(unix * 1000).toLocaleString("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 // Cevap süresi: müşteri sustuktan SatıCan'ın ilk sesine kadar, ElevenLabs'in her cevap için ölçtüğü değer.
-function CallTimes({ path }: { path: string }) {
+function CallTimes({ path, canListen }: { path: string; canListen: boolean }) {
   const { data, error } = usePolling<{ calls: Call[]; iyi: number; orta: number }>(path, 0);
   if (error) return <div className="muted">Cevap süreleri okunamadı: {error.message}</div>;
   if (!data) return <div className="muted">Cevap süreleri yükleniyor…</div>;
@@ -455,7 +460,7 @@ function CallTimes({ path }: { path: string }) {
         <div className="table-wrap">
           <table className="board">
           <thead>
-            <tr><th>Ne zaman</th><th>Yön</th><th>Kim</th><th>Süre</th><th>Ortanca</th><th>En uzun</th><th>1 sn altı</th><th>Her cevap</th><th>SONAR-41</th><th>Maliyet</th></tr>
+            <tr><th>Ne zaman</th><th>Yön</th><th>Kim</th><th>Süre</th><th>Ortanca</th><th>En uzun</th><th>1 sn altı</th><th>Her cevap</th><th>SONAR-41</th><th>Maliyet</th>{canListen ? <th>Kayıt</th> : null}</tr>
           </thead>
           <tbody>
             {data.calls.map((c) => (
@@ -474,6 +479,7 @@ function CallTimes({ path }: { path: string }) {
                   ) : c.puanlanir ? <span className="badge neutral">puanlanacak</span> : <span className="muted">kısa</span>}
                 </td>
                 <td>{c.maliyet_usd != null ? `${c.maliyet_usd.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} $` : "-"}</td>
+                {canListen ? <td>{c.sure_sn ? <Recording id={c.id} /> : "-"}</td> : null}
               </tr>
             ))}
           </tbody>

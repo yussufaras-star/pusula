@@ -34,7 +34,7 @@ RULE_LOOKBACK = timedelta(hours=36)
 CALL_START, CALL_END = time(9, 30), time(21, 0)
 SKIP_TAGS = {"aranmamalı", "numara hatalı", "satıcan deneme"}
 # Bu Lead Status'lardaki adaylar hiç aranmaz (seçenekte de çıkmaz).
-SKIP_STATUSES = {"Aranmamalı", "İletişim Kurulamadı/Numara Hatalı"}
+SKIP_STATUSES = {"Aranmamalı", "İletişim Kurulamadı/Numara Hatalı", "SatıCan Deneme"}
 FILTER_MAX = 2000
 REPEAT_GAP = timedelta(days=7)
 BATCH_MAX = 200
