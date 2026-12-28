@@ -1,4 +1,4 @@
-"""Katalog ve tedarik geliştirme (Talha Kuz, freelancer): unvan, aylık prim, katalog ve yeni ürünler.
+"""İş geliştirme (Talha Kuz, freelancer): unvan, aylık prim, katalog ve yeni ürünler.
 
 Prim (yönetici, 28 Aralık 2026; tek seferlik prim yok):
 - 1. parça: Rexven'in yeni ürünler dışındaki ürünü × senaryo oranı, mentor oranının yaklaşık üçte
@@ -48,7 +48,7 @@ ALTER TABLE katalog_yeni ENABLE ROW LEVEL SECURITY;
 """
 
 KISI = "6847331000013430001"  # Talha Kuz, Zoho kullanıcı numarası (reps)
-UNVAN = "Katalog ve tedarik geliştirme"
+UNVAN = "İş geliştirme"
 ORAN = (0.0035, 0.007, 0.01, 0.013)
 YENI_USD = 0.10
 YENI_BASLANGIC = date(2027, 1, 1)

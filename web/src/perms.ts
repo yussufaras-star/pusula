@@ -74,11 +74,11 @@ export const TABS: Record<Area, TabDef[]> = {
     },
     { key: "satis/reco-prim", route: "reco-prim", label: "Re-Co primi", nav: "Prim", part: "reco" },
     { key: "satis/elde-mail", route: "elde-mail", label: "Re-Co toplu mail", nav: "Toplu mail", part: "reco" },
-    // Mentorluk: mentorların mağazaları, primleri, KPI'ları; katalog ve tedarik geliştirme.
+    // Mentorluk: mentorların mağazaları, primleri, KPI'ları; iş geliştirme.
     { key: "satis/mentor-canli", route: "mentor-canli", label: "Mentor canlı", nav: "Canlı", part: "mentorluk" },
     { key: "satis/mentor-prim", route: "mentor-prim", label: "Mentor primi", nav: "Prim", part: "mentorluk" },
     { key: "satis/mentor-kpi", route: "mentor-kpi", label: "Mentor KPI", nav: "KPI", part: "mentorluk" },
-    { key: "satis/katalog", route: "katalog", label: "Katalog ve tedarik geliştirme", nav: "Katalog ve tedarik", part: "mentorluk" },
+    { key: "satis/katalog", route: "katalog", label: "İş geliştirme", nav: "İş geliştirme", part: "mentorluk" },
     // Yapay zekâ satışçı: en sık kullanılan görüşme önce; yönetim sayfası menüde "Gelişim".
     { key: "satis/satican-gorus", route: "satican-gorus", label: "SatıCan'la Görüş", part: "satican" },
     { key: "satis/satican-arama", route: "satican-arama", label: "SatıCan · Aramalar", nav: "Aramalar", part: "satican" },

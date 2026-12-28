@@ -1230,7 +1230,7 @@ export interface SalaryMonthPayload {
   people: SalaryMonthPerson[];
   sales: { name: string; sayilan: number; ciro: number; oran: number; iade_dusum: number; prim: number; listed: boolean }[];
   mentors: { name: string; urun: number; oran: number | null; prim: number | null; prim_try: number | null; listed: boolean }[];
-  /** Katalog ve tedarik geliştirme ($), Re-Co (TL) */
+  /** İş geliştirme ($), Re-Co (TL) */
   extras: { name: string; rol: string; dayanak: string; prim: number | null; currency: string; prim_usd: number; listed: boolean }[];
   totals: { maas_usd: number; prim_usd: number; odenecek_usd: number; satis_prim: number; yarisma: number; mentor_prim: number; diger_prim_usd: number };
   contest: {
