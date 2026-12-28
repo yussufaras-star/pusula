@@ -136,3 +136,15 @@ def test_guest_needs_name_and_turkish_number():
         se.add_guest("", "05320000001")
     with pytest.raises(ValueError):
         se.add_guest("Deniz", "+49 151 0000000")
+
+
+def test_recording_byte_range():
+    from pusula.satican_ses import byte_range
+
+    assert byte_range(None, 1000, 400) == (0, 399)
+    assert byte_range("bytes=0-", 1000, 400) == (0, 399)
+    assert byte_range("bytes=400-", 1000, 400) == (400, 799)
+    assert byte_range("bytes=900-950", 1000, 400) == (900, 950)
+    assert byte_range("bytes=-100", 1000, 400) == (900, 999)
+    with pytest.raises(ValueError):
+        byte_range("bytes=1000-", 1000, 400)

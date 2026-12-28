@@ -6,7 +6,8 @@ Yalnız Türkiye numaraları aranır; santralin ana numarası kişi numarası sa
 Ekip dışından deneme kişisi (kaynak 'elle') add_guest ile eklenir; People senkronu ona dokunmaz.
 
 Her üye Zoho'da müşteri adayı olarak durur ki SatıCan gerçek görüşmedeki gibi kaydı
-bulsun: numara zaten kayıtlıysa o kayıt kullanılır, yoksa "SatıCan deneme" etiketli,
+bulsun: numara zaten kayıtlıysa o kayıt kullanılır, yoksa "SatıCan deneme" etiketli ve
+Lead Status'u "SatıCan Deneme" olan,
 iş akışı tetiklemeyen bir aday açılır (sahibi yönetici). Bu etiket toplu aramada atlanır.
 Görüşme ElevenLabs'te üyenin e-postasıyla işaretlenir; bulut rutini her görüşmeyi puanlar.
 
@@ -30,6 +31,7 @@ from pusula.panel_data import connect
 from pusula.satican_arama import API, phone_e164
 
 TAG = "SatıCan deneme"
+STATUS = "SatıCan Deneme"  # Zoho Lead_Status seçeneği (28 Ara eklendi)
 LABEL = "Ekip denemesi"
 PEOPLE_URL = "https://people.zoho.com/people/api/forms/employee/getRecords"
 MAIN_NUMBER_ENV = "VERIMOR_SATICAN_NUMARA"
@@ -180,7 +182,7 @@ def ensure_lead(name: str, phone: str) -> str:
         return str(found["id"])
     parts = name.split()
     lead: dict[str, Any] = {"First_Name": " ".join(parts[:-1]) or None, "Last_Name": parts[-1] if parts else name,
-                            "Phone": phone, "Mobile": phone,
+                            "Phone": phone, "Mobile": phone, "Lead_Status": STATUS,
                             "Description": "SatıCan deneme aramaları için ekip üyesi kaydı; gerçek müşteri değildir."}
     owner = _owner_id()
     if owner:

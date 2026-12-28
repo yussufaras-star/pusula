@@ -9,6 +9,7 @@ Talimatta bugünün tarihi ve canlı rakamlar olduğu için her sabah, beyin de�
 from __future__ import annotations
 
 import os
+import re
 from datetime import date, datetime
 from typing import Any
 
@@ -395,3 +396,36 @@ if __name__ == "__main__":
 
     load_dotenv()
     print(sync_agent())
+
+
+AUDIO_CHUNK = 3_500_000
+_CONV_ID = re.compile(r"^conv_[A-Za-z0-9]{10,64}$")
+
+
+def byte_range(header: str | None, total: int, chunk: int = AUDIO_CHUNK) -> tuple[int, int]:
+    """Saf: 'bytes=a-b' başlığı → [başlangıç, bitiş] (dahil); parça en fazla chunk bayt."""
+    start, end = 0, total - 1
+    m = re.match(r"bytes=(\d*)-(\d*)$", (header or "").strip())
+    if m and m.group(1):
+        start = int(m.group(1))
+        end = int(m.group(2)) if m.group(2) else total - 1
+    elif m and m.group(2):
+        start = max(total - int(m.group(2)), 0)
+    end = min(end, total - 1, start + chunk - 1)
+    if start >= total or start > end:
+        raise ValueError("Geçersiz aralık")
+    return start, end
+
+
+def call_audio(conversation_id: str) -> bytes:
+    """Görüşmenin ses kaydı (mp3); ElevenLabs'te saklanır, Pusula'ya kopyalanmaz."""
+    if not _CONV_ID.match(conversation_id):
+        raise ValueError("Geçersiz görüşme")
+    key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("ELEVENLABS_API_KEY yok")
+    r = httpx.get(f"{API}/v1/convai/conversations/{conversation_id}/audio", headers={"xi-api-key": key}, timeout=60)
+    if r.status_code == 404:
+        raise LookupError("Kayıt yok")
+    r.raise_for_status()
+    return r.content

@@ -6,7 +6,7 @@ import logging
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 
@@ -260,6 +260,25 @@ def team_phone(body: TeamPhoneBody) -> Any:
         return {"telefon": satican_ekip.set_phone(body.eposta.strip().lower(), body.telefon)}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@calls_router.get("/kayit/{conversation_id}")
+def call_recording(conversation_id: str, request: Request) -> Response:
+    """Görüşmenin ses kaydı. Vercel yanıtı ~4,5 MB ile sınırlı: tarayıcının istediği aralık parça parça verilir."""
+    try:
+        audio = satican_ses.call_audio(conversation_id)
+        start, end = satican_ses.byte_range(request.headers.get("range"), len(audio))
+    except ValueError as exc:
+        raise HTTPException(status_code=416 if "aralık" in str(exc) else 400, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Bu görüşmenin kaydı yok") from exc
+    except (RuntimeError, httpx.HTTPError) as exc:
+        raise HTTPException(status_code=502, detail=f"ElevenLabs: {exc}") from exc
+    whole = start == 0 and end == len(audio) - 1
+    headers = {"Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600"}
+    if not whole:
+        headers["Content-Range"] = f"bytes {start}-{end}/{len(audio)}"
+    return Response(audio[start:end + 1], status_code=200 if whole else 206, media_type="audio/mpeg", headers=headers)
 
 
 @calls_router.post("/iptal")

@@ -56,6 +56,20 @@ interface TeamMember {
   son_arama: string | null;
 }
 
+const AUDIO = "/api/satican-arama/kayit";
+
+/** Görüşme kaydını dinleme düğmesi; oynatıcı yalnız açılınca yüklenir. */
+export function Recording({ id }: { id: string }) {
+  const [open, setOpen] = useState(false);
+  return open ? (
+    <audio className="sc-audio" controls autoPlay preload="none" src={`${AUDIO}/${encodeURIComponent(id)}`} />
+  ) : (
+    <button className="btn sm" onClick={() => setOpen(true)}>
+      ▶ Dinle
+    </button>
+  );
+}
+
 const when = (iso: string) =>
   new Date(iso).toLocaleString("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });
 
@@ -331,6 +345,7 @@ function CallQueue() {
                     <th>Kaynak</th>
                     <th>Durum</th>
                     <th>Arama saati</th>
+                    <th>Kayıt</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -345,6 +360,7 @@ function CallQueue() {
                         <span className={`badge ${QUEUE_LABEL[r.durum][1]}`}>{QUEUE_LABEL[r.durum][0]}</span>
                       </td>
                       <td>{r.planlanan ? when(r.planlanan) : "-"}</td>
+                      <td>{r.conversation_id ? <Recording id={r.conversation_id} /> : "-"}</td>
                     </tr>
                   ))}
                 </tbody>
