@@ -127,3 +127,12 @@ def test_team_intro_message():
     assert other.startswith("İyi günler Ece, ben Can") and "aynı ekipteyiz" not in other
     assert se.people_members([{"1": [{"EmailID": "a@b.c", "FirstName": "Ece", "Employeestatus": "Active",
                                       "Gender": "Kadın"}]}])[0]["hitap"] == "Hanım"
+
+
+def test_guest_needs_name_and_turkish_number():
+    from pusula import satican_ekip as se
+
+    with pytest.raises(ValueError):
+        se.add_guest("", "05320000001")
+    with pytest.raises(ValueError):
+        se.add_guest("Deniz", "+49 151 0000000")

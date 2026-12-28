@@ -3,6 +3,7 @@
 Numaralar Zoho People çalışan kaydından (Mobile, yoksa Work_phone; saatlik ingest'te
 people_leaves'le birlikte). People'da numarası olmayana panelden elle numara yazılır.
 Yalnız Türkiye numaraları aranır; santralin ana numarası kişi numarası sayılmaz.
+Ekip dışından deneme kişisi (kaynak 'elle') add_guest ile eklenir; People senkronu ona dokunmaz.
 
 Her üye Zoho'da müşteri adayı olarak durur ki SatıCan gerçek görüşmedeki gibi kaydı
 bulsun: numara zaten kayıtlıysa o kayıt kullanılır, yoksa "SatıCan deneme" etiketli,
@@ -52,6 +53,7 @@ CREATE TABLE IF NOT EXISTS satican_ekip (
 );
 ALTER TABLE satican_ekip ENABLE ROW LEVEL SECURITY;
 ALTER TABLE satican_ekip ADD COLUMN IF NOT EXISTS hitap text;
+ALTER TABLE satican_ekip ADD COLUMN IF NOT EXISTS kaynak text NOT NULL DEFAULT 'people';
 """
 
 
@@ -103,7 +105,7 @@ def sync_people() -> dict[str, int]:
                        telefon = EXCLUDED.telefon, hitap = EXCLUDED.hitap, aktif = true, guncellendi = now()""",
                 (get_org_id(), m["eposta"], m["ad"], m["birim"], m["telefon"], m["hitap"]),
             )
-        conn.execute("UPDATE satican_ekip SET aktif = false WHERE org_id = %s AND NOT (eposta = ANY(%s))",
+        conn.execute("UPDATE satican_ekip SET aktif = false WHERE org_id = %s AND kaynak = 'people' AND NOT (eposta = ANY(%s))",
                      (get_org_id(), [m["eposta"] for m in members]))
         conn.commit()
     return {"kisi": len(members), "numarali": sum(1 for m in members if m["telefon"])}
@@ -138,6 +140,25 @@ def set_phone(eposta: str, phone: str) -> str | None:
             raise ValueError("Ekip üyesi bulunamadı")
         conn.commit()
     return e164
+
+
+def add_guest(name: str, phone: str, hitap: str | None = None) -> str:
+    """Ekip dışından deneme kişisi; anahtar numaradan türetilir (e-postası yok)."""
+    e164 = phone_e164(phone)
+    if not e164 or not name.strip():
+        raise ValueError("Ad ve Türkiye numarası gerekli")
+    key = f"deneme+{e164}"
+    with connect() as conn:
+        _ensure(conn)
+        conn.execute(
+            """INSERT INTO satican_ekip (org_id, eposta, ad, birim, elle_telefon, hitap, kaynak)
+               VALUES (%s, %s, %s, 'Ekip dışı', %s, %s, 'elle')
+               ON CONFLICT (org_id, eposta) DO UPDATE SET ad = EXCLUDED.ad, elle_telefon = EXCLUDED.elle_telefon,
+                   hitap = EXCLUDED.hitap, aktif = true""",
+            (get_org_id(), key, name.strip(), e164, hitap),
+        )
+        conn.commit()
+    return key
 
 
 def _owner_id() -> str | None:
