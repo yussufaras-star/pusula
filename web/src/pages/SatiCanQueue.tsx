@@ -50,6 +50,7 @@ interface TeamMember {
   eposta: string;
   ad: string;
   birim: string | null;
+  hitap: string | null;
   telefon: string | null;
   lead_id: string | null;
   son_arama: string | null;
@@ -78,6 +79,7 @@ export function SatiCanCallsPage() {
 function TeamTrial() {
   const { data, error, refresh } = usePolling<{ ekip: TeamMember[] }>("/api/satican-arama/ekip", 120_000);
   const [reason, setReason] = useState("");
+  const [kind, setKind] = useState<"satis" | "tanisma">("satis");
   const [busy, setBusy] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [phone, setPhone] = useState("");
@@ -87,8 +89,12 @@ function TeamTrial() {
     setBusy(m.eposta);
     setNote(null);
     try {
-      await api("/api/satican-arama/ekip/ara", { method: "POST", body: JSON.stringify({ eposta: m.eposta, neden: reason }) });
-      setNote(`SatıCan ${m.ad} kişisini arıyor. Görüşme bitince Gelişim > Karne'de puanlanır.`);
+      await api("/api/satican-arama/ekip/ara", { method: "POST", body: JSON.stringify({ eposta: m.eposta, neden: reason, tur: kind }) });
+      setNote(
+        kind === "tanisma"
+          ? `SatıCan ${m.ad} kişisini hayırlı olsun demek için arıyor.`
+          : `SatıCan ${m.ad} kişisini arıyor. Görüşme bitince Gelişim > Karne'de puanlanır.`,
+      );
       refresh();
     } catch (err) {
       setNote(err instanceof ApiError ? err.message : "Arama başlamadı");
@@ -120,7 +126,12 @@ function TeamTrial() {
           Her kişi Zoho'da "SatıCan deneme" etiketli aday olarak durur; Zoho'ya not ve geri arama yazılmaz.
         </p>
         <div className="sc-queue-form sc-team-form">
+          <select className="f-input" value={kind} onChange={(e) => setKind(e.target.value as "satis" | "tanisma")} aria-label="Arama türü">
+            <option value="satis">Satış denemesi: kişi müşteri rolünde</option>
+            <option value="tanisma">Tanışma: SatıCan ekibe katıldığını duyurur</option>
+          </select>
           <input
+            disabled={kind === "tanisma"}
             className="f-input"
             value={reason}
             maxLength={200}

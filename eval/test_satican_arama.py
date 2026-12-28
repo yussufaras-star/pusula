@@ -113,5 +113,17 @@ def test_team_phone_from_people(monkeypatch):
                 "Department": "Satış", "Mobile": "05320000001"}]},
         {"2": [{"EmailID": "eski@ornek.com", "FirstName": "Eski", "Employeestatus": "Resigned"}]},
     ])
-    assert rows == [{"eposta": "deniz@ornek.com", "ad": "Deniz Yıldız", "birim": "Satış", "telefon": "905320000001"}]
+    assert rows == [{"eposta": "deniz@ornek.com", "ad": "Deniz Yıldız", "birim": "Satış", "telefon": "905320000001", "hitap": None}]
     assert "satıcan deneme" in sa.SKIP_TAGS and se.TAG.lower() in sa.SKIP_TAGS
+
+
+def test_team_intro_message():
+    from pusula import satican_ekip as se
+
+    at = datetime(2026, 12, 28, 14, 0, tzinfo=TZ)
+    sales = se.intro_message({"ad": "Deniz Yıldız", "hitap": "Bey", "birim": se.SALES_UNIT}, at)
+    assert sales.startswith("İyi günler Deniz Bey, ben Can") and "aynı ekipteyiz" in sales
+    other = se.intro_message({"ad": "Ece Kaya", "hitap": None, "birim": "Destek"}, at)
+    assert other.startswith("İyi günler Ece, ben Can") and "aynı ekipteyiz" not in other
+    assert se.people_members([{"1": [{"EmailID": "a@b.c", "FirstName": "Ece", "Employeestatus": "Active",
+                                      "Gender": "Kadın"}]}])[0]["hitap"] == "Hanım"

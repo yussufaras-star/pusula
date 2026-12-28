@@ -610,8 +610,8 @@ export function mockApi(method: string, url: string): unknown {
   if (path === "/api/satican-arama/ekip")
     return {
       ekip: [
-        { eposta: "deniz@ornek.com", ad: "Deniz Yıldız", birim: "Satış & Onboarding", telefon: "905320000001", lead_id: "1", son_arama: "2026-12-28T10:00:00Z" },
-        { eposta: "ece@ornek.com", ad: "Ece Kaya", birim: "Destek", telefon: null, lead_id: null, son_arama: null },
+        { eposta: "deniz@ornek.com", ad: "Deniz Yıldız", birim: "Satış & Onboarding", hitap: "Bey", telefon: "905320000001", lead_id: "1", son_arama: "2026-12-28T10:00:00Z" },
+        { eposta: "ece@ornek.com", ad: "Ece Kaya", birim: "Destek", hitap: "Hanım", telefon: null, lead_id: null, son_arama: null },
       ],
     };
   if (path === "/api/satican-arama/secenekler")

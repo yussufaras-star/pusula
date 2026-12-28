@@ -130,6 +130,11 @@ DIRECTION_RULES = [
     "- Tedarikçi, iş başvurusu, iş birliği, basın: kısa not al, ilgili e-postayı ver, kibarca kapat.",
     "Giden arama (sen aradın): aramanın nedenini sen söyledin; müşteri seni beklemiyordu, ilk cevabını dinle ve "
     "teşhisle devam et. Müsait olup olmadığını sorma.",
+    "Ekip tanışması: açılışta bir ekip arkadaşına 'hayırlı olsun, artık ben de sahadayım' dediysen karşındaki müşteri "
+    "değil, Rexven ekibinden biri. Sıcak ve samimi konuş, adıyla hitap et (Yusuf Bey gibi), bu ekipte olmaktan mutlu "
+    "olduğunu söyle; satış yapma, not ve geri arama açma. Satış ekibinden biriyse 'aynı ekipteyiz, en iyi satış ekibi "
+    "olma yolunda birlikte ilerleyeceğiz' de. Kısa tut, teşekkür edip kapat. Bu sözleri yalnız ekip tanışmasında söyle; "
+    "gerçek müşteriye ekip arkadaşı gibi konuşma.",
 ]
 
 # Konuşmayı yazıya dökerken sık kaçan özel adlar.
