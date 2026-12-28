@@ -7212,6 +7212,7 @@ section.ct-card .ct-manage {
 .sc-queue-form.sc-team-form { grid-template-columns: minmax(220px, 340px) minmax(0, 1fr); margin-bottom: 12px; }
 .sc-team-phone { display: inline-flex; gap: 6px; align-items: center; }
 .sc-audio { width: 240px; height: 32px; }
+.sc-rec { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .sc-team-phone .f-input { width: 150px; }
 
 /* --- mentor primi -------------------------------------------------------- */

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 import httpx
@@ -16,6 +17,7 @@ from pusula.panel_data import connect
 from pusula.panel_perms import SATICAN, SATICAN_CALLS, SATICAN_TALK
 from pusula.web.auth import need
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/satican", dependencies=[Depends(need(SATICAN))])
 log = logging.getLogger(__name__)
 
@@ -240,6 +242,10 @@ def call_filter(body: FilterCallBody, user: AuthUser = Depends(need(SATICAN_CALL
 @calls_router.get("/ekip")
 def team_list() -> Any:
     """Ekip denemesi: Zoho People'daki ekip, aranabilir numara ve son deneme araması."""
+    try:
+        satican_ekip.reconcile()
+    except httpx.HTTPError:
+        logger.warning("SatıCan deneme kaydı eşleşmedi", exc_info=True)
     return jsonable_encoder({"ekip": satican_ekip.load_team()})
 
 
@@ -262,8 +268,7 @@ def team_phone(body: TeamPhoneBody) -> Any:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@calls_router.get("/kayit/{conversation_id}")
-def call_recording(conversation_id: str, request: Request) -> Response:
+def _audio_response(conversation_id: str, request: Request) -> Response:
     """Görüşmenin ses kaydı. Vercel yanıtı ~4,5 MB ile sınırlı: tarayıcının istediği aralık parça parça verilir."""
     try:
         audio = satican_ses.call_audio(conversation_id)
@@ -279,6 +284,37 @@ def call_recording(conversation_id: str, request: Request) -> Response:
     if not whole:
         headers["Content-Range"] = f"bytes {start}-{end}/{len(audio)}"
     return Response(audio[start:end + 1], status_code=200 if whole else 206, media_type="audio/mpeg", headers=headers)
+
+
+@calls_router.get("/kayit/{conversation_id}")
+def call_recording(conversation_id: str, request: Request) -> Response:
+    return _audio_response(conversation_id, request)
+
+
+@calls_router.post("/kayit/{conversation_id}/paylas")
+def call_recording_share(conversation_id: str) -> Any:
+    """Girişsiz dinleme bağlantısı; 7 gün geçerli, yalnız bu görüşme."""
+    from pusula.config import panel_url
+    from pusula.web.auth import _session_secret
+
+    if not satican_ses._CONV_ID.match(conversation_id):
+        raise HTTPException(status_code=400, detail="Geçersiz görüşme")
+    expires = int(time.time()) + satican_ses.SHARE_DAYS * 86400
+    sig = satican_ses.share_sig(conversation_id, expires, _session_secret())
+    return {"url": f"{panel_url()}/api/kayit/{conversation_id}?e={expires}&s={sig}", "gun": satican_ses.SHARE_DAYS}
+
+
+# Paylaşılan kayıt: girişsiz, imzalı ve süreli bağlantı (yalnız ses).
+share_router = APIRouter(prefix="/api/kayit")
+
+
+@share_router.get("/{conversation_id}")
+def shared_recording(conversation_id: str, request: Request, e: int = 0, s: str = "") -> Response:
+    from pusula.web.auth import _session_secret
+
+    if not satican_ses.share_ok(conversation_id, e, s, _session_secret(), time.time()):
+        raise HTTPException(status_code=403, detail="Bağlantının süresi dolmuş ya da geçersiz")
+    return _audio_response(conversation_id, request)
 
 
 @calls_router.post("/iptal")

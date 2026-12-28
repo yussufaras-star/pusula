@@ -19,6 +19,7 @@ People'daki cinsiyet alanından (Bey/Hanım); alan boşsa yalnız ad.
 from __future__ import annotations
 
 import os
+import time
 from datetime import datetime
 from typing import Any
 
@@ -38,6 +39,9 @@ MAIN_NUMBER_ENV = "VERIMOR_SATICAN_NUMARA"
 MAIN_NUMBER = "903129631963"
 SALES_UNIT = "Satış & Onboarding"
 KINDS = ("satis", "tanisma")
+CALL_TIMEOUT = 45  # sn; Vercel işlevi 60 sn'de kesilir
+RATE_RETRIES = 2
+RATE_WAIT = 3
 HONORIFIC = {"erkek": "Bey", "male": "Bey", "kadın": "Hanım", "female": "Hanım"}
 
 SCHEMA_SQL = """
@@ -264,28 +268,102 @@ def call(eposta: str, neden: str = "", now: datetime | None = None, tur: str = "
     first = intro_message(member, at) if tur == "tanisma" else _opening(
         {"kaynak": "elle" if reason else "kural", "neden": reason}, at)
     prompt = team_context(member, tur) + "\n\n" + live_prompt()
-    resp = httpx.post(f"{API}/v1/convai/sip-trunk/outbound-call", headers={"xi-api-key": key}, timeout=30, json={
-        "agent_id": AGENT_ID, "agent_phone_number_id": phone_id, "to_number": "+" + member["telefon"],
-        "conversation_initiation_client_data": {
-            "user_id": eposta,
-            "conversation_config_override": {"agent": {"first_message": first, "prompt": {"prompt": prompt}}}},
-    })
-    body = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
-    ok = resp.status_code < 300 and body.get("success", False)
-    error = None if ok else (body.get("message") or body.get("detail") or resp.text)[:300]
+    # Kayıt aramadan önce yazılır: ElevenLabs karşı taraf açana dek bekletebilir, yanıt gecikse de görüşme kaybolmaz.
     with connect() as conn:
         _ensure(conn)
         conn.execute("UPDATE satican_ekip SET lead_id = %s WHERE org_id = %s AND eposta = %s",
                      (lead_id, get_org_id(), eposta))
-        conn.execute(
-            """INSERT INTO satican_arama (org_id, telefon, ad, lead_id, kaynak, etiket, neden, durum, conversation_id,
-                                          hata, created_by, planlanan)
-               VALUES (%s, %s, %s, %s, 'elle', %s, %s, %s, %s, %s, %s, %s)""",
+        row_id = conn.execute(
+            """INSERT INTO satican_arama (org_id, telefon, ad, lead_id, kaynak, etiket, neden, durum, created_by, planlanan)
+               VALUES (%s, %s, %s, %s, 'elle', %s, %s, 'gonderildi', %s, %s) RETURNING id""",
             (get_org_id(), member["telefon"], member["ad"], lead_id, "Tanışma" if tur == "tanisma" else LABEL,
-             reason or None,
-             "arandi" if ok else "hata", body.get("conversation_id"), error, f"ekip:{eposta}", at),
-        )
+             reason or None, f"ekip:{eposta}", at),
+        ).fetchone()[0]
         conn.commit()
-    if not ok:
+    payload = {
+        "agent_id": AGENT_ID, "agent_phone_number_id": phone_id, "to_number": "+" + member["telefon"],
+        "conversation_initiation_client_data": {
+            "user_id": eposta,
+            "conversation_config_override": {"agent": {"first_message": first, "prompt": {"prompt": prompt}}}},
+    }
+    body: dict[str, Any] = {}
+    error: str | None = None
+    try:
+        for attempt in range(RATE_RETRIES + 1):
+            resp = httpx.post(f"{API}/v1/convai/sip-trunk/outbound-call", headers={"xi-api-key": key},
+                              timeout=CALL_TIMEOUT, json=payload)
+            body = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
+            ok = resp.status_code < 300 and body.get("success", False)
+            error = None if ok else str(body.get("message") or body.get("detail") or resp.text)[:300]
+            # Verimor aynı anda çok arama başlatılınca "Call rate too high" der; kısa ara verip yeniden dener.
+            if ok or "rate too high" not in (error or "").lower() or attempt == RATE_RETRIES:
+                break
+            time.sleep(RATE_WAIT * (attempt + 1))
+    except httpx.TimeoutException:
+        error = None
+        body = {"bekliyor": True}
+    with connect() as conn:
+        if body.get("bekliyor"):
+            conn.execute("UPDATE satican_arama SET hata = %s, updated_at = now() WHERE id = %s",
+                         ("Yanıt gecikti; görüşme sürüyor olabilir, kayıt birkaç dakikada eşleşir.", row_id))
+        else:
+            conn.execute(
+                "UPDATE satican_arama SET durum = %s, conversation_id = %s, hata = %s, updated_at = now() WHERE id = %s",
+                ("arandi" if not error else "hata", body.get("conversation_id"), error, row_id))
+        conn.commit()
+    if error:
         raise RuntimeError(f"Arama başlamadı: {error}")
     return {"conversation_id": body.get("conversation_id"), "ad": member["ad"]}
+
+
+def match_calls(rows: list[dict[str, Any]], convs: list[dict[str, Any]], window: int = 180) -> dict[int, str]:
+    """Saf: kaydı eksik deneme aramaları ↔ ElevenLabs görüşmeleri (aynı kişi, başlangıç ±window sn)."""
+    used: set[str] = set()
+    out: dict[int, str] = {}
+    for row in rows:
+        who = (row["created_by"] or "").removeprefix("ekip:")
+        when = row["planlanan"].timestamp()
+        best = min((c for c in convs if c.get("user_id") == who and c["conversation_id"] not in used
+                    and abs(c["start_time_unix_secs"] - when) <= window),
+                   key=lambda c: abs(c["start_time_unix_secs"] - when), default=None)
+        if best:
+            used.add(best["conversation_id"])
+            out[row["id"]] = best["conversation_id"]
+    return out
+
+
+def reconcile() -> int:
+    """Yanıtı gecikmiş deneme aramalarının görüşme numarasını ElevenLabs'ten bulur (son 2 gün)."""
+    from pusula.satican_ses import AGENT_ID
+
+    key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
+    if not key:
+        return 0
+    with connect() as conn:
+        rows = conn.cursor(row_factory=dict_row).execute(
+            """SELECT id, created_by, planlanan FROM satican_arama WHERE org_id = %s AND kaynak = 'elle'
+               AND conversation_id IS NULL AND durum = 'gonderildi' AND created_at > now() - interval '2 days'""",
+            (get_org_id(),)).fetchall()
+    if not rows:
+        return 0
+    r = httpx.get(f"{API}/v1/convai/conversations", params={"agent_id": AGENT_ID, "page_size": 100},
+                  headers={"xi-api-key": key}, timeout=30)
+    r.raise_for_status()
+    convs = r.json().get("conversations") or []
+    # Liste user_id taşımaz; yalnız aday görüşmelerin ayrıntısı okunur.
+    span = (min(x["planlanan"] for x in rows).timestamp() - 300, max(x["planlanan"] for x in rows).timestamp() + 300)
+    detailed = []
+    for c in convs:
+        if span[0] <= c["start_time_unix_secs"] <= span[1]:
+            d = httpx.get(f"{API}/v1/convai/conversations/{c['conversation_id']}", headers={"xi-api-key": key},
+                          timeout=30).json()
+            detailed.append({**c, "user_id": (d.get("conversation_initiation_client_data") or {}).get("user_id")})
+    found = match_calls(rows, detailed)
+    status = {c["conversation_id"]: c for c in detailed}
+    with connect() as conn:
+        for row_id, conv in found.items():
+            done = (status[conv].get("call_duration_secs") or 0) > 0
+            conn.execute("UPDATE satican_arama SET conversation_id = %s, durum = %s, hata = NULL, updated_at = now() "
+                         "WHERE id = %s", (conv, "arandi" if done else "ulasilamadi", row_id))
+        conn.commit()
+    return len(found)

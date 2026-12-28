@@ -436,3 +436,20 @@ def live_prompt() -> str:
     r = httpx.get(f"{API}/v1/convai/agents/{AGENT_ID}", headers={"xi-api-key": key}, timeout=30)
     r.raise_for_status()
     return r.json()["conversation_config"]["agent"]["prompt"]["prompt"]
+
+
+SHARE_DAYS = 7
+
+
+def share_sig(conversation_id: str, expires: int, secret: bytes) -> str:
+    """Saf: kayıt bağlantısı imzası (oturum anahtarından ayrı alan: 'kayit:')."""
+    import hashlib
+    import hmac
+
+    return hmac.new(secret, f"kayit:{conversation_id}:{expires}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def share_ok(conversation_id: str, expires: int, sig: str, secret: bytes, now: float) -> bool:
+    import hmac
+
+    return now <= expires and hmac.compare_digest(share_sig(conversation_id, expires, secret), sig)
