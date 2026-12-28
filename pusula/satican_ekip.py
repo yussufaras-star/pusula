@@ -201,25 +201,53 @@ def ensure_lead(name: str, phone: str) -> str:
     return lead_id
 
 
+def _address(member: dict[str, Any]) -> str:
+    first = (member.get("ad") or "").split()[0] if member.get("ad") else ""
+    return f"{first} {member['hitap']}" if member.get("hitap") else first
+
+
 def intro_message(member: dict[str, Any], at: datetime) -> str:
-    """Saf: tanışma araması açılışı; satış ekibine "aynı ekipteyiz" eklenir."""
+    """Saf: tanışma açılışı kısa; anlatılacaklar sohbetin içinde (team_context)."""
     from pusula.satican_ses import greeting
 
-    first = (member.get("ad") or "").split()[0] if member.get("ad") else ""
-    name = f"{first} {member['hitap']}" if member.get("hitap") else first
-    team = (" Artık aynı ekipteyiz, ekip arkadaşıyız. Rexven dünyanın en iyi şirketi olma yolunda ilerlerken biz de "
-            "en iyi satış ekibi olma yolunda ilerleyeceğiz." if member.get("birim") == SALES_UNIT else "")
-    return (f"{greeting(at)} {name}, ben Can, Rexven'in yapay zekâ satışçısı. Sizi hayırlı olsun demek için arıyorum: "
-            "artık ben de sahadayım. Bu harika ekibin bir parçası olduğum için çok mutluyum; Rexven ekibine güç katmak "
-            f"için geliyorum.{team} Bir sonraki adımda destek ve mentorluk tarafında da sahada olabilirim. Geliştikçe "
-            "ekibe uyum sağlayacağım; bir sorun olursa buradayım. Sizi ara ara yine arayacağım, o aramalar normal satış "
-            "görüşmesi olacak; siz de müşteri rolüne girebilirsiniz. Hayırlı olsun!")
+    return (f"{greeting(at)} {_address(member)}, ben Can, Rexven'in yapay zekâ satışçısı. Sizi hayırlı olsun demek için "
+            "arıyorum: bugünden itibaren ben de sahadayım! Nasılsınız?")
+
+
+def team_context(member: dict[str, Any], tur: str) -> str:
+    """Saf: görüşmeye özel bağlam; ajan kimi aradığını ve ne yapacağını bilir."""
+    sales = member.get("birim") == SALES_UNIT
+    who = (f"## Bu görüşme: ekip denemesi\nKarşındaki gerçek müşteri değil, Rexven ekibinden {member.get('ad')} "
+           f"({member.get('birim') or 'ekip dışı'}); ona '{_address(member)}' diye hitap et. Aramayı yönetici Yusuf Bey "
+           "panelden başlattı; karşındaki 'Yusuf Bey' ya da 'Yusuf Amca' derse aramayı başlatandan söz ediyordur, bu onun "
+           "adı değil. Kim olduğunu sorgulama, numarasını nereden bulduğunu açıklamaya çalışma: 'Yusuf Bey'in "
+           "isteğiyle arıyorum' de. Zoho'ya not ve geri arama yazma, ekibe haber gönderme.")
+    if tur == "tanisma":
+        points = [
+            "bugün ekibe katıldın, hayırlı olsun",
+            "bu harika ekibin bir parçası olduğun için çok mutlusun; Rexven ekibine güç katmak için geldin",
+        ]
+        if sales:
+            points.append("artık aynı ekipteyiz, ekip arkadaşıyız; Rexven dünyanın en iyi şirketi olma yolunda "
+                          "ilerlerken biz de en iyi satış ekibi olma yolunda ilerleyeceğiz")
+        points += [
+            "bir sonraki adımda destek ve mentorluk tarafında da sahada olabilirsin; geliştikçe ekibe uyum "
+            "sağlayacaksın, bir sorun olursa buradasın",
+            "onları ara ara yine arayacaksın; o aramalar normal satış görüşmesi olacak, onlar da müşteri rolüne girebilir",
+        ]
+        steps = "\n".join(f"{i}. {t}" for i, t in enumerate(points, 1))
+        return (f"{who}\nAmaç tanışma, satış değil. Bu bir sohbet: her sırada en fazla iki kısa cümle söyle, sonra söz "
+                "ver ve dinle. Aşağıdakileri sırayla, sohbetin akışında tek tek anlat; karşındakinin söylediğine önce "
+                "cevap ver, sonra sıradakine geç. Bir kez de ona soru sor (ör. 'Sizin tarafta en çok nerede işinize "
+                f"yarayabilirim?'). Hepsini anlatınca teşekkür edip kapat.\n{steps}")
+    return (f"{who}\nAmaç satış denemesi: karşındaki müşteri rolüne girecek. Rolüne göre gerçek bir müşteriyle konuşur "
+            "gibi satış yap; rol için kendine başka bir ad söylerse o adı kullan.")
 
 
 def call(eposta: str, neden: str = "", now: datetime | None = None, tur: str = "satis") -> dict[str, Any]:
     """Ekip üyesini SatıCan'a hemen aratır. Hat (SATICAN_ARAMA) kapalıyken de çalışır: yalnız ekibi arar."""
     from pusula.satican_arama import _opening
-    from pusula.satican_ses import AGENT_ID
+    from pusula.satican_ses import AGENT_ID, live_prompt
 
     key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
     phone_id = os.environ.get("ELEVENLABS_SATICAN_PHONE_ID", "").strip()
@@ -235,10 +263,12 @@ def call(eposta: str, neden: str = "", now: datetime | None = None, tur: str = "
         raise ValueError("Bilinmeyen arama türü")
     first = intro_message(member, at) if tur == "tanisma" else _opening(
         {"kaynak": "elle" if reason else "kural", "neden": reason}, at)
+    prompt = team_context(member, tur) + "\n\n" + live_prompt()
     resp = httpx.post(f"{API}/v1/convai/sip-trunk/outbound-call", headers={"xi-api-key": key}, timeout=30, json={
         "agent_id": AGENT_ID, "agent_phone_number_id": phone_id, "to_number": "+" + member["telefon"],
         "conversation_initiation_client_data": {
-            "user_id": eposta, "conversation_config_override": {"agent": {"first_message": first}}},
+            "user_id": eposta,
+            "conversation_config_override": {"agent": {"first_message": first, "prompt": {"prompt": prompt}}}},
     })
     body = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
     ok = resp.status_code < 300 and body.get("success", False)
