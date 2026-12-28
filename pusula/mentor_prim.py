@@ -6,8 +6,9 @@ Kural (yönetici, 27–28 Aralık 2026):
   28 Aralık): gün × mentor ürün adedi ve Rexven toplamı (mentor_urun_gunluk), ay × katalog ürünü
   adedi (katalog_urun_aylik). Mağaza, satıcı ve sipariş ayrıntısı yazılmaz.
 - Her ürün o gün mağaza kimdeyse ona sayılır (Zoho Stores, crm_store_daily; yerel iş eşler).
-- Kademe Rexven'in o ayki toplam ürününe göre, Mehmet Tek'in 2027 senaryoları: üç senaryo,
-  üç oran (yönetici: basit olan iyidir). Orta'ya ulaşamayan ay Kötü: 0,02 $ · Orta 0,03 $ · İyi 0,04 $.
+- Kademe Rexven'in o ayki toplam ürününe göre, Mehmet Tek'in 2027 senaryoları (Kötü, Orta, İyi).
+  Dört kademe (yönetici, 28 Aralık): Kötü'ye ulaşamayan ay Çok kötü 0,01 $ · Kötü 0,02 $ · Orta 0,03 $ ·
+  İyi 0,04 $.
 - Prim = mentorun o ayki ürünü × oran. Alt sınır ve tavan yok.
 - Tahmin: verinin olduğu son güne kadarki günlük hız × ayın gün sayısı.
 - Mesaj Pusula'dan gitmez: mentor grubuna özet yerel işten, yalnız yönetici isteyince.
@@ -51,8 +52,9 @@ SENARYO: dict[str, tuple[int, int, int]] = {
     "2027-07": (82000, 106000, 130000), "2027-08": (95000, 122000, 151000), "2027-09": (101000, 129000, 162000),
     "2027-10": (98000, 125000, 159000), "2027-11": (163000, 209000, 267000), "2027-12": (200000, 253000, 327000),
 }
-ORAN = (0.02, 0.03, 0.04)
-AD = ("Kötü", "Orta", "İyi")
+ORAN = (0.01, 0.02, 0.03, 0.04)
+# Kademe adları alttan üste; üç oranlı senaryoda (Re-Co) Çok kötü yok.
+AD = ("Çok kötü", "Kötü", "Orta", "İyi")
 # Canlı sekmesinde günlük tablo.
 LIVE_DAYS = 14
 
@@ -88,9 +90,16 @@ def month_days(month: date) -> int:
     return calendar.monthrange(month.year, month.month)[1]
 
 
-def kademe(adet: float, hedef: tuple[int, int, int]) -> int:
-    """0 Kötü, 1 Orta, 2 İyi. Orta'ya ulaşamayan ay Kötü (alt sınır yok)."""
-    return sum(1 for e in hedef[1:] if adet >= e)
+def levels(hedef: tuple[int, int, int], rates: tuple[float, ...]) -> tuple[tuple[int, ...], tuple[str, ...]]:
+    """Saf: oran sayısına göre eşikler ve kademe adları. Dört oran: Kötü, Orta, İyi eşikleri;
+    üç oran: Orta, İyi (Kötü eşiğin altı da Kötü)."""
+    n = len(rates) - 1
+    return tuple(hedef[-n:]), AD[-len(rates):]
+
+
+def kademe(adet: float, hedef: tuple[int, int, int], rates: tuple[float, ...] = ORAN) -> int:
+    """Kademe sırası (0 en alt). En alt eşiğe ulaşamayan ay en alt kademe (alt sınır yok)."""
+    return sum(1 for e in levels(hedef, rates)[0] if adet >= e)
 
 
 def pace(elapsed: int, days: int) -> float:
@@ -110,24 +119,28 @@ def scenario_progress(*, total: float, hedef: tuple[int, int, int] | None, rates
         "tahmin_kademe": None,
         "tahmin_oran": None,
         "sonraki": None,
+        "adlar": list(AD[-len(rates):]),
+        "esikler": None,
     }
     if not hedef:
         return out
-    k, fk = kademe(total, hedef), kademe(f_total, hedef)
+    esikler, adlar = levels(hedef, rates)
+    k, fk = kademe(total, hedef, rates), kademe(f_total, hedef, rates)
     out.update(
         hedef={"kotu": hedef[0], "orta": hedef[1], "iyi": hedef[2]},
+        esikler=list(esikler),
         kademe=k,
         oran=rates[k],
         tahmin_kademe=fk,
         tahmin_oran=rates[fk],
     )
     # Bir üst senaryo tahmine göre: tahmin zaten oradaysa bir üstü.
-    if fk < 2:
-        esik = hedef[fk + 1]
+    if fk < len(esikler):
+        esik = esikler[fk]
         need = max(esik - total, 0)
         remaining = days - elapsed
         out["sonraki"] = {
-            "ad": AD[fk + 1],
+            "ad": adlar[fk + 1],
             "esik": esik,
             "oran": rates[fk + 1],
             "kalan": round(need),

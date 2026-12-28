@@ -73,6 +73,14 @@ def member_phone(rec: dict[str, Any]) -> str | None:
     return None
 
 
+def unit_name(department: str | None) -> str | None:
+    """People departmanı → birim. Mentorların derecesi yok (yönetici, 28 Aralık): "1. Derece Mentör" → "Mentor"."""
+    d = (department or "").strip()
+    if not d:
+        return None
+    return "Mentor" if "mentör" in d.lower() or "mentor" in d.lower() else d
+
+
 def people_members(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Saf: People getRecords sonucu → etkin çalışanlar {eposta, ad, birim, telefon}."""
     out = []
@@ -83,7 +91,7 @@ def people_members(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 continue
             name = " ".join(x for x in (rec.get("FirstName"), rec.get("LastName")) if x).strip()
             out.append({"eposta": rec["EmailID"].strip().lower(), "ad": name or rec["EmailID"],
-                        "birim": rec.get("Department") or None, "telefon": member_phone(rec),
+                        "birim": unit_name(rec.get("Department")), "telefon": member_phone(rec),
                         "hitap": HONORIFIC.get(str(rec.get("Gender") or "").strip().lower())})
     return out
 

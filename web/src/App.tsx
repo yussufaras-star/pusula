@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 
 import { api } from "./api";
 import { Logo } from "./components/Logo";
@@ -23,7 +23,7 @@ import { SatiCanPage, SatiCanTalkPage } from "./pages/SatiCan";
 import { SatiCanCallsPage } from "./pages/SatiCanQueue";
 import { TicketsPage } from "./pages/Tickets";
 import { UsersPage } from "./pages/Users";
-import { AREA_LABEL, GROUP_LABEL, PART_LABEL, PARTS, SUPPORT_ROUTE, TABS, USERS_KEY, tabOf, type Area, type FinanceGroup, type TabDef } from "./perms";
+import { AREA_LABEL, GROUP_LABEL, PART_LABEL, PART_PARENT, PARTS, SUPPORT_ROUTE, TABS, USERS_KEY, tabOf, type Area, type FinanceGroup, type TabDef } from "./perms";
 import type { Me } from "./types";
 
 // Pusula iki bölümdür: satış operasyonu ve finans operasyonu. Kişi yalnız
@@ -218,9 +218,10 @@ export function App() {
   const adminTabs = TABS.finans.filter((t) => t.admin && perms.has(t.key));
 
   // Menü: ana başlık bölüm (satış / finans operasyonu); satışın altında önce kısımsız Genel,
-  // sonra kısımlar (müşteri edinme, Re-Co, mentorluk, yapay zekâ satışçı) alt başlıkla durur. Finansta Genel ve
+  // sonra kısımlar (müşteri edinme, Re-Co, mentorluk, yapay zekâ satışçı) alt başlıkla durur; Re-Co ve mentorluk
+  // "Müşteriyi elde tutma" çatısının altında. Finansta Genel ve
   // Seyir defterinden sonra üç temel tablo (gelir, nakit akış, bilanço) bir arada, kalanlar "Diğer".
-  const sections: { area: Area; parts: { id: string; title: string | null; tabs: TabDef[] }[] }[] = [
+  const sections: { area: Area; parts: { id: string; title: string | null; tabs: TabDef[]; parent?: string }[] }[] = [
     {
       area: "satis" as Area,
       parts: [
@@ -228,6 +229,7 @@ export function App() {
         ...PARTS.map((p) => ({
           id: p,
           title: PART_LABEL[p],
+          parent: PART_PARENT[p],
           tabs: TABS.satis.filter((t) => t.part === p && inMenu(t)),
         })),
       ],
@@ -298,11 +300,14 @@ export function App() {
             {sections.map((s) => (
               <div key={s.area} className={`side-section ${s.area}`}>
                 <div className="side-head">{AREA_LABEL[s.area]}</div>
-                {s.parts.map((g) => {
+                {s.parts.map((g, i) => {
                   const holdsActive = g.tabs.some((t) => t.route === activeRoute);
                   const open = !g.title || (openGroups[g.id] ?? holdsActive);
+                  const umbrella = g.parent && g.parent !== s.parts[i - 1]?.parent ? g.parent : null;
                   return (
-                    <div key={g.id} className={`side-group${g.title ? " sub" : ""}${open ? "" : " shut"}`}>
+                    <Fragment key={g.id}>
+                    {umbrella ? <div className="side-umbrella">{umbrella}</div> : null}
+                    <div className={`side-group${g.title ? " sub" : ""}${g.parent ? " nested" : ""}${open ? "" : " shut"}`}>
                       {g.title ? (
                         <button className={`side-title${holdsActive && !open ? " holds" : ""}`} onClick={() => setGroupOpen(g.id, !open, groupIds)} aria-expanded={open}>
                           <span className="chev" aria-hidden>
@@ -318,6 +323,7 @@ export function App() {
                       </a>
                     ))}
                     </div>
+                    </Fragment>
                   );
                 })}
               </div>

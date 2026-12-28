@@ -465,3 +465,10 @@ def test_satican_agent_summary_text():
     assert lines[1] == "- Panel · Inbound · 2,4" and lines[2].startswith("- Ayse Kar · Outbound · 2,8 · Bütçeyi")
     assert "Onay bekleyen taslak ders: 12" in text and "pusula.rexven.com/#/satis/satican" in text
     assert summary_text(rows[2:], 0, "") == ""
+
+
+def test_mentor_unit_has_no_degree() -> None:
+    from pusula.satican_ekip import unit_name
+
+    assert unit_name("1. Derece Mentör") == unit_name("2. Derece Mentor") == "Mentor"
+    assert unit_name("Satış & Onboarding") == "Satış & Onboarding" and unit_name("") is None

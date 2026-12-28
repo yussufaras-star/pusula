@@ -12,25 +12,28 @@ def test_scenarios_cover_2027_and_rise() -> None:
     assert all(k < o < i for k, o, i in SENARYO.values())
 
 
-def test_below_orta_is_kotu() -> None:
-    hedef = SENARYO["2027-01"]  # Orta 90.000, İyi 105.000
-    assert [kademe(n, hedef) for n in (0, 89_999, 90_000, 104_999, 105_000)] == [0, 0, 1, 1, 2]
+def test_four_levels() -> None:
+    hedef = SENARYO["2027-01"]  # Kötü 69.000, Orta 90.000, İyi 105.000
+    got = [kademe(n, hedef) for n in (0, 68_999, 69_000, 89_999, 90_000, 104_999, 105_000)]
+    assert got == [0, 0, 1, 1, 2, 2, 3]
+    team = scenario_progress(total=50_000, hedef=hedef, rates=ORAN, elapsed=31, days=31)
+    assert (team["oran"], team["adlar"][team["kademe"]], team["sonraki"]["ad"], team["sonraki"]["esik"]) == (0.01, "Çok kötü", "Kötü", 69_000)
 
 
 def test_closed_month_prim() -> None:
     team = scenario_progress(total=95_000, hedef=SENARYO["2027-01"], rates=ORAN, elapsed=31, days=31)
-    assert (team["kademe"], team["oran"], team["tahmin"], team["sonraki"]["ad"], team["sonraki"]["kalan"]) == (1, 0.03, 95_000, "İyi", 10_000)
+    assert (team["kademe"], team["oran"], team["tahmin"], team["sonraki"]["ad"], team["sonraki"]["kalan"]) == (2, 0.03, 95_000, "İyi", 10_000)
     m = mentor_progress(urun=10_000, team=team, mentor_total=40_000, elapsed=31, days=31)
-    assert (m["prim"], m["tahmin_prim"], m["pay"], m["olursa"]) == (300.0, 300.0, 25.0, [200.0, 300.0, 400.0])
+    assert (m["prim"], m["tahmin_prim"], m["pay"], m["olursa"]) == (300.0, 300.0, 25.0, [100.0, 200.0, 300.0, 400.0])
 
 
 def test_forecast_uses_pace_and_next_scenario() -> None:
     # 10 günde 30.000: ay sonu ~93.000 → Orta; İyi için 75.000 kaldı, 21 günde günde ~3.571.
     team = scenario_progress(total=30_000, hedef=SENARYO["2027-01"], rates=ORAN, elapsed=10, days=31)
-    assert (team["kademe"], team["tahmin"], team["tahmin_kademe"], team["tahmin_oran"]) == (0, 93_000, 1, 0.03)
+    assert (team["kademe"], team["tahmin"], team["tahmin_kademe"], team["tahmin_oran"]) == (0, 93_000, 2, 0.03)
     assert team["sonraki"] == {"ad": "İyi", "esik": 105_000, "oran": 0.04, "kalan": 75_000, "gunluk_gereken": 3571}
     m = mentor_progress(urun=3_000, team=team, mentor_total=12_000, elapsed=10, days=31)
-    assert (m["prim"], m["tahmin_urun"], m["tahmin_prim"]) == (60.0, 9_300, 279.0)
+    assert (m["prim"], m["tahmin_urun"], m["tahmin_prim"]) == (30.0, 9_300, 279.0)
 
 
 def test_no_scenario_month_has_no_prim() -> None:
@@ -46,10 +49,11 @@ def test_daily_series_newest_first() -> None:
     assert out[1] == {"day": date(2027, 1, 1), "rexven": 3000, "mentorlar": {"Can": 400, "Eva": 0}}
 
 
-def test_new_product_counts_twelve_months_once_approved() -> None:
+def test_new_product_counts_until_year_end_once_approved() -> None:
     assert katalog.counts_in(date(2027, 3, 1), date(2027, 3, 20))
-    assert katalog.counts_in(date(2028, 2, 1), date(2027, 3, 20))
-    assert not katalog.counts_in(date(2028, 3, 1), date(2027, 3, 20))
+    assert katalog.counts_in(date(2027, 12, 1), date(2027, 3, 20))
+    assert not katalog.counts_in(date(2028, 1, 1), date(2027, 3, 20))
+    assert not katalog.counts_in(date(2027, 2, 1), date(2027, 3, 20))
     rows = [
         {"product_id": 1, "name": "Kupa", "ilk_gun": date(2027, 2, 3), "durum": "onayli", "tur": "tip", "notes": None},
         {"product_id": 2, "name": "Çanta", "ilk_gun": date(2027, 2, 9), "durum": "aday", "tur": None, "notes": None},
@@ -58,19 +62,19 @@ def test_new_product_counts_twelve_months_once_approved() -> None:
     total, out = katalog.new_part(rows, date(2027, 2, 1), {1: 120, 2: 50, 3: 999})
     assert total == 120
     assert [r["sayilir"] for r in out] == [True, False, False]
-    assert out[0]["bitis"] == date(2028, 2, 1)
+    assert out[0]["bitis"] == date(2027, 12, 31)
 
 
-def test_katalog_rates_are_third_of_mentor() -> None:
-    assert [round(m / 3, 3) for m in ORAN] == [0.007, 0.01, 0.013]
-    assert katalog.ORAN == (0.007, 0.01, 0.013) and katalog.YENI_USD == 0.10
+def test_katalog_rates_are_about_third_of_mentor() -> None:
+    assert [round(m / 3, 3) for m in ORAN[1:]] == [0.007, 0.01, 0.013]
+    assert katalog.ORAN == (0.0035, 0.007, 0.01, 0.013) and katalog.YENI_USD == 0.10
 
 
 def test_reco_scenarios() -> None:
     team = scenario_progress(total=600_000, hedef=reco_prim.HEDEF, rates=reco_prim.ORAN, elapsed=30, days=30)
     assert (team["kademe"], team["oran"], team["sonraki"]["esik"]) == (1, 0.035, 622_000)
     low = scenario_progress(total=100_000, hedef=reco_prim.HEDEF, rates=reco_prim.ORAN, elapsed=30, days=30)
-    assert low["oran"] == 0.025  # alt sınır yok, Kötü oranı
+    assert low["oran"] == 0.025 and low["adlar"] == ["Kötü", "Orta", "İyi"]  # üç kademe, alt sınır yok
 
 
 def test_store_kpis() -> None:

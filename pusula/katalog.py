@@ -1,9 +1,11 @@
 """Katalog ve tedarik geliştirme (Talha Kuz, freelancer): unvan, aylık prim, katalog ve yeni ürünler.
 
 Prim (yönetici, 28 Aralık 2026; tek seferlik prim yok):
-- 1. parça: Rexven'in o ayki toplam ürünü × senaryo oranı, mentor oranının üçte biri:
-  Kötü 0,007 $ · Orta 0,01 $ · İyi 0,013 $ (senaryo pusula.mentor_prim.SENARYO).
-- 2. parça: yeni ürünlerin o ayki satışı × 0,10 $, kataloğa girdiği günden 12 ay. Yeni ürün:
+- 1. parça: Rexven'in yeni ürünler dışındaki ürünü × senaryo oranı, mentor oranının yaklaşık üçte
+  biri: Çok kötü 0,0035 $ · Kötü 0,007 $ · Orta 0,01 $ · İyi 0,013 $. Kademe Rexven toplamından (yeni
+  ürünler dahil; senaryo pusula.mentor_prim.SENARYO). Yeni ürün yalnız 2. parçada sayılır.
+- 2. parça: yeni ürünlerin o ayki satışı × 0,10 $, kataloğa girdiği yılın sonuna kadar (yıl bitince
+  eskir, 1. parçaya geçer; Q4 istisnası yok — son çeyrekte genelde ürün gelmiyor). Yeni ürün:
   1 Ocak 2027'den sonra kataloğa giren yeni ürün tipi ya da yeni ülkede yeni üreticiyle açılan
   ürün; renk, beden, desen ya da başka üretici sayılmaz.
 Veri yerel günlük işten, yalnız toplam: ay × katalog ürünü adedi (katalog_urun_aylik). 2027'de
@@ -47,9 +49,8 @@ ALTER TABLE katalog_yeni ENABLE ROW LEVEL SECURITY;
 
 KISI = "6847331000013430001"  # Talha Kuz, Zoho kullanıcı numarası (reps)
 UNVAN = "Katalog ve tedarik geliştirme"
-ORAN = (0.007, 0.01, 0.013)
+ORAN = (0.0035, 0.007, 0.01, 0.013)
 YENI_USD = 0.10
-YENI_AY = 12
 YENI_BASLANGIC = date(2027, 1, 1)
 TOP = 15
 TREND_MONTHS = 6
@@ -64,10 +65,15 @@ def add_months(d: date, n: int) -> date:
     return date(d.year + m // 12, m % 12 + 1, 1)
 
 
+def new_until(ilk_gun: date) -> date:
+    """Yeni ürünün sayıldığı son gün: kataloğa girdiği yılın 31 Aralık'ı."""
+    return date(ilk_gun.year, 12, 31)
+
+
 def counts_in(month: date, ilk_gun: date) -> bool:
-    """Yeni ürün bu ay sayılır mı: kataloğa girdiği aydan başlayıp 12 ay."""
+    """Yeni ürün bu ay sayılır mı: kataloğa girdiği aydan yıl sonuna kadar."""
     first = month.replace(day=1)
-    return ilk_gun.replace(day=1) <= first < add_months(ilk_gun.replace(day=1), YENI_AY)
+    return ilk_gun.replace(day=1) <= first <= new_until(ilk_gun)
 
 
 def new_part(rows: list[dict[str, Any]], month: date, units: dict[int, int]) -> tuple[int, list[dict[str, Any]]]:
@@ -79,7 +85,7 @@ def new_part(rows: list[dict[str, Any]], month: date, units: dict[int, int]) -> 
         active = r["durum"] == "onayli" and counts_in(month, r["ilk_gun"])
         if active:
             total += u
-        out.append({**r, "bu_ay": u, "sayilir": active, "bitis": add_months(r["ilk_gun"].replace(day=1), YENI_AY)})
+        out.append({**r, "bu_ay": u, "sayilir": active, "bitis": new_until(r["ilk_gun"])})
     return total, out
 
 
@@ -121,8 +127,10 @@ def load_katalog(month: date, now: datetime, asof: date | None = None) -> dict[s
     team = scenario_progress(total=totals.get(TOTAL, 0), hedef=SENARYO.get(month_key(first)), rates=ORAN, elapsed=elapsed, days=days)
     units = {int(r[0]): int(r[2]) for r in products}
     yeni_urun, yeni = new_part(news, first, units)
-    p1 = round(team["toplam"] * team["oran"], 2) if team["oran"] is not None else None
-    p1_f = round(team["tahmin"] * team["tahmin_oran"], 2) if team["tahmin_oran"] is not None else None
+    # Yeni ürünler 1. parçadan çıkar (yalnız 0,10 $ alır); kademe yine Rexven toplamından.
+    katalog_urun, katalog_f = max(team["toplam"] - yeni_urun, 0), max(team["tahmin"] - yeni_urun * p, 0)
+    p1 = round(katalog_urun * team["oran"], 2) if team["oran"] is not None else None
+    p1_f = round(katalog_f * team["tahmin_oran"], 2) if team["tahmin_oran"] is not None else None
     p2, p2_f = round(yeni_urun * YENI_USD, 2), round(yeni_urun * p * YENI_USD, 2)
     prim = round((p1 or 0) + p2, 2) if p1 is not None or p2 else None
     return {
@@ -139,7 +147,7 @@ def load_katalog(month: date, now: datetime, asof: date | None = None) -> dict[s
         "oranlar": list(ORAN),
         "yeni_oran": YENI_USD,
         "team": team,
-        "parca1": {"prim": p1, "tahmin_prim": p1_f, "olursa": [round(team["tahmin"] * r, 2) for r in ORAN] if team["hedef"] else None},
+        "parca1": {"prim": p1, "tahmin_prim": p1_f, "olursa": [round(katalog_f * r, 2) for r in ORAN] if team["hedef"] else None},
         "parca2": {"urun": yeni_urun, "prim": p2, "tahmin_prim": p2_f},
         "prim": prim,
         "tahmin_prim": round((p1_f or 0) + p2_f, 2) if p1_f is not None or p2_f else None,

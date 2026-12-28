@@ -39,6 +39,12 @@ export const PART_LABEL: Record<SalesPart, string> = {
   satican: "Yapay zekâ satışçı",
 };
 
+// Re-Co ve Mentorluk menüde "Müşteriyi elde tutma" çatısı altında durur.
+export const PART_PARENT: Partial<Record<SalesPart, string>> = {
+  reco: "Müşteriyi elde tutma",
+  mentorluk: "Müşteriyi elde tutma",
+};
+
 // Menüde sıra; temsilci yalnız edinmeyi görür.
 export const PARTS: SalesPart[] = ["edinme", "reco", "mentorluk", "satican"];
 

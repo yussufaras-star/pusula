@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { usePolling } from "../api";
-import { day, levelsText, monthName, MonthPicker, rate, SCENARIO, ScenarioBar, scenarioAdvice, thisMonth, usd } from "../components/ScenarioBar";
+import { day, levelsText, monthName, MonthPicker, rate, ScenarioBar, scenarioAdvice, thisMonth, usd } from "../components/ScenarioBar";
 import { StatTile } from "../components/StatTile";
 import { int, num } from "../format";
 import type { MentorPrimPayload } from "../types";
@@ -35,13 +35,13 @@ export function MentorLivePage() {
               label="Rexven bu ay"
               value={int(t.toplam)}
               unit="ürün"
-              expected={t.hedef ? `Orta ${int(t.hedef.orta)} · İyi ${int(t.hedef.iyi)}` : "senaryo Ocak 2027'de başlıyor"}
+              expected={t.hedef ? `Kötü ${int(t.hedef.kotu)} · Orta ${int(t.hedef.orta)} · İyi ${int(t.hedef.iyi)}` : "senaryo Ocak 2027'de başlıyor"}
             />
             <StatTile
               label="Ay sonu tahmini"
               value={int(t.tahmin)}
               unit="ürün"
-              expected={t.tahmin_kademe !== null ? `${SCENARIO[t.tahmin_kademe]} senaryo` : `${data.gecen_gun} / ${data.ay_gunu} gün`}
+              expected={t.tahmin_kademe !== null ? `${t.adlar[t.tahmin_kademe]} senaryo` : `${data.gecen_gun} / ${data.ay_gunu} gün`}
             />
             <StatTile label="Son gün" value={last ? int(last.rexven) : "—"} unit="ürün" expected={last ? `${day(last.day)} · Rexven geneli` : ""} />
             <StatTile label="Mentorlar bu ay" value={int(t.mentor_urun)} unit="ürün" expected={t.toplam ? `Rexven'in %${num((t.mentor_urun / t.toplam) * 100)}'i` : ""} />
@@ -174,7 +174,7 @@ export function MentorPrimPage() {
             <StatTile
               label="Ürün başı prim"
               value={rate(closed ? t.oran : t.tahmin_oran)}
-              expected={t.hedef ? (closed ? `${SCENARIO[t.kademe ?? 0]} senaryo` : `şu an ${rate(t.oran)} · tahmine göre`) : "senaryo yok"}
+              expected={t.hedef ? (closed ? `${t.adlar[t.kademe ?? 0]} senaryo` : `şu an ${rate(t.oran)} · tahmine göre`) : "senaryo yok"}
             />
             <StatTile
               label={closed ? "Toplam prim" : "Toplam prim (ay sonu tahmini)"}
@@ -205,7 +205,7 @@ export function MentorPrimPage() {
                         <th className="num">Prim</th>
                         {closed ? null : <th className="num">Ay sonu tahmini</th>}
                         {showIf
-                          ? SCENARIO.map((s) => (
+                          ? t.adlar.map((s) => (
                               <th key={s} className="num">
                                 {s} olursa
                               </th>
@@ -229,7 +229,7 @@ export function MentorPrimPage() {
                           )}
                           {showIf
                             ? (m.olursa ?? []).map((v, i) => (
-                                <td key={SCENARIO[i]} className="num">
+                                <td key={t.adlar[i]} className="num">
                                   {usd(v)}
                                 </td>
                               ))
@@ -241,7 +241,7 @@ export function MentorPrimPage() {
                 </div>
               )}
               <p className="muted fn-note">
-                {DATA_NOTE} Senaryolar Rexven 2027 finansal projeksiyonundan (aylık ürün, Shopify dahil); Orta'ya ulaşamayan ay Kötü sayılır.
+                {DATA_NOTE} Senaryolar Rexven 2027 finansal projeksiyonundan (aylık ürün, Shopify dahil); Kötü'ye ulaşamayan ay Çok kötü sayılır.
                 Prim maaşla birlikte ödenir ve Finans → Maaş & prim → Ay ödeme tablosuna buradan geçer. Mentor grubuna özet yalnız yönetici
                 isteyince gider.
               </p>

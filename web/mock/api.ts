@@ -555,16 +555,16 @@ export function mockApi(method: string, url: string): unknown {
     };
   if (path === "/api/mentor-prim") {
     // Uydurma mentorlar: 15 günde Rexven 66.000 ürün (Kasım 2027 Orta 209.000), mentorlar 34.000.
-    const team = { toplam: 66000, tahmin: 132000, hedef: { kotu: 163000, orta: 209000, iyi: 267000 }, kademe: 0, oran: 0.02, tahmin_kademe: 0,
+    const team = { toplam: 66000, tahmin: 132000, hedef: { kotu: 163000, orta: 209000, iyi: 267000 }, adlar: ["Çok kötü", "Kötü", "Orta", "İyi"], esikler: [163000, 209000, 267000], kademe: 0, oran: 0.01, tahmin_kademe: 0,
       tahmin_oran: 0.02, sonraki: { ad: "Orta", esik: 209000, oran: 0.03, kalan: 143000, gunluk_gereken: 9533 }, mentor_urun: 34000, havuz: 680, tahmin_havuz: 1360 };
     const rows: [string, number, number][] = [["Mert Mentor Uzunsoyadlı", 330, 10500], ["Selin Yol", 350, 8200], ["Can Rehber", 190, 6400],
       ["Ada Koç", 260, 5900], ["Ege Usta", 66, 1800], ["Nil Destek", 72, 1200]];
     return {
-      month: "2027-11-01", available: true, veri_sonu: "2027-11-15", kapandi: false, gecen_gun: 15, ay_gunu: 30, oranlar: [0.02, 0.03, 0.04],
+      month: "2027-11-01", available: true, veri_sonu: "2027-11-15", kapandi: false, gecen_gun: 15, ay_gunu: 30, oranlar: [0.01, 0.02, 0.03, 0.04],
       team,
       mentors: rows.map(([name, magaza, urun], i) => ({
-        rep_id: `m${i}`, name, magaza, urun, pay: Math.round((urun / 34000) * 1000) / 10, prim: urun * 0.02,
-        tahmin_urun: urun * 2, tahmin_prim: urun * 2 * 0.02, olursa: [urun * 2 * 0.02, urun * 2 * 0.03, urun * 2 * 0.04],
+        rep_id: `m${i}`, name, magaza, urun, pay: Math.round((urun / 34000) * 1000) / 10, prim: urun * 0.01,
+        tahmin_urun: urun * 2, tahmin_prim: urun * 2 * 0.01, olursa: [urun * 2 * 0.01, urun * 2 * 0.02, urun * 2 * 0.03, urun * 2 * 0.04],
       })),
       gunler: Array.from({ length: 14 }, (_, d) => ({
         day: `2027-11-${String(15 - d).padStart(2, "0")}`, rexven: 4300 + d * 37,
@@ -586,12 +586,12 @@ export function mockApi(method: string, url: string): unknown {
     };
   }
   if (path === "/api/katalog") {
-    const team = { toplam: 66000, tahmin: 132000, hedef: { kotu: 163000, orta: 209000, iyi: 267000 }, kademe: 0, oran: 0.007, tahmin_kademe: 0,
+    const team = { toplam: 66000, tahmin: 132000, hedef: { kotu: 163000, orta: 209000, iyi: 267000 }, adlar: ["Çok kötü", "Kötü", "Orta", "İyi"], esikler: [163000, 209000, 267000], kademe: 0, oran: 0.0035, tahmin_kademe: 0,
       tahmin_oran: 0.007, sonraki: { ad: "Orta", esik: 209000, oran: 0.01, kalan: 143000, gunluk_gereken: 9533 } };
     return {
       month: "2027-11-01", kisi: "Örnek Katalog Sorumlusu", unvan: "Katalog ve tedarik geliştirme", available: true, veri_sonu: "2027-11-15", kapandi: false,
-      gecen_gun: 15, ay_gunu: 30, oranlar: [0.007, 0.01, 0.013], yeni_oran: 0.1, team,
-      parca1: { prim: 462, tahmin_prim: 924, olursa: [924, 1320, 1716] }, parca2: { urun: 340, prim: 34, tahmin_prim: 68 }, prim: 496, tahmin_prim: 992,
+      gecen_gun: 15, ay_gunu: 30, oranlar: [0.0035, 0.007, 0.01, 0.013], yeni_oran: 0.1, team,
+      parca1: { prim: 230, tahmin_prim: 460, olursa: [460, 919, 1313, 1707] }, parca2: { urun: 340, prim: 34, tahmin_prim: 68 }, prim: 264, tahmin_prim: 528,
       urunler: { cesit: 412, top: Array.from({ length: 15 }, (_, i) => ({ product_id: i, name: `Örnek Ürün Adı Uzun Bir Tişört Modeli ${i}`, urun: 9000 - i * 500 })) },
       yeni: [
         { product_id: 901, name: "Örnek Yeni Kupa Modeli", ilk_gun: "2027-03-04", durum: "onayli", tur: "tip", notes: null, bu_ay: 340, sayilir: true, bitis: "2028-03-01" },
@@ -602,7 +602,7 @@ export function mockApi(method: string, url: string): unknown {
     };
   }
   if (path === "/api/reco-prim") {
-    const team = { toplam: 290000, tahmin: 580000, hedef: { kotu: 0, orta: 574000, iyi: 622000 }, kademe: 0, oran: 0.025, tahmin_kademe: 1,
+    const team = { toplam: 290000, tahmin: 580000, hedef: { kotu: 0, orta: 574000, iyi: 622000 }, adlar: ["Kötü", "Orta", "İyi"], esikler: [574000, 622000], kademe: 0, oran: 0.025, tahmin_kademe: 1,
       tahmin_oran: 0.035, sonraki: { ad: "İyi", esik: 622000, oran: 0.045, kalan: 332000, gunluk_gereken: 22133 } };
     return { month: "2027-11-01", kisi: "Örnek Re-Co Sorumlusu", unvan: "Re-Co (yenileme)", kapandi: false, gecen_gun: 15, ay_gunu: 30,
       oranlar: [0.025, 0.035, 0.045], adet: 16, team, prim: 7250, tahmin_prim: 20300, olursa: [14500, 20300, 26100] };

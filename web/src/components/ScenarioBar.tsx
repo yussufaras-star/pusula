@@ -1,8 +1,7 @@
 import { int } from "../format";
 import type { ScenarioTeam } from "../types";
 
-// Mentorluk ve Re-Co primleri: Kötü / Orta / İyi senaryosu, ay seçici ve kısa yazımlar.
-export const SCENARIO = ["Kötü", "Orta", "İyi"];
+// Mentorluk ve Re-Co primleri: senaryo kademeleri (team.adlar), ay seçici ve kısa yazımlar.
 
 const monthFmt = new Intl.DateTimeFormat("tr-TR", { month: "long", year: "numeric", timeZone: "UTC" });
 const dayFmt = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", timeZone: "UTC" });
@@ -36,7 +35,7 @@ export function MonthPicker({ month, onChange }: { month: string; onChange: (m: 
   );
 }
 
-/** Senaryo eşikleri (Orta, İyi), gerçekleşen ve ay sonu tahmini. fmt: adet ya da TL yazımı. */
+/** Senaryo eşikleri, gerçekleşen ve ay sonu tahmini. fmt: adet ya da TL yazımı. */
 export function ScenarioBar({ team, closed, fmt = int }: { team: ScenarioTeam; closed: boolean; fmt?: (v: number) => string }) {
   const h = team.hedef;
   if (!h) return null;
@@ -45,10 +44,7 @@ export function ScenarioBar({ team, closed, fmt = int }: { team: ScenarioTeam; c
   return (
     <div className="cm-bar mp-bar" title={`${fmt(team.toplam)}${closed ? "" : ` · ay sonu tahmini ${fmt(team.tahmin)}`}`}>
       <div className="cm-fill" style={{ width: x(team.toplam) }} />
-      {[
-        { v: h.orta, label: `Orta ${fmt(h.orta)}` },
-        { v: h.iyi, label: `İyi ${fmt(h.iyi)}` },
-      ].map((t) => (
+      {(team.esikler ?? []).map((v, i) => ({ v, label: `${team.adlar[i + 1]} ${fmt(v)}` })).map((t) => (
         <div key={t.v} className="cm-tick" style={{ left: x(t.v) }}>
           <span>{t.label}</span>
         </div>
@@ -58,17 +54,19 @@ export function ScenarioBar({ team, closed, fmt = int }: { team: ScenarioTeam; c
   );
 }
 
-/** Senaryoların tek satırı: "Kötü (Orta'nın altı) → 0,02 $ · Orta 90.000 → 0,03 $ · İyi 105.000 → 0,04 $". */
+/** Kademelerin tek satırı: "Çok kötü (69.000 altı) → 0,01 $ · Kötü 69.000 → 0,02 $ · Orta 90.000 → 0,03 $ · …". */
 export function levelsText(team: ScenarioTeam, rates: number[], fmt: (v: number) => string, rateText: (v: number) => string): string {
-  if (!team.hedef) return "";
-  return `Kötü (Orta'nın altı) → ${rateText(rates[0])} · Orta ${fmt(team.hedef.orta)} → ${rateText(rates[1])} · İyi ${fmt(team.hedef.iyi)} → ${rateText(rates[2])}`;
+  const e = team.esikler;
+  if (!team.hedef || !e?.length) return "";
+  const rest = e.map((v, i) => `${team.adlar[i + 1]} ${fmt(v)} → ${rateText(rates[i + 1])}`);
+  return [`${team.adlar[0]} (${fmt(e[0])} altı) → ${rateText(rates[0])}`, ...rest].join(" · ");
 }
 
 /** Yön gösteren cümle: ay sonunda hangi senaryo, bir üstü için ne gerekiyor. unit: "ürün" / "TL". */
 export function scenarioAdvice(team: ScenarioTeam, closed: boolean, unit: string, fmt: (v: number) => string): string {
   if (!team.hedef || team.kademe === null || team.tahmin_kademe === null) return "";
-  if (closed) return `Ay kapandı: ${fmt(team.toplam)} ${unit} → ${SCENARIO[team.kademe]} senaryo.`;
-  const parts = [`Bu hızla ay sonu ~${fmt(team.tahmin)} ${unit} → ${SCENARIO[team.tahmin_kademe]} senaryo.`];
+  if (closed) return `Ay kapandı: ${fmt(team.toplam)} ${unit} → ${team.adlar[team.kademe]} senaryo.`;
+  const parts = [`Bu hızla ay sonu ~${fmt(team.tahmin)} ${unit} → ${team.adlar[team.tahmin_kademe]} senaryo.`];
   if (team.sonraki) {
     parts.push(
       `${team.sonraki.ad} için ${fmt(team.sonraki.kalan)} ${unit} kaldı` + (team.sonraki.gunluk_gereken ? `, günde ~${fmt(team.sonraki.gunluk_gereken)}.` : "."),

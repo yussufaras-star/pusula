@@ -1381,7 +1381,7 @@ export interface ContestAdminPayload {
 
 // --- Mentor primi (/api/mentor-prim) ---
 
-// Mentorluk ve Re-Co primleri: Rexven senaryosu (Kötü / Orta / İyi) ve oranı.
+// Mentorluk ve Re-Co primleri: Rexven senaryosu (Çok kötü / Kötü / Orta / İyi) ve oranı.
 export interface ScenarioTeam {
   toplam: number;
   tahmin: number;
@@ -1391,6 +1391,10 @@ export interface ScenarioTeam {
   tahmin_kademe: number | null;
   tahmin_oran: number | null;
   sonraki: { ad: string; esik: number; oran: number; kalan: number; gunluk_gereken: number | null } | null;
+  /** Kademe adları alttan üste (mentor/katalog: Çok kötü…İyi; Re-Co: Kötü…İyi). */
+  adlar: string[];
+  /** Bir üst kademeye geçiş eşikleri (adlar[i + 1]'in eşiği esikler[i]). */
+  esikler: number[] | null;
 }
 
 export interface MentorPrimTeam extends ScenarioTeam {

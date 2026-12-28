@@ -19,7 +19,7 @@ from pusula.panel_data import connect
 KISI = "6847331000000615001"  # Nihat Kemer, Zoho kullanıcı numarası (reps)
 UNVAN = "Re-Co (yenileme)"
 PACKAGE = "Re-Co-Premium"
-# (Kötü sınırı yok, Orta, İyi) TL/ay; oran sırası Kötü, Orta, İyi.
+# (Kötü sınırı yok, Orta, İyi) TL/ay; üç oran: Kötü, Orta, İyi (Çok kötü yok).
 HEDEF = (0, 574_000, 622_000)
 ORAN = (0.025, 0.035, 0.045)
 START = date(2027, 1, 1)

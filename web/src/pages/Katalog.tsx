@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { api, ApiError, usePolling } from "../api";
-import { day, levelsText, monthName, MonthPicker, rate, SCENARIO, ScenarioBar, scenarioAdvice, thisMonth, usd } from "../components/ScenarioBar";
+import { day, levelsText, monthName, MonthPicker, rate, ScenarioBar, scenarioAdvice, thisMonth, usd } from "../components/ScenarioBar";
 import { StatTile } from "../components/StatTile";
 import { int } from "../format";
 import type { KatalogNew, KatalogPayload } from "../types";
@@ -119,13 +119,13 @@ export function KatalogPage() {
           <section className="card mp-board">
             <div className="card-head">
               <h2>Rexven bu ay</h2>
-              <span className="hint">{t.hedef ? `ürün başı ${data.oranlar.map(rate).join(" / ")} (Kötü / Orta / İyi)` : "ürün"}</span>
+              <span className="hint">{t.hedef ? `ürün başı ${data.oranlar.map(rate).join(" / ")} (${t.adlar.join(" / ")})` : "ürün"}</span>
             </div>
             <div className="card-body">
               <ScenarioBar team={t} closed={closed} />
               {t.hedef && data.parca1.olursa && !closed ? (
                 <p className="muted fn-note">
-                  Bu hızla 1. parça: {SCENARIO.map((s, i) => `${s} olursa ${usd(data.parca1.olursa?.[i])}`).join(" · ")}.
+                  Bu hızla 1. parça: {t.adlar.map((s, i) => `${s} olursa ${usd(data.parca1.olursa?.[i])}`).join(" · ")}.
                 </p>
               ) : null}
             </div>
