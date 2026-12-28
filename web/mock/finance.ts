@@ -750,7 +750,7 @@ export function mockFinance(method: string, url: string): unknown {
       people, companies: byCo, totals, headcount: people.length, staff_headcount: staff.length,
       per_head_monthly_usd: r2(staff.reduce((s, p) => s + p.total_usd, 0) / staff.length), burden_ratio: r2(totals.total_usd / totals.net_usd),
       inactive: [], params: { tr_sgk_isveren: 0.2175, tr_kidem_tavan: 73729.87, tr_asgari_brut: 33030, de_umlagen: 0.02 },
-      fx_date: TODAY, fx: { TRY, EUR }, missing_fx: [],
+      fx_date: TODAY, fx: { TRY, EUR }, missing_fx: [], on: TODAY, today: TODAY, next_change: "2027-01-01",
     };
   }
 

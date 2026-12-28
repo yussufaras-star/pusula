@@ -12,7 +12,10 @@ import { ConversationsPage } from "./pages/Conversations";
 import { LivePage } from "./pages/Live";
 import { LoginPage } from "./pages/Login";
 import { MailPage } from "./pages/Mail";
-import { MentorPrimPage } from "./pages/MentorPrim";
+import { KatalogPage } from "./pages/Katalog";
+import { MentorKpiPage } from "./pages/MentorKpi";
+import { MentorLivePage, MentorPrimPage } from "./pages/MentorPrim";
+import { RecoPrimPage } from "./pages/RecoPrim";
 import { ReportsPage } from "./pages/Reports";
 import { RetentionPage } from "./pages/Retention";
 import { SalesOverviewPage } from "./pages/SalesOverview";
@@ -20,7 +23,7 @@ import { SatiCanPage, SatiCanTalkPage } from "./pages/SatiCan";
 import { SatiCanCallsPage } from "./pages/SatiCanQueue";
 import { TicketsPage } from "./pages/Tickets";
 import { UsersPage } from "./pages/Users";
-import { AREA_LABEL, GROUP_LABEL, PART_LABEL, SUPPORT_ROUTE, TABS, USERS_KEY, tabOf, type Area, type FinanceGroup, type SalesPart, type TabDef } from "./perms";
+import { AREA_LABEL, GROUP_LABEL, PART_LABEL, PARTS, SUPPORT_ROUTE, TABS, USERS_KEY, tabOf, type Area, type FinanceGroup, type TabDef } from "./perms";
 import type { Me } from "./types";
 
 // Pusula iki bölümdür: satış operasyonu ve finans operasyonu. Kişi yalnız
@@ -67,7 +70,7 @@ function readCollapsed(): boolean {
   }
 }
 
-// Menüdeki alt başlıklar (edinme, elde, tablolar…) açılır kapanır; kişinin seçimi tarayıcıda kalır.
+// Menüdeki alt başlıklar (edinme, Re-Co, mentorluk, tablolar…) açılır kapanır; kişinin seçimi tarayıcıda kalır.
 // Seçim yapılmamış grup yalnız açık sayfayı içeriyorsa açık gelir. Bir grup açılınca diğerleri kapanır.
 function readOpenGroups(): Record<string, boolean> {
   try {
@@ -79,7 +82,7 @@ function readOpenGroups(): Record<string, boolean> {
 
 function permsOf(me: Me): Set<string> {
   if (me.perms) return new Set(me.perms);
-  const sales = TABS.satis.filter((t) => me.role === "admin" || (t.key !== "satis/ceo" && t.key !== "satis/genel" && t.part !== "elde" && t.part !== "satican")).map((t) => t.key);
+  const sales = TABS.satis.filter((t) => me.role === "admin" || (t.key !== "satis/ceo" && t.key !== "satis/genel" && t.part !== "reco" && t.part !== "mentorluk" && t.part !== "satican")).map((t) => t.key);
   const finance = me.finance ? TABS.finans.map((t) => t.key) : [];
   return new Set([...sales, ...finance, ...(me.role === "admin" ? [USERS_KEY] : [])]);
 }
@@ -215,14 +218,14 @@ export function App() {
   const adminTabs = TABS.finans.filter((t) => t.admin && perms.has(t.key));
 
   // Menü: ana başlık bölüm (satış / finans operasyonu); satışın altında önce kısımsız Genel,
-  // sonra üç kısım (müşteri edinme, müşteriyi elde tutma, yapay zekâ satışçı) alt başlıkla durur. Finansta Genel ve
+  // sonra kısımlar (müşteri edinme, Re-Co, mentorluk, yapay zekâ satışçı) alt başlıkla durur. Finansta Genel ve
   // Seyir defterinden sonra üç temel tablo (gelir, nakit akış, bilanço) bir arada, kalanlar "Diğer".
   const sections: { area: Area; parts: { id: string; title: string | null; tabs: TabDef[] }[] }[] = [
     {
       area: "satis" as Area,
       parts: [
         { id: "satis-genel", title: null, tabs: TABS.satis.filter((t) => !t.part && inMenu(t)) },
-        ...(["edinme", "elde", "satican"] as SalesPart[]).map((p) => ({
+        ...PARTS.map((p) => ({
           id: p,
           title: PART_LABEL[p],
           tabs: TABS.satis.filter((t) => t.part === p && inMenu(t)),
@@ -394,8 +397,16 @@ export function App() {
             <BoardPage me={me} />
           ) : route === "elde-gorusmeler" ? (
             <ConversationsPage me={me} team="elde" />
+          ) : route === "mentor-canli" ? (
+            <MentorLivePage />
           ) : route === "mentor-prim" ? (
             <MentorPrimPage />
+          ) : route === "mentor-kpi" ? (
+            <MentorKpiPage />
+          ) : route === "katalog" ? (
+            <KatalogPage />
+          ) : route === "reco-prim" ? (
+            <RecoPrimPage />
           ) : route === "elde-mail" ? (
             <MailPage />
           ) : route === "satican" ? (

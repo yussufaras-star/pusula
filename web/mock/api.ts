@@ -499,7 +499,7 @@ const ME: Me = {
 
 // Kullanıcılar ve yetkiler: uydurma ekip (gerçek kişi yok).
 const SALES_KEYS = ["satis/genel", "satis/canli", "satis/karsilastir", "satis/pano", "satis/raporlar", "satis/gorusmeler", "satis/ceo",
-  "satis/elde-tutma", "satis/elde-gorusmeler", "satis/elde-mail", "satis/satican", "satis/satican-gorus", "satis/mentor-prim"];
+  "satis/elde-tutma", "satis/elde-gorusmeler", "satis/elde-mail", "satis/satican", "satis/satican-gorus", "satis/reco-prim", "satis/mentor-canli", "satis/mentor-prim", "satis/mentor-kpi", "satis/katalog"];
 const FIN_KEYS = ["genel", "seyir", "uyarilar", "gelir", "akis", "karlilik", "projeksiyon", "bilanco", "vergi", "personel", "hesaplar"].map((t) => `finans/${t}`);
 const userRow = (email: string, full_name: string, category: string, role: "rep" | "admin", perms: string[] | null, effective: string[], extra = {}) => ({
   email, rep_id: email, full_name, category, role, perms, effective, active: true, ana: false,
@@ -554,22 +554,58 @@ export function mockApi(method: string, url: string): unknown {
       })),
     };
   if (path === "/api/mentor-prim") {
-    // Uydurma mentorlar: 15 günde Rexven 66.000 sipariş (hedef 143.000), mentorlar 34.000.
-    const team = { siparis: 66000, mentor_siparis: 34000, hedef: 143000,
-      esikler: [{ esik: 114500, oran: 0.03 }, { esik: 143000, oran: 0.04 }, { esik: 176000, oran: 0.05 }],
-      tahmin_siparis: 132000, oran: 0.02, havuz: 680, tahmin_oran: 0.03, tahmin_havuz: 2040,
-      sonraki: { esik: 143000, oran: 0.04, kalan: 77000, gunluk_gereken: 5133 } };
-    const rows: [string, number, number, number][] = [["Mert Mentor", 330, 120, 10500], ["Selin Yol", 350, 125, 8200], ["Can Rehber", 190, 75, 6400],
-      ["Ada Koç", 260, 90, 5900], ["Ege Usta", 66, 16, 1800], ["Nil Destek", 72, 18, 1200]];
+    // Uydurma mentorlar: 15 günde Rexven 66.000 ürün (Kasım 2027 Orta 209.000), mentorlar 34.000.
+    const team = { toplam: 66000, tahmin: 132000, hedef: { kotu: 163000, orta: 209000, iyi: 267000 }, kademe: 0, oran: 0.02, tahmin_kademe: 0,
+      tahmin_oran: 0.02, sonraki: { ad: "Orta", esik: 209000, oran: 0.03, kalan: 143000, gunluk_gereken: 9533 }, mentor_urun: 34000, havuz: 680, tahmin_havuz: 1360 };
+    const rows: [string, number, number][] = [["Mert Mentor Uzunsoyadlı", 330, 10500], ["Selin Yol", 350, 8200], ["Can Rehber", 190, 6400],
+      ["Ada Koç", 260, 5900], ["Ege Usta", 66, 1800], ["Nil Destek", 72, 1200]];
     return {
-      month: "2027-11-01", available: true, veri_sonu: "2027-11-15", kapandi: false, gecen_gun: 15, ay_gunu: 30,
+      month: "2027-11-01", available: true, veri_sonu: "2027-11-15", kapandi: false, gecen_gun: 15, ay_gunu: 30, oranlar: [0.02, 0.03, 0.04],
       team,
-      mentors: rows.map(([name, magaza, satici, siparis], i) => ({
-        rep_id: `m${i}`, name, magaza, satici, siparis, pay: Math.round((siparis / 34000) * 1000) / 10, prim: siparis * 0.02,
-        tahmin_siparis: siparis * 2, tahmin_prim: siparis * 2 * 0.03, sonraki_prim: siparis * 2 * 0.04,
-        dusen: i < 2 ? [{ satici: "Örnek Satıcı Uzun Adlı Mağaza Sahibi", bu_ay: 40, gecen_ay: 120 }, { satici: "Deneme Satıcı", bu_ay: 12, gecen_ay: 30 }] : [],
+      mentors: rows.map(([name, magaza, urun], i) => ({
+        rep_id: `m${i}`, name, magaza, urun, pay: Math.round((urun / 34000) * 1000) / 10, prim: urun * 0.02,
+        tahmin_urun: urun * 2, tahmin_prim: urun * 2 * 0.02, olursa: [urun * 2 * 0.02, urun * 2 * 0.03, urun * 2 * 0.04],
+      })),
+      gunler: Array.from({ length: 14 }, (_, d) => ({
+        day: `2027-11-${String(15 - d).padStart(2, "0")}`, rexven: 4300 + d * 37,
+        mentorlar: Object.fromEntries(rows.map(([name, , urun]) => [name, Math.round(urun / 15)])),
       })),
     };
+  }
+  if (path === "/api/mentor-kpi") {
+    const store = (i: number, paket: string, siparis: number | null, eski = "Premium") => ({
+      store_id: `s${i}`, name: `Örnek Mağaza Uzun Adlı Satıcı ${i}`, paket, eski_paket: eski, siparis, abonelik_bit: "2027-06-03" });
+    const mentors = ["Mert Mentor", "Selin Yol", "Can Rehber", "Ada Koç", "Ege Usta", "Nil Destek"].map((name, i) => ({
+      rep_id: `m${i}`, name, magaza: 330 - i * 40, ucretli: 270 - i * 35, baslangic_ucretli: 275 - i * 35, siparis: 22000 - i * 3000,
+      siparissiz: 40 - i * 4, yukselen: 3, churn: 2.5 + i, esik_alti_sayi: 90 - i * 10, dusen_sayi: 7 - i, urun: 10500 - i * 1500,
+      urun_magaza: 31.8, esik_alti: [store(1, "Premium", 0), store(2, "Elite", 12)], dusen: [store(3, "Freemium", 4)],
+    }));
+    return {
+      available: true, baslangic: "2026-12-09", bitis: "2026-12-28", gun: 19, esik: 30, esik_donem: 20.4, esikler: [0, 30, 100], urun_ayi: "2026-12-01",
+      ekip: { magaza: 1410, ucretli: 1095, esik_alti: 390, siparissiz: 160, dusen: 27, yukselen: 18, churn: 2.4, urun: 47000 }, mentors,
+    };
+  }
+  if (path === "/api/katalog") {
+    const team = { toplam: 66000, tahmin: 132000, hedef: { kotu: 163000, orta: 209000, iyi: 267000 }, kademe: 0, oran: 0.007, tahmin_kademe: 0,
+      tahmin_oran: 0.007, sonraki: { ad: "Orta", esik: 209000, oran: 0.01, kalan: 143000, gunluk_gereken: 9533 } };
+    return {
+      month: "2027-11-01", kisi: "Örnek Katalog Sorumlusu", unvan: "Katalog ve tedarik geliştirme", available: true, veri_sonu: "2027-11-15", kapandi: false,
+      gecen_gun: 15, ay_gunu: 30, oranlar: [0.007, 0.01, 0.013], yeni_oran: 0.1, team,
+      parca1: { prim: 462, tahmin_prim: 924, olursa: [924, 1320, 1716] }, parca2: { urun: 340, prim: 34, tahmin_prim: 68 }, prim: 496, tahmin_prim: 992,
+      urunler: { cesit: 412, top: Array.from({ length: 15 }, (_, i) => ({ product_id: i, name: `Örnek Ürün Adı Uzun Bir Tişört Modeli ${i}`, urun: 9000 - i * 500 })) },
+      yeni: [
+        { product_id: 901, name: "Örnek Yeni Kupa Modeli", ilk_gun: "2027-03-04", durum: "onayli", tur: "tip", notes: null, bu_ay: 340, sayilir: true, bitis: "2028-03-01" },
+        { product_id: 902, name: "Örnek Aday Ürün Almanya Baskı", ilk_gun: "2027-11-09", durum: "aday", tur: null, notes: null, bu_ay: 25, sayilir: false, bitis: "2028-11-01" },
+      ],
+      trend: ["2027-06", "2027-07", "2027-08", "2027-09", "2027-10", "2027-11"].map((m, i) => ({ month: `${m}-01`, urun: 110000 + i * 9000, cesit: 380 + i * 6 })),
+      karar_verebilir: true,
+    };
+  }
+  if (path === "/api/reco-prim") {
+    const team = { toplam: 290000, tahmin: 580000, hedef: { kotu: 0, orta: 574000, iyi: 622000 }, kademe: 0, oran: 0.025, tahmin_kademe: 1,
+      tahmin_oran: 0.035, sonraki: { ad: "İyi", esik: 622000, oran: 0.045, kalan: 332000, gunluk_gereken: 22133 } };
+    return { month: "2027-11-01", kisi: "Örnek Re-Co Sorumlusu", unvan: "Re-Co (yenileme)", kapandi: false, gecen_gun: 15, ay_gunu: 30,
+      oranlar: [0.025, 0.035, 0.045], adet: 16, team, prim: 7250, tahmin_prim: 20300, olursa: [14500, 20300, 26100] };
   }
   if (path === "/api/satican-arama/secenekler")
     return {

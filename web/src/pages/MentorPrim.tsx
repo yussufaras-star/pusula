@@ -1,145 +1,61 @@
-import { Fragment, useState } from "react";
+import { useState } from "react";
 
 import { usePolling } from "../api";
+import { day, levelsText, monthName, MonthPicker, rate, SCENARIO, ScenarioBar, scenarioAdvice, thisMonth, usd } from "../components/ScenarioBar";
 import { StatTile } from "../components/StatTile";
 import { int, num } from "../format";
-import type { MentorPrimPayload, MentorPrimTeam } from "../types";
+import type { MentorPrimPayload } from "../types";
 
-const monthFmt = new Intl.DateTimeFormat("tr-TR", { month: "long", year: "numeric", timeZone: "UTC" });
-const dayFmt = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", timeZone: "UTC" });
-const usd = (v: number | null) => (v === null ? "—" : `${int(v)} $`);
-const rate = (v: number | null) => (v === null ? "—" : `${v.toFixed(2).replace(".", ",")} $`);
-const day = (iso: string | null) => (iso ? dayFmt.format(new Date(`${iso}T00:00:00Z`)) : "—");
+const DATA_NOTE =
+  "Ürün adedi Rexven veritabanından her sabah 09:00'da, bir önceki günün sonuna kadar gelir. Pusula'ya yalnız toplamlar yazılır " +
+  "(mentor başına ve Rexven geneli günlük ürün); mağaza ve sipariş ayrıntısı yönetici bilgisayarındaki yerel raporda kalır. " +
+  "Her ürün o gün mağaza kimdeyse ona sayılır (Zoho Stores).";
 
-function thisMonth(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date()).slice(0, 7);
-}
-
-function shift(month: string, by: number): string {
-  const [y, m] = month.split("-").map(Number);
-  const d = new Date(Date.UTC(y, m - 1 + by, 1));
-  return d.toISOString().slice(0, 7);
-}
-
-const tiersText = (t: MentorPrimTeam) =>
-  t.esikler.length
-    ? `${t.esikler.map((e) => `${int(e.esik)} → ${rate(e.oran)}`).join(" · ")} (altı 0,02 $)`
-    : "";
-
-/** Rexven siparişi çubuğu: ayın sipariş eşikleri, gerçekleşen ve ay sonu tahmini. */
-function TeamBar({ team, closed }: { team: MentorPrimTeam; closed: boolean }) {
-  const top = team.esikler[team.esikler.length - 1]?.esik ?? 1;
-  const max = Math.max(top * 1.15, team.siparis * 1.05);
-  const x = (v: number) => `${Math.min(v / max, 1) * 100}%`;
-  return (
-    <div className="cm-bar" title={`${int(team.siparis)} sipariş${closed ? "" : ` · ay sonu tahmini ${int(team.tahmin_siparis)}`}`}>
-      <div className="cm-fill" style={{ width: x(team.siparis) }} />
-      {team.esikler.map((e) => (
-        <div key={e.esik} className="cm-tick" style={{ left: x(e.esik) }}>
-          <span>
-            {int(e.esik)} → {rate(e.oran)}
-          </span>
-        </div>
-      ))}
-      {!closed && team.tahmin_siparis > team.siparis ? <div className="cm-forecast" style={{ left: x(team.tahmin_siparis) }} /> : null}
-    </div>
-  );
-}
-
-/** Yön gösteren tek cümle: Rexven ay sonunda hangi kademede, bir üst kademe için ne gerekiyor. */
-function advice(data: MentorPrimPayload): string {
-  const t = data.team;
-  if (t.hedef === null) return "";
-  if (data.kapandi) return `Ay kapandı: Rexven ${int(t.siparis)} sipariş, sipariş başı ${rate(t.oran)} · toplam prim ${usd(t.havuz)}.`;
-  const parts = [`Bu ayın kademeleri: ${tiersText(t)}.`, `Bu hızla Rexven ay sonunda ~${int(t.tahmin_siparis)} sipariş, sipariş başı ${rate(t.tahmin_oran)}.`];
-  if (t.sonraki) {
-    parts.push(
-      `${int(t.sonraki.esik)} (${rate(t.sonraki.oran)}) için ${int(t.sonraki.kalan)} sipariş kaldı` +
-        (t.sonraki.gunluk_gereken ? `, günde ~${int(t.sonraki.gunluk_gereken)}.` : "."),
-    );
-  }
-  const drop = data.mentors
-    .map((m) => ({ name: m.name, fark: m.dusen.reduce((s, d) => s + d.gecen_ay - d.bu_ay, 0) }))
-    .sort((a, b) => b.fark - a.fark)[0];
-  if (drop && drop.fark > 0) parts.push(`En büyük düşüş: ${drop.name} (satıcıları geçen ayın aynı günlerine göre −${int(drop.fark)} sipariş).`);
-  return parts.join(" ");
-}
-
-export function MentorPrimPage() {
-  const [month, setMonth] = useState(thisMonth);
-  const { data, error } = usePolling<MentorPrimPayload>(`/api/mentor-prim?month=${month}`, 10 * 60_000);
-  const [open, setOpen] = useState<string | null>(null);
+/** Mentorluk · Canlı: Rexven bu ay nerede, mentorların dünü ve son günleri. */
+export function MentorLivePage() {
+  const { data, error } = usePolling<MentorPrimPayload>(`/api/mentor-prim?month=${thisMonth()}`, 10 * 60_000);
   const t = data?.team;
-  const closed = !!data?.kapandi;
+  const last = data?.gunler[0];
+  const week = (name: string) => (data?.gunler ?? []).slice(0, 7).reduce((s, g) => s + (g.mentorlar[name] ?? 0), 0);
 
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>Mentor primi</h1>
-          <div className="sub">
-            Mentorların mağazalarından çıkan Rexven siparişi × şirket kademesi · kademe Rexven'in o ayki toplam siparişine göre
-          </div>
-        </div>
-        <div className="chips" role="group" aria-label="Ay">
-          <button className="chip" onClick={() => setMonth((m) => shift(m, -1))} aria-label="Önceki ay">
-            ‹
-          </button>
-          <button className={`chip${month === thisMonth() ? " on" : ""}`} onClick={() => setMonth(thisMonth())}>
-            {monthFmt.format(new Date(`${month}-01T00:00:00Z`))}
-          </button>
-          <button className="chip" onClick={() => setMonth((m) => shift(m, 1))} aria-label="Sonraki ay">
-            ›
-          </button>
+          <h1>Mentor canlı</h1>
+          <div className="sub">Mentorların mağazalarından çıkan Rexven ürünü · {data?.veri_sonu ? `${day(data.veri_sonu)} sonuna kadar` : "veri bekleniyor"}</div>
         </div>
       </div>
-
-      {error ? <div className="banner error">Mentor primi alınamadı: {error.message}</div> : null}
+      {error ? <div className="banner error">Veri alınamadı: {error.message}</div> : null}
       {!data && !error ? <div className="skeleton" /> : null}
       {data && t ? (
         <>
-          {t.hedef === null ? (
-            <div className="banner">Bu ay için şirket hedefi yok: prim Ocak 2027'de başlıyor. Aşağıda yalnız sipariş adetleri var.</div>
-          ) : (
-            <p className="mp-advice">{advice(data)}</p>
-          )}
           <div className="tiles four">
             <StatTile
-              label="Rexven siparişi"
-              value={int(t.siparis)}
-              unit={t.hedef ? `/ ${int(t.hedef)} hedef` : undefined}
-              expected={closed ? "ay kapandı" : `ay sonu tahmini ${int(t.tahmin_siparis)}`}
-              title="Şirketin bu ay Rexven'e düşen toplam siparişi (verinin tam olduğu güne kadar); kademeyi bu belirler"
+              label="Rexven bu ay"
+              value={int(t.toplam)}
+              unit="ürün"
+              expected={t.hedef ? `Orta ${int(t.hedef.orta)} · İyi ${int(t.hedef.iyi)}` : "senaryo Ocak 2027'de başlıyor"}
             />
             <StatTile
-              label="Sipariş başı prim"
-              value={rate(closed ? t.oran : t.tahmin_oran)}
-              expected={closed ? "ay kapandı" : `şu an ${rate(t.oran)} · tahmine göre`}
-              title={tiersText(t)}
+              label="Ay sonu tahmini"
+              value={int(t.tahmin)}
+              unit="ürün"
+              expected={t.tahmin_kademe !== null ? `${SCENARIO[t.tahmin_kademe]} senaryo` : `${data.gecen_gun} / ${data.ay_gunu} gün`}
             />
-            <StatTile
-              label={closed ? "Toplam prim" : "Toplam prim (ay sonu tahmini)"}
-              value={usd(closed ? t.havuz : t.tahmin_havuz)}
-              expected={`mentorlar ${int(t.mentor_siparis)} sipariş${closed ? "" : ` · bugüne kadar ${usd(t.havuz)}`}`}
-              title="Havuz = mentorların siparişi × sipariş başı prim; her mentor sipariş payı kadar alır"
-            />
-            <StatTile
-              label="Veri"
-              value={day(data.veri_sonu)}
-              expected={`${data.gecen_gun} / ${data.ay_gunu} gün`}
-              title="Rexven sipariş verisinin tam olduğu son gün"
-            />
+            <StatTile label="Son gün" value={last ? int(last.rexven) : "—"} unit="ürün" expected={last ? `${day(last.day)} · Rexven geneli` : ""} />
+            <StatTile label="Mentorlar bu ay" value={int(t.mentor_urun)} unit="ürün" expected={t.toplam ? `Rexven'in %${num((t.mentor_urun / t.toplam) * 100)}'i` : ""} />
           </div>
 
           <section className="card mp-board">
             <div className="card-head">
               <h2>Mentorlar</h2>
-              <span className="hint">prim = kendi siparişi × şirket kademesinin sipariş başı primi · satıra tıkla: en çok düşen satıcılar</span>
+              <span className="hint">{scenarioAdvice(t, data.kapandi, "ürün", int) || "ay içi ürün ve ay sonu tahmini"}</span>
             </div>
             <div className="card-body">
-              {t.hedef !== null ? <TeamBar team={t} closed={closed} /> : null}
+              <ScenarioBar team={t} closed={data.kapandi} />
               {!data.available ? (
-                <div className="empty">Bu ay için sipariş verisi henüz yok.</div>
+                <div className="empty">Bu ay için ürün verisi henüz yok. Yerel günlük iş her sabah 09:00'da yazar.</div>
               ) : (
                 <div className="table-wrap">
                   <table className="board">
@@ -147,72 +63,187 @@ export function MentorPrimPage() {
                       <tr>
                         <th>Mentor</th>
                         <th className="num">Mağaza</th>
-                        <th className="num">Sipariş veren satıcı</th>
-                        <th className="num">Sipariş</th>
+                        <th className="num">{last ? day(last.day) : "Son gün"}</th>
+                        <th className="num">Son 7 gün</th>
+                        <th className="num">Bu ay</th>
+                        <th className="num">Ay sonu tahmini</th>
                         <th className="num">Pay</th>
-                        <th className="num">Prim</th>
-                        {closed ? null : <th className="num">Ay sonu tahmini</th>}
                       </tr>
                     </thead>
                     <tbody>
                       {data.mentors.map((m) => (
-                        <Fragment key={m.rep_id}>
-                          <tr className="clickable" onClick={() => setOpen((o) => (o === m.rep_id ? null : m.rep_id))} aria-expanded={open === m.rep_id}>
-                            <td className="name">{m.name}</td>
-                            <td className="num">{int(m.magaza)}</td>
-                            <td className="num">{int(m.satici)}</td>
-                            <td className="num">{int(m.siparis)}</td>
-                            <td className="num">%{num(m.pay)}</td>
-                            <td className="num cm-prim">{usd(m.prim)}</td>
-                            {closed ? null : (
-                              <td className="num wrap">
-                                {usd(m.tahmin_prim)}
-                                <div className="sub">{int(m.tahmin_siparis)} sipariş</div>
-                              </td>
-                            )}
-                          </tr>
-                          {open === m.rep_id ? (
-                            <tr>
-                              <td colSpan={closed ? 6 : 7}>
-                                {m.dusen.length ? (
-                                  <table className="board">
-                                    <thead>
-                                      <tr>
-                                        <th>Satıcı</th>
-                                        <th className="num">Geçen ay (aynı günler)</th>
-                                        <th className="num">Bu ay</th>
-                                        <th className="num">Fark</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {m.dusen.map((d) => (
-                                        <tr key={d.satici}>
-                                          <td className="name">{d.satici}</td>
-                                          <td className="num">{int(d.gecen_ay)}</td>
-                                          <td className="num">{int(d.bu_ay)}</td>
-                                          <td className="num warn-text">−{int(d.gecen_ay - d.bu_ay)}</td>
-                                        </tr>
-                                      ))}
-                                    </tbody>
-                                  </table>
-                                ) : (
-                                  <div className="empty">Geçen ayın aynı günlerine göre düşen satıcı yok.</div>
-                                )}
-                              </td>
-                            </tr>
-                          ) : null}
-                        </Fragment>
+                        <tr key={m.rep_id}>
+                          <td className="name">{m.name}</td>
+                          <td className="num">{int(m.magaza)}</td>
+                          <td className="num">{last ? int(last.mentorlar[m.name] ?? 0) : "—"}</td>
+                          <td className="num">{int(week(m.name))}</td>
+                          <td className="num cm-prim">{int(m.urun)}</td>
+                          <td className="num">{int(m.tahmin_urun)}</td>
+                          <td className="num">%{num(m.pay)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {data.gunler.length ? (
+            <section className="card">
+              <div className="card-head">
+                <h2>Gün gün</h2>
+                <span className="hint">son {data.gunler.length} gün · ürün</span>
+              </div>
+              <div className="card-body">
+                <div className="table-wrap">
+                  <table className="board">
+                    <thead>
+                      <tr>
+                        <th>Gün</th>
+                        <th className="num">Rexven</th>
+                        {data.mentors.map((m) => (
+                          <th key={m.rep_id} className="num">
+                            {m.name.split(" ")[0]}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.gunler.map((g) => (
+                        <tr key={g.day}>
+                          <td>{day(g.day)}</td>
+                          <td className="num cm-prim">{int(g.rexven)}</td>
+                          {data.mentors.map((m) => (
+                            <td key={m.rep_id} className="num">
+                              {int(g.mentorlar[m.name] ?? 0)}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="muted fn-note">{DATA_NOTE}</p>
+              </div>
+            </section>
+          ) : null}
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/** Mentorluk · Prim: ürün × senaryo oranı, ay sonu tahmini ve her senaryoda ne olurdu. */
+export function MentorPrimPage() {
+  const [month, setMonth] = useState(thisMonth);
+  const { data, error } = usePolling<MentorPrimPayload>(`/api/mentor-prim?month=${month}`, 10 * 60_000);
+  const t = data?.team;
+  const closed = !!data?.kapandi;
+  const showIf = !!t?.hedef && !closed;
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>Mentor primi</h1>
+          <div className="sub">Mentorun mağazalarından çıkan Rexven ürünü × senaryo oranı · senaryo Rexven'in o ayki toplam ürününe göre</div>
+        </div>
+        <MonthPicker month={month} onChange={setMonth} />
+      </div>
+
+      {error ? <div className="banner error">Mentor primi alınamadı: {error.message}</div> : null}
+      {!data && !error ? <div className="skeleton" /> : null}
+      {data && t ? (
+        <>
+          {t.hedef === null ? (
+            <div className="banner">{monthName(month)} için senaryo yok: prim Ocak 2027'de başlıyor. Aşağıda yalnız ürün adetleri var.</div>
+          ) : (
+            <p className="mp-advice">
+              {levelsText(t, data.oranlar, int, rate)}. {scenarioAdvice(t, closed, "ürün", int)}
+            </p>
+          )}
+          <div className="tiles four">
+            <StatTile
+              label="Rexven ürünü"
+              value={int(t.toplam)}
+              unit={t.hedef ? `/ ${int(t.hedef.orta)} Orta` : undefined}
+              expected={closed ? "ay kapandı" : `ay sonu tahmini ${int(t.tahmin)}`}
+              title="Şirketin bu ay gönderdiği toplam ürün; senaryoyu bu belirler"
+            />
+            <StatTile
+              label="Ürün başı prim"
+              value={rate(closed ? t.oran : t.tahmin_oran)}
+              expected={t.hedef ? (closed ? `${SCENARIO[t.kademe ?? 0]} senaryo` : `şu an ${rate(t.oran)} · tahmine göre`) : "senaryo yok"}
+            />
+            <StatTile
+              label={closed ? "Toplam prim" : "Toplam prim (ay sonu tahmini)"}
+              value={usd(closed ? t.havuz : t.tahmin_havuz)}
+              expected={`mentorlar ${int(t.mentor_urun)} ürün${closed ? "" : ` · bugüne kadar ${usd(t.havuz)}`}`}
+            />
+            <StatTile label="Veri" value={day(data.veri_sonu)} expected={`${data.gecen_gun} / ${data.ay_gunu} gün`} title="Ürün verisinin olduğu son gün" />
+          </div>
+
+          <section className="card mp-board">
+            <div className="card-head">
+              <h2>Mentorlar</h2>
+              <span className="hint">prim = kendi ürünü × senaryo oranı · alt sınır ve tavan yok</span>
+            </div>
+            <div className="card-body">
+              <ScenarioBar team={t} closed={closed} />
+              {!data.available ? (
+                <div className="empty">Bu ay için ürün verisi henüz yok.</div>
+              ) : (
+                <div className="table-wrap">
+                  <table className="board">
+                    <thead>
+                      <tr>
+                        <th>Mentor</th>
+                        <th className="num">Mağaza</th>
+                        <th className="num">Ürün</th>
+                        <th className="num">Pay</th>
+                        <th className="num">Prim</th>
+                        {closed ? null : <th className="num">Ay sonu tahmini</th>}
+                        {showIf
+                          ? SCENARIO.map((s) => (
+                              <th key={s} className="num">
+                                {s} olursa
+                              </th>
+                            ))
+                          : null}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.mentors.map((m) => (
+                        <tr key={m.rep_id}>
+                          <td className="name">{m.name}</td>
+                          <td className="num">{int(m.magaza)}</td>
+                          <td className="num">{int(m.urun)}</td>
+                          <td className="num">%{num(m.pay)}</td>
+                          <td className="num cm-prim">{usd(m.prim)}</td>
+                          {closed ? null : (
+                            <td className="num">
+                              {usd(m.tahmin_prim)}
+                              <div className="sub">{int(m.tahmin_urun)} ürün</div>
+                            </td>
+                          )}
+                          {showIf
+                            ? (m.olursa ?? []).map((v, i) => (
+                                <td key={SCENARIO[i]} className="num">
+                                  {usd(v)}
+                                </td>
+                              ))
+                            : null}
+                        </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
               )}
               <p className="muted fn-note">
-                Sayılan: mentorun mağazalarının satıcılarından ay içinde Rexven'e düşen siparişler. Her sipariş o gün mağaza
-                kimdeyse ona sayılır. Kademe Rexven'in o ayki toplam siparişine göre; eşikler her ay sipariş sayısı olarak yazılır (hedef 2027 finansal
-                projeksiyonunun Orta senaryosundan, alt eşik hedefin %80'i, üst eşik İyi senaryo). Sipariş başı prim mentorun o ayki
-                tüm siparişine uygulanır. Alt sınır ve tavan yok. Mentorlar pazartesi gidişatı, ay kapanınca kesin primi Cliq'ten
-                alır.
+                {DATA_NOTE} Senaryolar Rexven 2027 finansal projeksiyonundan (aylık ürün, Shopify dahil); Orta'ya ulaşamayan ay Kötü sayılır.
+                Prim maaşla birlikte ödenir ve Finans → Maaş & prim → Ay ödeme tablosuna buradan geçer. Mentor grubuna özet yalnız yönetici
+                isteyince gider.
               </p>
             </div>
           </section>

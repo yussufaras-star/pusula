@@ -1381,31 +1381,34 @@ export interface ContestAdminPayload {
 
 // --- Mentor primi (/api/mentor-prim) ---
 
-export interface MentorPrimTeam {
-  siparis: number;
-  mentor_siparis: number;
-  hedef: number | null;
-  esikler: { esik: number; oran: number }[];
-  tahmin_siparis: number;
+// Mentorluk ve Re-Co primleri: Rexven senaryosu (Kötü / Orta / İyi) ve oranı.
+export interface ScenarioTeam {
+  toplam: number;
+  tahmin: number;
+  hedef: { kotu: number; orta: number; iyi: number } | null;
+  kademe: number | null;
   oran: number | null;
-  havuz: number | null;
+  tahmin_kademe: number | null;
   tahmin_oran: number | null;
+  sonraki: { ad: string; esik: number; oran: number; kalan: number; gunluk_gereken: number | null } | null;
+}
+
+export interface MentorPrimTeam extends ScenarioTeam {
+  mentor_urun: number;
+  havuz: number | null;
   tahmin_havuz: number | null;
-  sonraki: { esik: number; oran: number; kalan: number; gunluk_gereken: number | null } | null;
 }
 
 export interface MentorPrimRow {
   rep_id: string;
   name: string;
   magaza: number;
-  satici: number;
-  siparis: number;
+  urun: number;
   pay: number;
   prim: number | null;
-  tahmin_siparis: number;
+  tahmin_urun: number;
   tahmin_prim: number | null;
-  sonraki_prim: number | null;
-  dusen: { satici: string; bu_ay: number; gecen_ay: number }[];
+  olursa: number[] | null;
 }
 
 export interface MentorPrimPayload {
@@ -1415,6 +1418,97 @@ export interface MentorPrimPayload {
   kapandi: boolean;
   gecen_gun: number;
   ay_gunu: number;
+  oranlar: number[];
   team: MentorPrimTeam;
   mentors: MentorPrimRow[];
+  gunler: { day: string; rexven: number; mentorlar: Record<string, number> }[];
+}
+
+export interface KpiStore {
+  store_id: string;
+  name: string | null;
+  paket: string | null;
+  eski_paket: string | null;
+  siparis: number | null;
+  abonelik_bit: string | null;
+}
+
+export interface MentorKpiRow {
+  rep_id: string;
+  name: string;
+  magaza: number;
+  ucretli: number;
+  baslangic_ucretli: number;
+  siparis: number;
+  siparissiz: number;
+  yukselen: number;
+  churn: number | null;
+  esik_alti_sayi: number;
+  dusen_sayi: number;
+  urun: number;
+  urun_magaza: number | null;
+  esik_alti: KpiStore[];
+  dusen: KpiStore[];
+}
+
+export interface MentorKpiPayload {
+  available: boolean;
+  baslangic?: string;
+  bitis?: string;
+  gun?: number;
+  esik: number;
+  esik_donem?: number;
+  esikler: number[];
+  urun_ayi?: string;
+  ekip?: { magaza: number; ucretli: number; esik_alti: number; siparissiz: number; dusen: number; yukselen: number; churn: number | null; urun: number };
+  mentors: MentorKpiRow[];
+}
+
+export interface KatalogNew {
+  product_id: number;
+  name: string | null;
+  ilk_gun: string;
+  durum: "aday" | "onayli" | "red";
+  tur: "tip" | "ulke" | null;
+  notes: string | null;
+  bu_ay: number;
+  sayilir: boolean;
+  bitis: string;
+}
+
+export interface KatalogPayload {
+  month: string;
+  kisi: string | null;
+  unvan: string;
+  available: boolean;
+  veri_sonu: string | null;
+  kapandi: boolean;
+  gecen_gun: number;
+  ay_gunu: number;
+  oranlar: number[];
+  yeni_oran: number;
+  team: ScenarioTeam;
+  parca1: { prim: number | null; tahmin_prim: number | null; olursa: number[] | null };
+  parca2: { urun: number; prim: number; tahmin_prim: number };
+  prim: number | null;
+  tahmin_prim: number | null;
+  urunler: { cesit: number; top: { product_id: number; name: string | null; urun: number }[] };
+  yeni: KatalogNew[];
+  trend: { month: string; urun: number; cesit: number }[];
+  karar_verebilir: boolean;
+}
+
+export interface RecoPrimPayload {
+  month: string;
+  kisi: string | null;
+  unvan: string;
+  kapandi: boolean;
+  gecen_gun: number;
+  ay_gunu: number;
+  oranlar: number[];
+  adet: number;
+  team: ScenarioTeam;
+  prim: number | null;
+  tahmin_prim: number | null;
+  olursa: number[] | null;
 }

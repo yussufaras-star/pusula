@@ -6,7 +6,9 @@ tutar ve tablodaki $ karşılığı. Hesaplanmaz, elle yazılan tutardır.
 
 Ay tablosu: maaş + o ayın primi. Satış primi TL (pusula.commission, iade düşümü
 sonrası), takım yarışı bonusu TL (pusula.contest, ay bitince kazanan takıma), mentor
-primi $ (pusula.mentor_prim); kişinin maaş para birimine güncel kurla çevrilir.
+primi $ (pusula.mentor_prim, ürün × senaryo oranı), katalog ve tedarik geliştirme primi $
+(pusula.katalog) ve Re-Co primi TL (pusula.reco_prim); kişinin maaş para birimine güncel
+kurla çevrilir.
 Prim maaşla aynı ödemede verilir. Ad eşleşmesi büyük/küçük harf ve boşluk
 duyarsız; maaş listesinde bulunamayan prim ayrıca gösterilir.
 """
@@ -79,6 +81,7 @@ def month_table(
     mentors: dict[str, Any] | None,
     fx: FxTable,
     contest: dict[str, Any] | None = None,
+    extras: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Saf: maaş listesi + o ayın primleri → ödeme tablosu ve prim tabloları."""
     by_key = {_key(s["person"]): s for s in salaries}
@@ -120,13 +123,22 @@ def month_table(
         mentor_rows.append(
             {
                 "name": m["name"],
-                "siparis": m["siparis"],
+                "urun": m["urun"],
                 "oran": (mentors or {}).get("team", {}).get("oran"),
                 "prim": m["prim"],
                 "prim_try": _r(prim / try_usd) if try_usd else None,
                 "listed": k in by_key,
             }
         )
+    # Katalog ve tedarik ($), Re-Co (TL): kendi para biriminde, kişinin satırında "diğer prim" ($ karşılığı).
+    extra_rows = []
+    extra_usd: dict[str, float] = {}
+    for e in extras or []:
+        k = _key(str(e["name"]))
+        prim = float(e["prim"] or 0)
+        usd = prim if e["currency"] == "USD" else prim * try_usd
+        extra_usd[k] = extra_usd.get(k, 0.0) + usd
+        extra_rows.append({**e, "prim_usd": _r(usd), "listed": k in by_key})
 
     people = []
     for s in salaries:
@@ -134,7 +146,7 @@ def month_table(
         cur_rate = _rate(fx, s["currency"])
         p_try, p_usd = prim_try.get(k, 0.0) + bonus_try.get(k, 0.0), prim_usd.get(k, 0.0)
         # Prim $ karşılığı güncel kurla; kişinin para birimine oradan.
-        prim_in_usd = p_try * try_usd + p_usd
+        prim_in_usd = p_try * try_usd + p_usd + extra_usd.get(k, 0.0)
         prim_local = prim_in_usd / cur_rate if cur_rate else 0.0
         people.append(
             {
@@ -142,6 +154,7 @@ def month_table(
                 "satis_prim": _r(prim_try.get(k, 0.0)),
                 "yarisma": _r(bonus_try.get(k, 0.0)),
                 "mentor_prim": _r(p_usd),
+                "diger_prim_usd": _r(extra_usd.get(k, 0.0)),
                 "prim": _r(prim_local),
                 "prim_usd": _r(prim_in_usd),
                 "odenecek": _r(s["amount"] + prim_local),
@@ -155,11 +168,13 @@ def month_table(
         "satis_prim": _r(sum(float(r["prim"] or 0) for r in sales_rows)),
         "yarisma": _r(sum(float(r["bonus"]) for r in bonus_rows)),
         "mentor_prim": _r(sum(float(r["prim"] or 0) for r in mentor_rows)),
+        "diger_prim_usd": _r(sum(r["prim_usd"] for r in extra_rows)),
     }
     return {
         "people": people,
         "sales": sales_rows,
         "mentors": mentor_rows,
+        "extras": extra_rows,
         "contest": {"ad": (contest or {}).get("contest", {}).get("ad"), "kazanan": (contest or {}).get("kazanan"),
                     "bitti": (contest or {}).get("bitti"), "hedef": hedef or None, "bonus": bonus_rows}
         if (contest or {}).get("contest") else None,
@@ -177,7 +192,7 @@ def load_month(conn: psycopg.Connection, month: date, now: datetime, fx: FxTable
     """Ayın ödeme tablosu: maaşlar o yılın listesinden, primler canlı hesaptan."""
     from pusula.commission import load_commission
     from pusula.contest import load_contest
-    from pusula.mentor_prim import load_mentor_prim
+    from pusula.mentor_prim import extra_prims, load_mentor_prim
 
     ensure_schema(conn)
     salaries = load_year(conn, month.year)
@@ -196,6 +211,6 @@ def load_month(conn: psycopg.Connection, month: date, now: datetime, fx: FxTable
         contest, errors = None, [*errors, "takım yarışı okunamadı"]
     return {
         "month": month.replace(day=1), "year": month.year, "errors": errors,
-        **month_table(salaries, sales, mentors, fx, contest),
+        **month_table(salaries, sales, mentors, fx, contest, extra_prims(month, now)),
     }
 

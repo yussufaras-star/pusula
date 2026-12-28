@@ -184,11 +184,11 @@ def admin_user(user: AuthUser = Depends(sales_user)) -> AuthUser:
     return user
 
 
-def need(key: str):
-    """Tek sekmeye bağlı uç: Depends(need("satis/ceo"))."""
+def need(*keys: str):
+    """Sekmeye bağlı uç: Depends(need("satis/ceo")); birden çok sekme verilirse herhangi biri yeter."""
 
     def check(user: AuthUser = Depends(current_user)) -> AuthUser:
-        if key not in user_perms(user):
+        if not user_perms(user) & set(keys):
             raise HTTPException(status_code=403, detail="Bu bölüm için yetkiniz yok")
         return user
 

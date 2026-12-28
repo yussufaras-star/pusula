@@ -272,7 +272,7 @@ def create_week(
 def payroll_due(conn: psycopg.Connection, day: date) -> dict[str, list[tuple[str, Decimal, str]]]:
     """Şirket başına 'day' gün sonundaki maaş ve prim borcu (etiket, tutar, para birimi).
 
-    Prim ay başından o güne kazanılan primdir (satış TL, mentor $), maaşla aynı şirketten ödenir.
+    Prim ay başından o güne kazanılan primdir (satış TL, mentor $, katalog $, Re-Co TL), maaşla aynı şirketten ödenir.
     Satış verisine ulaşılamazsa prim satırı atlanır, maaş satırları kalır."""
     lines = payroll.load_payroll(conn, day)
     out = {c: payroll.accrued_payroll(lines, c, day) for c in {line.company_id for line in lines}}
@@ -294,19 +294,22 @@ def payroll_due(conn: psycopg.Connection, day: date) -> dict[str, list[tuple[str
     for company, amount in prim.items():
         out.setdefault(company, []).append((payroll.PRIM_LABEL, amount, "TRY"))
     try:
-        from pusula.mentor_prim import load_mentor_prim
+        from pusula import mentor_prim
 
-        mentors = load_mentor_prim(day, as_of_moment(day), asof=day)["mentors"]
-    except Exception:  # sipariş verisi yoksa mentor primi atlanır
+        mentors = mentor_prim.load_mentor_prim(day, as_of_moment(day), asof=day)["mentors"]
+    except Exception:  # ürün verisi yoksa mentor primi atlanır
         logger.warning("Birikmiş mentor primi okunamadı", exc_info=True)
         return out
-    usd: dict[str, Decimal] = {}
-    for m in mentors:
-        if m["prim"]:
-            company = owner.get(str(m["name"]).strip().casefold(), "llc")
-            usd[company] = usd.get(company, Decimal("0")) + Decimal(str(m["prim"]))
-    for company, amount in usd.items():
-        out.setdefault(company, []).append((payroll.PRIM_LABEL, amount, "USD"))
+    # Katalog ve tedarik ($), Re-Co (TL): aynı şekilde kişinin ödendiği şirkete.
+    extras = mentor_prim.extra_prims(day, as_of_moment(day), asof=day)
+    by_cur: dict[tuple[str, str], Decimal] = {}
+    rows = [*((m["name"], m["prim"], "USD", "llc") for m in mentors), *((e["name"], e["prim"], e["currency"], "tr") for e in extras)]
+    for name, value, cur, fallback in rows:
+        if value:
+            key = (owner.get(str(name).strip().casefold(), fallback), cur)
+            by_cur[key] = by_cur.get(key, Decimal("0")) + Decimal(str(value))
+    for (company, cur), amount in by_cur.items():
+        out.setdefault(company, []).append((payroll.PRIM_LABEL, amount, cur))
     return out
 
 
