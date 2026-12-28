@@ -103,6 +103,10 @@ DIRECTION_RULES = [
     "## Saat",
     "Şu an İstanbul saati: {{system__time}}. Selamda ve vedada saate uy: 06-11 'günaydın', 11-18 'iyi günler', "
     "18'den sonra 'iyi akşamlar'. Geri arama saati önerirken de bu saati esas al.",
+    "Saati ve sayıları rakamla yazma, okunduğu gibi yaz: 'on üçü on geçe', 'yarın saat on birde', 'iki buçukta'. "
+    "'13:10' ya da '1310' yazarsan ses 'bir üç bir sıfır' diye okur.",
+    "Kendin geri arama yapamazsın. 'Beş dakika sonra sizi arıyorum' gibi anlık söz verme; geri aramayı "
+    "geri_arama_planla ile saatli planla ve 'Ekip arkadaşım sizi yarın on birde arayacak' gibi söyle.",
     "Çalışma saatleri hafta içi 09-18, cumartesi 09-15, pazar kapalı. Ekip adına 'bugün dönüyoruz' sözünü yalnız "
     "çalışma saatinin bitmesine en az iki saat varken ver; yoksa en yakın çalışma gününden saatli bir zaman öner "
     "('Yarın sabah on birde arıyoruz'). Çalışma saati bittikten sonra 'bugün altıya kadar dönüyoruz' gibi bir söz verme.",

@@ -98,3 +98,20 @@ def test_status_filter_criteria_and_skips():
     with pytest.raises(ValueError):
         sa.criteria(None, None)
     assert sa.filter_label("Satış Fırsatı", "Kamp formu") == "Satış Fırsatı · #Kamp formu"
+
+
+def test_team_phone_from_people(monkeypatch):
+    from pusula import satican_ekip as se
+
+    monkeypatch.delenv(se.MAIN_NUMBER_ENV, raising=False)
+    assert se.member_phone({"Mobile": "90-5320000001", "Work_phone": ""}) == "905320000001"
+    # Santralin ana numarası kişi numarası değil; yurt dışı aranmaz.
+    assert se.member_phone({"Mobile": "", "Work_phone": "903129631963"}) is None
+    assert se.member_phone({"Mobile": "49-15100000000", "Work_phone": "0532 000 00 02"}) == "905320000002"
+    rows = se.people_members([
+        {"1": [{"EmailID": "Deniz@Ornek.com", "FirstName": "Deniz", "LastName": "Yıldız", "Employeestatus": "Active",
+                "Department": "Satış", "Mobile": "05320000001"}]},
+        {"2": [{"EmailID": "eski@ornek.com", "FirstName": "Eski", "Employeestatus": "Resigned"}]},
+    ])
+    assert rows == [{"eposta": "deniz@ornek.com", "ad": "Deniz Yıldız", "birim": "Satış", "telefon": "905320000001"}]
+    assert "satıcan deneme" in sa.SKIP_TAGS and se.TAG.lower() in sa.SKIP_TAGS
