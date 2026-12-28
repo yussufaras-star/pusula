@@ -47,7 +47,7 @@ CATEGORIES = [
 ]
 KINDS = {c.id: c.kind for c in CATEGORIES}
 COMPANIES = [
-    FinCompany(id="llc", name="Rexven LLC", country="US", base_currency="USD", match_patterns=["%rexven llc%"]),
+    FinCompany(id="llc", name="Rexven LLC", country="US", base_currency="USD", match_patterns=["%rexven llc%", "%neshe llc%"]),
     FinCompany(id="gmbh", name="Rexven GmbH", country="DE", base_currency="EUR", match_patterns=["%rexven gmbh%"]),
     FinCompany(
         id="tr",
@@ -262,6 +262,13 @@ def test_match_company_by_pattern_case_insensitive_turkish() -> None:
     # kendi adı karşı şirket sayılmaz
     assert match_company("Rexven LLC payroll", "llc", COMPANIES) is None
     assert match_company("Amazon payout", "llc", COMPANIES) is None
+
+
+def test_llc_old_name_is_intercompany() -> None:
+    """LLC'nin Wise havaleleri eski adla ("Neshe LLC") da geliyor; TR/GmbH'de satış sayılmaz."""
+    assert match_company("Neshe LLC it services", "gmbh", COMPANIES) == "llc"
+    assert match_company("Amir:Neshe LLC 212655309", "tr", COMPANIES) == "llc"
+    assert match_company("Ekim Neshely", "tr", COMPANIES) is None
 
 
 def test_auto_intercompany_never_overrides_user_edit() -> None:
