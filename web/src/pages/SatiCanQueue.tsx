@@ -61,12 +61,32 @@ const AUDIO = "/api/satican-arama/kayit";
 /** Görüşme kaydını dinleme düğmesi; oynatıcı yalnız açılınca yüklenir. */
 export function Recording({ id }: { id: string }) {
   const [open, setOpen] = useState(false);
-  return open ? (
-    <audio className="sc-audio" controls autoPlay preload="none" src={`${AUDIO}/${encodeURIComponent(id)}`} />
-  ) : (
-    <button className="btn sm" onClick={() => setOpen(true)}>
-      ▶ Dinle
-    </button>
+  const [copied, setCopied] = useState<string | null>(null);
+
+  async function share() {
+    try {
+      const r = await api<{ url: string; gun: number }>(`${AUDIO}/${encodeURIComponent(id)}/paylas`, { method: "POST" });
+      await navigator.clipboard.writeText(r.url);
+      setCopied(`Bağlantı kopyalandı (${r.gun} gün geçerli)`);
+    } catch (err) {
+      setCopied(err instanceof ApiError ? err.message : "Bağlantı alınamadı");
+    }
+  }
+
+  return (
+    <span className="sc-rec">
+      {open ? (
+        <audio className="sc-audio" controls autoPlay preload="none" src={`${AUDIO}/${encodeURIComponent(id)}`} />
+      ) : (
+        <button className="btn sm" onClick={() => setOpen(true)}>
+          ▶ Dinle
+        </button>
+      )}
+      <button className="btn sm" title="Girişsiz dinleme bağlantısını kopyala" onClick={share}>
+        Bağlantı
+      </button>
+      {copied ? <span className="muted">{copied}</span> : null}
+    </span>
   );
 }
 

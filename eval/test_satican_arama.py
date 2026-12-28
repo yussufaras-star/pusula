@@ -151,3 +151,25 @@ def test_recording_byte_range():
     assert byte_range("bytes=-100", 1000, 400) == (900, 999)
     with pytest.raises(ValueError):
         byte_range("bytes=1000-", 1000, 400)
+
+
+def test_share_link_signature():
+    from pusula.satican_ses import share_ok, share_sig
+
+    secret = b"x" * 32
+    sig = share_sig("conv_abc123def456", 2000, secret)
+    assert share_ok("conv_abc123def456", 2000, sig, secret, 1999)
+    assert not share_ok("conv_abc123def456", 2000, sig, secret, 2001)
+    assert not share_ok("conv_other1234567", 2000, sig, secret, 1999)
+
+
+def test_late_calls_matched_by_person_and_time():
+    from pusula import satican_ekip as se
+
+    at = datetime(2026, 12, 28, 19, 44, tzinfo=TZ)
+    rows = [{"id": 1, "created_by": "ekip:deniz@ornek.com", "planlanan": at},
+            {"id": 2, "created_by": "ekip:ece@ornek.com", "planlanan": at}]
+    ts = int(at.timestamp())
+    convs = [{"conversation_id": "conv_a", "user_id": "deniz@ornek.com", "start_time_unix_secs": ts + 20},
+             {"conversation_id": "conv_b", "user_id": "ece@ornek.com", "start_time_unix_secs": ts + 900}]
+    assert se.match_calls(rows, convs) == {1: "conv_a"}

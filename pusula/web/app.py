@@ -92,7 +92,8 @@ from pusula.web.finance import router as finance_router
 from pusula.web.okr import router as okr_router
 from pusula.web.reports import build_reports, selected_rep
 from pusula.web.satican import router as satican_router
-from pusula.web.satican import calls_router as satican_calls_router, talk_router as satican_talk_router
+from pusula.web.satican import calls_router as satican_calls_router, share_router as satican_share_router
+from pusula.web.satican import talk_router as satican_talk_router
 from pusula.web.satican_arac import router as satican_arac_router
 from pusula.web.seyir import router as seyir_router
 from pusula.web.conv_agent import router as conv_agent_router
@@ -129,6 +130,7 @@ app.include_router(mail_oauth_router)
 app.include_router(satican_router)
 app.include_router(satican_talk_router)
 app.include_router(satican_calls_router)
+app.include_router(satican_share_router)
 app.include_router(satican_arac_router)
 app.include_router(mentor_prim_router)
 
