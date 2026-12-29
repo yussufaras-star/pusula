@@ -158,11 +158,6 @@ jobs:
       - name: WhatsApp ve CRM işlemleri
         continue-on-error: true
         run: python scripts/live_ingest.py
-      # Elde tutma yaşam döngüsü mailleri (onboarding, ara kontrol, bitişe
-      # kala): taze abonelik verisiyle, kuranın Zoho hesabından. Kurulmadıysa atlar.
-      - name: Yaşam döngüsü mailleri
-        continue-on-error: true
-        run: python scripts/lifecycle_mail.py
       # Taze veriyle hedef temposu; gerisindekilere Cliq (ilk 14 gün AI'lı
       # mesajlar panelde onay bekler). Hata ingest'i başarısız saymaz.
       - name: Tempo dürtmesi

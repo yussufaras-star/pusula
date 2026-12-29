@@ -74,7 +74,6 @@ export const TABS: Record<Area, TabDef[]> = {
       part: "reco",
     },
     { key: "satis/reco-prim", route: "reco-prim", label: "Re-Co primi", nav: "Prim", part: "reco" },
-    { key: "satis/elde-mail", route: "elde-mail", label: "Re-Co toplu mail", nav: "Toplu mail", part: "reco" },
     // Mentorluk: mentorların canlı ürünü, primleri, KPI'ları (churn dahil).
     { key: "satis/mentor-canli", route: "mentor-canli", label: "Mentor canlı", nav: "Canlı", part: "mentorluk" },
     { key: "satis/mentor-prim", route: "mentor-prim", label: "Mentor primi", nav: "Prim", part: "mentorluk" },

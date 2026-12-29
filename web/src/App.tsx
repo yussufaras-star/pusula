@@ -11,7 +11,6 @@ import { ComparePage } from "./pages/Compare";
 import { ConversationsPage } from "./pages/Conversations";
 import { LivePage } from "./pages/Live";
 import { LoginPage } from "./pages/Login";
-import { MailPage } from "./pages/Mail";
 import { KatalogPage } from "./pages/Katalog";
 import { MentorKpiPage } from "./pages/MentorKpi";
 import { MentorLivePage } from "./pages/MentorLive";
@@ -414,8 +413,6 @@ export function App() {
             <KatalogPage />
           ) : route === "reco-prim" ? (
             <RecoPrimPage />
-          ) : route === "elde-mail" ? (
-            <MailPage />
           ) : route === "satican" ? (
             <SatiCanPage />
           ) : route === "satican-arama" ? (
