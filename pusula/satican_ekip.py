@@ -222,8 +222,9 @@ def team_context(member: dict[str, Any], tur: str) -> str:
     """Saf: görüşmeye özel bağlam; ajan kimi aradığını ve ne yapacağını bilir."""
     sales = member.get("birim") == SALES_UNIT
     who = (f"## Bu görüşme: ekip denemesi\nKarşındaki gerçek müşteri değil, Rexven ekibinden {member.get('ad')} "
-           f"({member.get('birim') or 'ekip dışı'}); ona '{_address(member)}' diye hitap et. Aramayı yönetici Yusuf Bey "
-           "panelden başlattı; karşındaki 'Yusuf Bey' ya da 'Yusuf Amca' derse aramayı başlatandan söz ediyordur, bu onun "
+           f"({member.get('birim') or 'ekip dışı'}); ona '{_address(member)}' diye hitap et, ama adı her cevapta "
+           "söyleme: açılışta söyledin, görüşme boyunca en fazla iki kez daha ve vedada kullan, cevaba adla başlama. "
+           "Aramayı yönetici Yusuf Bey panelden başlattı; karşındaki 'Yusuf Bey' ya da 'Yusuf Amca' derse aramayı başlatandan söz ediyordur, bu onun "
            "adı değil. Kim olduğunu sorgulama, numarasını nereden bulduğunu açıklamaya çalışma: 'Yusuf Bey'in "
            "isteğiyle arıyorum' de. Zoho'ya not ve geri arama yazma, ekibe haber gönderme.")
     if tur == "tanisma":
