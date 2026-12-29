@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from pusula import katalog, mentor_cliq
 from pusula.card_share import validate_png
 from pusula.mentor_kpi import ESIK, load_mentor_kpi
-from pusula.mentor_prim import load_mentor_live, load_mentor_prim
+from pusula.mentor_prim import company_live, load_mentor_live, load_mentor_prim
 from pusula.panel_perms import KATALOG, MENTOR_CANLI, MENTOR_KPI, MENTOR_PRIM, RECO_PRIM, USERS
 from pusula.reco_prim import load_reco_prim
 from pusula.web import cache
@@ -85,9 +85,16 @@ def mentor_kpi(esik: int = ESIK) -> Any:
 def katalog_view(month: str | None = None, user: AuthUser = Depends(need(KATALOG))) -> Any:
     """İş geliştirme: prim, Rexven ürünü, satılan ürünler ve yeni ürün adayları."""
     now = datetime.now(_TZ)
-    data = _cached("katalog", _month(month, now), now, katalog.load_katalog)
+    chosen = _month(month, now)
+    data = _cached("katalog", chosen, now, katalog.load_katalog)
+    # Bu ay: bugünün saatlik ürünü ve senaryoya kalan (mentor canlıyla aynı veri).
+    live = (
+        cache.cached(("katalog-canli", now.strftime("%Y-%m-%d %H")), TTL, lambda: jsonable_encoder(company_live(load_mentor_live(now))))
+        if chosen == now.date().replace(day=1)
+        else None
+    )
     # Yeni ürün kararını yalnız tam yetkili verir (kişi kendi primini onaylamaz).
-    return {**data, "karar_verebilir": USERS in user_perms(user)}
+    return {**data, "canli": live, "karar_verebilir": USERS in user_perms(user)}
 
 
 class Decision(BaseModel):

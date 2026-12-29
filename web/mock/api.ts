@@ -620,6 +620,9 @@ export function mockApi(method: string, url: string): unknown {
         { product_id: 902, name: "Örnek Aday Ürün Almanya Baskı", ilk_gun: "2027-11-09", durum: "aday", tur: null, notes: null, bu_ay: 25, sayilir: false, bitis: "2028-11-01" },
       ],
       trend: ["2027-06", "2027-07", "2027-08", "2027-09", "2027-10", "2027-11"].map((m, i) => ({ month: `${m}-01`, urun: 110000 + i * 9000, cesit: 380 + i * 6 })),
+      canli: { bugun: 1800, asof: new Date(Date.now() - 20 * 60_000).toISOString(), dun_ayni: 1640, dun: 4300, toplam: 67800, kalan: 141200, gunluk_gereken: 9413,
+        hiz7: 4400, hedef_ad: "Orta", yetisir: false, bugun_dahil: true, gecen_ay: { ay: "2027-10-01", rexven: 61000, degisim: 8.2 },
+        egri: Array.from({ length: 14 }, (_, d) => 3900 + ((d * 37) % 600)) },
       karar_verebilir: true,
     };
   }

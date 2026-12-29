@@ -1561,7 +1561,26 @@ export interface KatalogPayload {
   urunler: { cesit: number; top: { product_id: number; name: string | null; urun: number }[] };
   yeni: KatalogNew[];
   trend: { month: string; urun: number; cesit: number }[];
+  /** Yalnız bu ay: bugünün saatlik ürünü ve senaryoya kalan (mentor canlıyla aynı veri). */
+  canli: CompanyLive | null;
   karar_verebilir: boolean;
+}
+
+export interface CompanyLive {
+  bugun: number | null;
+  asof: string | null;
+  dun_ayni: number | null;
+  dun: number | null;
+  toplam: number;
+  kalan: number | null;
+  gunluk_gereken: number | null;
+  hiz7: number;
+  hedef_ad: string | null;
+  yetisir: boolean | null;
+  bugun_dahil: boolean;
+  gecen_ay: { ay: string; rexven: number; degisim: number | null } | null;
+  /** Son 14 kapanmış gün, eskiden yeniye. */
+  egri: number[];
 }
 
 export interface RecoPrimPayload {

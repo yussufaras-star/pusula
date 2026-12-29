@@ -2,9 +2,10 @@ import { useState } from "react";
 
 import { api, ApiError, usePolling } from "../api";
 import { day, levelsText, monthName, MonthPicker, rate, ScenarioBar, scenarioAdvice, thisMonth, usd } from "../components/ScenarioBar";
+import { Sparkline } from "../components/Sparkline";
 import { StatTile } from "../components/StatTile";
-import { int } from "../format";
-import type { KatalogNew, KatalogPayload } from "../types";
+import { int, num, type Tone } from "../format";
+import type { CompanyLive, KatalogNew, KatalogPayload } from "../types";
 
 const DURUM: Record<KatalogNew["durum"], string> = { aday: "Onay bekliyor", onayli: "Sayılıyor", red: "Sayılmaz" };
 const TUR: Record<string, string> = { tip: "Yeni ürün tipi", ulke: "Yeni ülkede yeni üretici" };
@@ -64,6 +65,55 @@ function NewRow({ r, canDecide, onDone }: { r: KatalogNew; canDecide: boolean; o
   );
 }
 
+const clockFmt = new Intl.DateTimeFormat("tr-TR", { hour: "2-digit", minute: "2-digit" });
+const signed = (v: number | null) => (v === null ? "—" : `%${v > 0 ? "+" : ""}${num(v)}`);
+const toneOf = (v: number | null): Tone => (v === null ? "neutral" : v > 0 ? "good" : v < 0 ? "critical" : "neutral");
+const pctOf = (a: number | null, b: number | null) => (a !== null && b ? Math.round(((a - b) / b) * 1000) / 10 : null);
+
+/** Bu ayın canlı satırı: bugün şu ana kadar, bugün dahil ay, bir üst senaryoya kalan, son 14 gün. */
+function LiveTiles({ c }: { c: CompanyLive }) {
+  const vsYesterday = pctOf(c.bugun, c.dun_ayni);
+  return (
+    <div className="tiles four">
+      <StatTile
+        label="Bugün şu ana kadar"
+        value={c.bugun !== null ? int(c.bugun) : "—"}
+        unit="ürün"
+        expected={c.asof ? (c.dun_ayni !== null ? `${clockFmt.format(new Date(c.asof))} · dün bu saatte ${int(c.dun_ayni)}` : clockFmt.format(new Date(c.asof))) : "saat başı gelir"}
+        tone={toneOf(vsYesterday)}
+        badge={vsYesterday !== null ? signed(vsYesterday) : undefined}
+      />
+      <StatTile
+        label="Rexven bu ay"
+        value={int(c.toplam)}
+        unit="ürün"
+        expected={c.gecen_ay ? `geçen ay aynı güne kadar ${int(c.gecen_ay.rexven)}` : c.bugun_dahil ? "bugün dahil" : "kapanmış günler"}
+        tone={toneOf(c.gecen_ay?.degisim ?? null)}
+        badge={c.gecen_ay?.degisim != null ? signed(c.gecen_ay.degisim) : undefined}
+      />
+      {c.kalan !== null ? (
+        <StatTile
+          label={`${c.hedef_ad} senaryoya kalan`}
+          value={int(c.kalan)}
+          unit="ürün"
+          expected={c.gunluk_gereken !== null ? `günde ${int(c.gunluk_gereken)} gerekiyor · son 7 gün ort. ${int(c.hiz7)}` : ""}
+          tone={c.yetisir === null ? "neutral" : c.yetisir ? "good" : "warning"}
+          badge={c.yetisir === null ? undefined : c.yetisir ? "hız yetiyor" : "hız yetmiyor"}
+        />
+      ) : (
+        <StatTile label="Günlük hız" value={int(c.hiz7)} unit="ürün" expected="son 7 günün ortalaması" />
+      )}
+      <div className="card tile">
+        <div className="label">Son {c.egri.length} gün</div>
+        <Sparkline values={c.egri} label={`Rexven son ${c.egri.length} gün ürün`} />
+        <div className="foot">
+          <span>dün {c.dun !== null ? int(c.dun) : "—"} ürün</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** İş geliştirme: unvan, prim (Rexven ürünü + yeni ürünler), katalog ve yeni ürün adayları. */
 export function KatalogPage() {
   const [month, setMonth] = useState(thisMonth);
@@ -76,7 +126,12 @@ export function KatalogPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>İş geliştirme</h1>
+          <h1>
+            İş geliştirme{" "}
+            {data?.canli?.asof && Date.now() - new Date(data.canli.asof).getTime() < 90 * 60_000 ? (
+              <span className="ml-pulse" title="Son saatin verisi" aria-label="canlı" />
+            ) : null}
+          </h1>
           <div className="sub">
             {data?.kisi ?? "Talha Kuz"} · {data?.unvan ?? "İş geliştirme"} · prim = Rexven'in toplam ürünü × senaryo oranı + yeni ürünlerin satışı ×
             0,10 $
@@ -95,6 +150,7 @@ export function KatalogPage() {
               {levelsText(t, data.oranlar, int, rate)}. {scenarioAdvice(t, closed, "ürün", int)}
             </p>
           )}
+          {data.canli ? <LiveTiles c={data.canli} /> : null}
           <div className="tiles four">
             <StatTile
               label={closed ? "Prim" : "Prim (ay sonu tahmini)"}
@@ -111,7 +167,7 @@ export function KatalogPage() {
               label="2 · Yeni ürünler"
               value={usd(closed ? data.parca2.prim : data.parca2.tahmin_prim)}
               expected={`${int(data.parca2.urun)} satış × ${rate(data.yeni_oran)}`}
-              title="Onaylı yeni ürünlerin satışı, kataloğa girdiği günden 12 ay"
+              title="Onaylı yeni ürünlerin satışı, kataloğa girdiği yılın sonuna kadar; katalog parçasından çıkarılır"
             />
             <StatTile label="Satılan ürün çeşidi" value={int(data.urunler.cesit)} expected={`veri ${day(data.veri_sonu)} sonuna kadar`} />
           </div>
