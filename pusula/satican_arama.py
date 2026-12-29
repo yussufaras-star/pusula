@@ -268,6 +268,16 @@ def _opening(row: dict[str, Any], at: datetime, address: str = "") -> str:
             "Rexven'i ve e-ticareti çok iyi biliyorum. Şu an e-ticarette ne durumdasınız?")
 
 
+def _agent_override(row: dict[str, Any], at: datetime, address: str, base_prompt: str) -> dict[str, Any]:
+    """Saf: açılış; ad düzgünse (satican_ad) açılış adla başlar, ajan görüşme boyunca adı bilir."""
+    agent: dict[str, Any] = {"first_message": _opening(row, at, address)}
+    if address:
+        agent["prompt"] = {"prompt": f"## Bu görüşme\nMüşterinin Zoho kaydındaki adı {address.split()[0]}; ona "
+                                     f"'{address}' diye hitap et, açılışta söyledin. Müşteri başka bir ad söylerse "
+                                     f"onu kullan.\n\n{base_prompt}"}
+    return agent
+
+
 def dispatch(now: datetime | None = None) -> dict[str, Any]:
     """Bekleyenleri ElevenLabs toplu aramasına planlı saatle gönderir; hat kapalıysa hiçbir şey yapmaz."""
     if not enabled():
@@ -276,7 +286,8 @@ def dispatch(now: datetime | None = None) -> dict[str, Any]:
     phone_id = os.environ.get("ELEVENLABS_SATICAN_PHONE_ID", "").strip()
     if not key or not phone_id:
         return {"gonderilen": 0, "neden": "ELEVENLABS_API_KEY / ELEVENLABS_SATICAN_PHONE_ID yok"}
-    from pusula.satican_ses import AGENT_ID
+    from pusula.satican_ad import address
+    from pusula.satican_ses import AGENT_ID, live_prompt
 
     at = next_slot(now or datetime.now(TZ))
     with connect() as conn:
@@ -287,13 +298,16 @@ def dispatch(now: datetime | None = None) -> dict[str, Any]:
         ).fetchall()
         if not rows:
             return {"gonderilen": 0}
+        names = {r["id"]: address(r.get("ad")) for r in rows}
+        base = live_prompt() if any(names.values()) else ""
         body = {
             "call_name": f"SatıCan {at:%d.%m %H:%M} ({len(rows)})",
             "agent_id": AGENT_ID, "agent_phone_number_id": phone_id,
             "scheduled_time_unix": int(at.timestamp()), "timezone": "Europe/Istanbul",
             "target_concurrency_limit": 2,
             "recipients": [{"id": str(r["id"]), "phone_number": r["telefon"], "conversation_initiation_client_data": {
-                "conversation_config_override": {"agent": {"first_message": _opening(r, at)}}}} for r in rows],
+                "conversation_config_override": {"agent": _agent_override(r, at, names[r["id"]], base)}}}
+                for r in rows],
         }
         resp = httpx.post(f"{API}/v1/convai/batch-calling/submit", headers={"xi-api-key": key}, json=body, timeout=60)
         ids = [r["id"] for r in rows]
