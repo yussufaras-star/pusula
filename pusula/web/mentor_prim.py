@@ -1,5 +1,5 @@
 """Mentorluk ve Re-Co primi API'leri: mentor canlı (/api/mentor-canli, Cliq'e gönder), mentor primi (/api/mentor-prim), mentor KPI'ları
-(/api/mentor-kpi), iş geliştirme (/api/katalog), Re-Co primi (/api/reco-prim)."""
+(/api/mentor-kpi), mentor verimliliği (/api/mentor-verim), iş geliştirme (/api/katalog), Re-Co primi (/api/reco-prim)."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from pusula import katalog, mentor_cliq
 from pusula.card_share import validate_png
 from pusula.mentor_kpi import ESIK, load_mentor_kpi
+from pusula import mentor_verim
 from pusula.mentor_prim import company_live, load_mentor_live, load_mentor_prim
 from pusula.panel_perms import KATALOG, MENTOR_CANLI, MENTOR_KPI, MENTOR_PRIM, RECO_PRIM, USERS
 from pusula.reco_prim import load_reco_prim
@@ -79,6 +80,17 @@ def mentor_kpi(esik: int = ESIK) -> Any:
         raise HTTPException(status_code=400, detail="Eşik 0–10.000 olmalı")
     today = datetime.now(_TZ).date()
     return cache.cached(("mentor-kpi", esik, today.isoformat()), TTL, lambda: jsonable_encoder(load_mentor_kpi(today, esik)))
+
+
+@router.get("/api/mentor-verim", dependencies=[Depends(need(MENTOR_KPI))])
+def mentor_verim_view(esik: int = mentor_verim.ESIK) -> Any:
+    """Mentor verimliliği (prime bağlı değil): aktif müşteri oranı, müşteri başı ürün, görüşme, mail, süre, kapsama."""
+    if esik not in mentor_verim.ESIKLER:
+        raise HTTPException(status_code=400, detail=f"Eşik {', '.join(map(str, mentor_verim.ESIKLER))} olmalı")
+    now = datetime.now(_TZ)
+    return cache.cached(
+        ("mentor-verim", esik, now.strftime("%Y-%m-%d %H")), TTL, lambda: jsonable_encoder(mentor_verim.load_mentor_verim(now, esik))
+    )
 
 
 @router.get("/api/katalog")

@@ -1530,6 +1530,65 @@ export interface MentorKpiPayload {
   mentors: MentorKpiRow[];
 }
 
+// --- Mentor verimliliği (/api/mentor-verim) ---
+export interface MentorVerimStats {
+  ucretli: number;
+  olculen: number;
+  olculemeyen: number;
+  aktif: number;
+  aktif_oran: number | null;
+  urun: number;
+  urun_musteri: number | null;
+  gorusme: number;
+  gelmedi: number;
+  gorusme_saat: number;
+  gorusme_musteri: number | null;
+  mail_giden: number;
+  mail_gelen: number;
+  mail_saat: number;
+  mail_musteri: number | null;
+  toplam_saat: number;
+  dk_musteri: number | null;
+  kapsanan: number;
+  kapsama: number | null;
+}
+
+export interface DurationStats {
+  adet: number;
+  ortanca: number | null;
+  ortalama: number | null;
+  bir_gun: number;
+  uc_gun: number;
+  yedi_gun: number;
+}
+
+export interface FirstMeeting extends DurationStats {
+  devir: number;
+  bekleyen: number;
+  geciken: number;
+}
+
+export interface MentorVerimPayload {
+  available: boolean;
+  esik: number;
+  esikler: number[];
+  gun: number;
+  baslangic: string;
+  bitis: string;
+  urun_gunu: string | null;
+  temas_senkron: string | null;
+  mail_dk: { giden: number; gelen: number };
+  ekip: MentorVerimStats & { ilk_gorusme: FirstMeeting };
+  mentors: (MentorVerimStats & { rep_id: string; name: string; ilk_gorusme: FirstMeeting })[];
+  devir_gun: number;
+  onboarding: DurationStats & {
+    satis: number;
+    aylik: { ay: string; adet: number; ortanca: number }[];
+    bekleyen: number;
+    bekleyen_durum: { durum: string; adet: number; en_eski_gun: number }[];
+  };
+}
+
 export interface KatalogNew {
   product_id: number;
   name: string | null;
