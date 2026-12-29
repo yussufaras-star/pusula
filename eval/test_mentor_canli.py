@@ -1,7 +1,7 @@
 from datetime import date, datetime
 
 from pusula.mentor_cliq import group_text, morning_text
-from pusula.mentor_kpi import call_list, rollup, trend_days
+from pusula.mentor_kpi import NO_MENTOR, churn_events, mentor_churn, trend_days
 from pusula.mentor_prim import TOTAL, live_pace, mentor_trend, snapshot_pair
 
 
@@ -37,17 +37,17 @@ def test_live_pace_top_level():
     assert live_pace({"sonraki": None}, live_total=1, elapsed=1, days=31, hiz7=1)["kalan"] is None
 
 
-def test_call_list_renewals_first_and_unique():
-    rows = [
-        ("s1", "Bitecek", "Can", "Can", "Premium", "Premium", 10, 10, date(2027, 1, 10)),
-        ("s2", "Düşen", "Can", "Can", "Premium", "Freemium", 5, 6, None),
-        ("s3", "Durgun", "Can", "Can", "Plus", "Plus", 3, 3, date(2027, 6, 1)),
-    ]
-    k = rollup(rows, ["Can"], limit=30, today=date(2027, 1, 1))["Can"]
-    calls = call_list(k)
-    assert [c["store_id"] for c in calls] == ["s1", "s2", "s3"]
-    assert calls[0]["neden"] == "Premium, abonelik bitişi 10 Ocak"
-    assert calls[1]["tur"] == "dusen"
+def test_mentor_churn_official_definition():
+    # Can: biri yeniledi (Re-Co vadeden önce), biri bıraktı (ücretsiz paket, hâlâ satışı var); Eva mentorsuz.
+    contacts = {
+        "c1": {"sales": [(date(2025, 10, 10), "Rexven-Premium"), (date(2026, 10, 1), "Re-Co-Premium")], "pre": None, "paket": "Premium"},
+        "c2": {"sales": [(date(2025, 11, 5), "Rexven-Premium")], "pre": None, "paket": "Freemium", "son1": 120, "free_since": None},
+        "c3": {"sales": [(date(2025, 10, 20), "Rexven-Plus")], "pre": None, "paket": "Inactive", "son1": 0, "free_since": None},
+    }
+    by = churn_events(contacts, {"c1": "Can", "c2": "Can"}, date(2026, 12, 29))
+    can = mentor_churn(by["Can"], date(2026, 12, 29))
+    assert (can["vadesi_dolan"], can["yeniledi"], can["kaybedildi"], can["ucretsiz"], can["churn"]) == (2, 1, 1, 1, 50.0)
+    assert mentor_churn(by[NO_MENTOR], date(2026, 12, 29))["tamamen"] == 1
 
 
 def test_trend_days_weekly_oldest_first():
@@ -73,17 +73,18 @@ def test_group_text():
     assert "Haftanın yükseleni: **Can Ak** (%+12,5)" in text
 
 
-def test_morning_text_lists_calls_with_limit():
+def test_morning_text_with_churn():
     d = _live()
-    calls = [{"store_id": str(i), "name": f"M{i}", "neden": "x"} for i in range(10)]
-    text = morning_text(d["mentors"][0], d, calls, date(2027, 1, 19))
+    ch = {"vadesi_dolan": 17, "yeniledi": 13, "kaybedildi": 4, "ucretsiz": 4, "tamamen": 0, "churn": 23.5, "tam_churn": 0.0, "yaklasan": 9}
+    text = morning_text(d["mentors"][0], d, ch, date(2027, 1, 19), {"bas": date(2026, 10, 1), "bit": date(2026, 12, 1)})
     assert text.startswith("**Günaydın Can · 19 Ocak özeti**")
     assert "Orta senaryoya çıkarsa 360 $ olur" in text
-    assert "**Bugün aranacaklar (10)**" in text and "… ve 2 mağaza daha" in text
+    assert "Müşterilerin (Ekim–Aralık 2026): aboneliği dolan 17 müşterinin 13 tanesi yeniledi, 4 tanesi bıraktı (churn %23,5)." in text
+    assert "60 günde 9 müşterinin" in text and "aran" not in text.lower()
 
 
 def test_morning_text_before_scenarios():
     d = _live()
     d["team"]["hedef"] = None
-    text = morning_text({**d["mentors"][0], "tahmin_prim": None}, d, [], date(2026, 12, 29))
-    assert "Tahmini primin" not in text and "Bugün aranacak acil mağaza yok." in text
+    text = morning_text({**d["mentors"][0], "tahmin_prim": None}, d, None, date(2026, 12, 29))
+    assert "Tahmini primin" not in text and "Müşterilerin" not in text

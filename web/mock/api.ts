@@ -594,19 +594,17 @@ export function mockApi(method: string, url: string): unknown {
       store_id: `s${i}`, name: `Örnek Mağaza Uzun Adlı Satıcı ${i}`, paket, eski_paket: eski, siparis, abonelik_bit: "2027-06-03" });
     const mentors = ["Mert Mentor", "Selin Yol", "Can Rehber", "Ada Koç", "Ege Usta", "Nil Destek"].map((name, i) => ({
       rep_id: `m${i}`, name, magaza: 330 - i * 40, ucretli: 270 - i * 35, baslangic_ucretli: 275 - i * 35, siparis: 22000 - i * 3000,
-      siparissiz: 40 - i * 4, yukselen: 3, churn: 2.5 + i, esik_alti_sayi: 90 - i * 10, dusen_sayi: 7 - i, urun: 10500 - i * 1500,
+      siparissiz: 40 - i * 4, yukselen: 3, esik_alti_sayi: 90 - i * 10, dusen_sayi: 7 - i, urun: 10500 - i * 1500,
       urun_magaza: 31.8, esik_alti: [store(1, "Premium", 0), store(2, "Elite", 12)], dusen: [store(3, "Freemium", 4)],
-      bitiyor_sayi: 6 - i,
-      aranacak: [
-        { store_id: "s9", name: "Örnek Mağaza Uzun Adlı Satıcı 9", paket: "Premium", tur: "bitiyor", neden: "Premium, abonelik bitişi 3 Ocak" },
-        { store_id: "s3", name: "Örnek Mağaza Uzun Adlı Satıcı 3", paket: "Freemium", tur: "dusen", neden: "Premium → Freemium: ücretsize düştü" },
-        { store_id: "s1", name: "Örnek Mağaza Uzun Adlı Satıcı 1", paket: "Premium", tur: "siparissiz", neden: "Premium, dönemde hiç sipariş yok" },
-      ].slice(0, 3 - (i % 3)),
+      churn: { vadesi_dolan: 20 - i * 3, yeniledi: 14 - i * 2, kaybedildi: 6 - i, ucretsiz: 5 - i, tamamen: 1, churn: [30, 35, 28.6, 45.5, 50, 25][i], tam_churn: 5, yaklasan: 12 - i },
       trend: ["2026-12-14", "2026-12-21", "2026-12-28"].map((day, w) => ({ day, ucretli: 270 - i * 35 + (i % 2 ? -w * 3 : w * 2) })),
     }));
     return {
       available: true, baslangic: "2026-12-09", bitis: "2026-12-28", gun: 19, esik: 30, esik_donem: 20.4, esikler: [0, 30, 100], urun_ayi: "2026-12-01",
-      ekip: { magaza: 1410, ucretli: 1095, esik_alti: 390, siparissiz: 160, dusen: 27, yukselen: 18, churn: 2.4, urun: 47000, bitiyor: 21, aranacak: 12 }, yenileme_gun: 14, mentors,
+      ekip: { magaza: 1410, ucretli: 1095, esik_alti: 390, siparissiz: 160, dusen: 27, yukselen: 18, urun: 47000,
+        churn: { vadesi_dolan: 84, yeniledi: 57, kaybedildi: 27, ucretsiz: 22, tamamen: 5, churn: 32.1, tam_churn: 6, yaklasan: 41 },
+        mentorsuz_churn: { vadesi_dolan: 60, yeniledi: 14, kaybedildi: 46, ucretsiz: 1, tamamen: 45, churn: 76.7, tam_churn: 75, yaklasan: 9 } },
+      churn_donem: { bas: "2026-10-01", bit: "2026-11-01" }, mentors,
     };
   }
   if (path === "/api/katalog") {

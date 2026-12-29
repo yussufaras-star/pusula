@@ -226,7 +226,7 @@ export function MentorLivePage() {
                   </table>
                 </div>
                 <p className="muted fn-note">
-                  {DATA_NOTE} Her mentora sabah özeti (dünün ürünü, prim tahmini, bugün aranacak mağazalar) Cliq'ten kendiliğinden gider;
+                  {DATA_NOTE} Her mentora sabah özeti (dünün ürünü, prim tahmini, müşterilerinin churn'ü) Cliq'ten kendiliğinden gider;
                   gruba özet yalnız bu sayfadaki düğmeyle.
                 </p>
               </div>
