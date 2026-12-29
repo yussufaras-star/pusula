@@ -106,6 +106,17 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - run: python -m pusula.satican_ses
 
+  # Mentor sabah özeti: yerel iş 09:00'da dünü yazar; 11:20 bilgisayar geç açıldıysa ikinci deneme
+  # (gönderilmişse iş kendisi atlar).
+  mentor-sabah:
+    runs-on: ubuntu-latest
+    timeout-minutes: 160
+    steps:
+      - uses: actions/checkout@v4
+      - run: . scripts/gun_saati.sh && tetikle "09:20" mentor-sabah.yml 30
+      - if: ${{ !cancelled() }}
+        run: . scripts/gun_saati.sh && tetikle "11:20" mentor-sabah.yml 30
+
   kart-1230:
     runs-on: ubuntu-latest
     timeout-minutes: 350

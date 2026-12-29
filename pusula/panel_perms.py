@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 # Satış operasyonu kısımları: müşteri edinme (satış ekibi), Re-Co (yenileme: Nihat, Burcu),
-# mentorluk (mentorlar, iş geliştirme) ve SatıCan. Anahtarların hepsi "satis/".
+# mentorluk (mentorlar), iş geliştirme ve SatıCan. Anahtarların hepsi "satis/".
 SALES_TABS = (
     "genel", "canli", "karsilastir", "pano", "raporlar", "gorusmeler", "ceo", "elde-tutma", "elde-gorusmeler", "elde-mail",
     "reco-prim", "satican", "satican-gorus", "satican-arama", "mentor-canli", "mentor-prim", "mentor-kpi", "katalog",
@@ -40,7 +40,7 @@ SATICAN = "satis/satican"
 SATICAN_TALK = "satis/satican-gorus"
 # SatıCan'ın giden aramaları (operasyon): arama listesi, etiketle toplu arama. Yönetici yetkisiyle.
 SATICAN_CALLS = "satis/satican-arama"
-# Mentorluk: canlı ürün, mentor primi, mentor KPI'ları, iş geliştirme. Re-Co primi.
+# Mentorluk: canlı ürün, mentor primi, mentor KPI'ları ve aranacaklar. İş geliştirme (Talha). Re-Co primi.
 # Yönetici yetkisiyle; Katalog sekmesi Talha'ya ayrıca açılabilir (yeni ürün kararını tam yetkili verir).
 MENTOR_CANLI = "satis/mentor-canli"
 MENTOR_PRIM = "satis/mentor-prim"

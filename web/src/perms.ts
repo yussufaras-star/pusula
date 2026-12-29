@@ -30,12 +30,13 @@ export const GROUP_LABEL: Record<FinanceGroup, string> = {
   diger: "Diğer",
 };
 
-export type SalesPart = "edinme" | "reco" | "mentorluk" | "satican";
+export type SalesPart = "edinme" | "reco" | "mentorluk" | "isgel" | "satican";
 
 export const PART_LABEL: Record<SalesPart, string> = {
   edinme: "Müşteri edinme",
   reco: "Re-Co",
   mentorluk: "Mentorluk",
+  isgel: "İş geliştirme",
   satican: "Yapay zekâ satışçı",
 };
 
@@ -46,7 +47,7 @@ export const PART_PARENT: Partial<Record<SalesPart, string>> = {
 };
 
 // Menüde sıra; temsilci yalnız edinmeyi görür.
-export const PARTS: SalesPart[] = ["edinme", "reco", "mentorluk", "satican"];
+export const PARTS: SalesPart[] = ["edinme", "reco", "mentorluk", "isgel", "satican"];
 
 export const AREA_LABEL: Record<Area, string> = {
   satis: "Satış operasyonu",
@@ -74,11 +75,12 @@ export const TABS: Record<Area, TabDef[]> = {
     },
     { key: "satis/reco-prim", route: "reco-prim", label: "Re-Co primi", nav: "Prim", part: "reco" },
     { key: "satis/elde-mail", route: "elde-mail", label: "Re-Co toplu mail", nav: "Toplu mail", part: "reco" },
-    // Mentorluk: mentorların mağazaları, primleri, KPI'ları; iş geliştirme.
+    // Mentorluk: mentorların canlı ürünü, primleri, KPI'ları ve aranacak mağazaları.
     { key: "satis/mentor-canli", route: "mentor-canli", label: "Mentor canlı", nav: "Canlı", part: "mentorluk" },
     { key: "satis/mentor-prim", route: "mentor-prim", label: "Mentor primi", nav: "Prim", part: "mentorluk" },
-    { key: "satis/mentor-kpi", route: "mentor-kpi", label: "Mentor KPI", nav: "KPI", part: "mentorluk" },
-    { key: "satis/katalog", route: "katalog", label: "İş geliştirme", nav: "İş geliştirme", part: "mentorluk" },
+    { key: "satis/mentor-kpi", route: "mentor-kpi", label: "Mentor KPI ve aranacaklar", nav: "KPI ve aranacaklar", part: "mentorluk" },
+    // İş geliştirme (Talha): katalog, yeni ürünler, prim; mentorluk değil, ayrı kısım.
+    { key: "satis/katalog", route: "katalog", label: "İş geliştirme", nav: "Prim ve katalog", part: "isgel" },
     // Yapay zekâ satışçı: en sık kullanılan görüşme önce; yönetim sayfası menüde "Gelişim".
     { key: "satis/satican-gorus", route: "satican-gorus", label: "SatıCan'la Görüş", part: "satican" },
     { key: "satis/satican-arama", route: "satican-arama", label: "SatıCan · Aramalar", nav: "Aramalar", part: "satican" },

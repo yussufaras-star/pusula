@@ -11,7 +11,9 @@ Kural (yönetici, 27–28 Aralık 2026):
   İyi 0,04 $.
 - Prim = mentorun o ayki ürünü × oran. Alt sınır ve tavan yok.
 - Tahmin: verinin olduğu son güne kadarki günlük hız × ayın gün sayısı.
-- Mesaj Pusula'dan gitmez: mentor grubuna özet yerel işten, yalnız yönetici isteyince.
+- Canlı: yerel iş mesai saatlerinde her saat bugünün o ana kadarki ürününü yazar (mentor_urun_saatlik,
+  gün içi birikimli toplam); kapanmış günler yine sabahki iş ile mentor_urun_gunluk'a.
+- Mesajlar pusula.mentor_cliq: mentor grubuna özet yalnız yönetici panelden gönderince; kişiye sabah özeti.
 İş geliştirme primi pusula.katalog, Re-Co primi pusula.reco_prim.
 """
 
@@ -41,6 +43,14 @@ CREATE TABLE IF NOT EXISTS mentor_urun_gunluk (
     PRIMARY KEY (org_id, day, owner)
 );
 ALTER TABLE mentor_urun_gunluk ENABLE ROW LEVEL SECURITY;
+CREATE TABLE IF NOT EXISTS mentor_urun_saatlik (
+    org_id  text NOT NULL DEFAULT 'rexven',
+    at      timestamptz NOT NULL,
+    owner   text NOT NULL,
+    urun    integer NOT NULL,
+    PRIMARY KEY (org_id, at, owner)
+);
+ALTER TABLE mentor_urun_saatlik ENABLE ROW LEVEL SECURITY;
 """
 # mentor_urun_gunluk.owner: mentorun adı (reps.full_name) ya da Rexven toplamı.
 TOTAL = "*"
@@ -55,8 +65,12 @@ SENARYO: dict[str, tuple[int, int, int]] = {
 ORAN = (0.01, 0.02, 0.03, 0.04)
 # Kademe adları alttan üste; üç oranlı senaryoda (Re-Co) Çok kötü yok.
 AD = ("Çok kötü", "Kötü", "Orta", "İyi")
-# Canlı sekmesinde günlük tablo.
+# Canlı sekmesinde günlük tablo ve mentor eğrisi.
 LIVE_DAYS = 14
+# Haftanın yükselen mentoru: önceki 7 günde en az bu kadar ürünü olan (küçük sayıda yüzde yanıltır).
+RISER_MIN = 50
+# Dünkü anlık görüntü bugünkünden en çok bu kadar sonra alınmış olabilir (saat başı iş birkaç dakika kayar).
+SNAPSHOT_SLACK = timedelta(minutes=15)
 
 
 def ensure_schema(conn: Any) -> None:
@@ -261,3 +275,113 @@ def extra_prims(month: date, now: datetime, asof: date | None = None) -> list[di
         if row.get("kisi") and row.get("prim") is not None:
             out.append({"name": row["kisi"], "rol": row["unvan"], "dayanak": row["dayanak"], "prim": row["prim"], "currency": row["currency"]})
     return out
+
+
+def snapshot_pair(rows: list[tuple[datetime, str, int]], today: date) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Saf: bugünün son anlık görüntüsü ve dünün aynı saatteki (ya da hemen öncesindeki) görüntüsü.
+    rows: (an, sahip, gün içi birikimli ürün); an İstanbul saatinde."""
+    by_at: dict[datetime, dict[str, int]] = defaultdict(dict)
+    for at, owner, urun in rows:
+        by_at[at][str(owner)] = int(urun)
+
+    def snap(at: datetime) -> dict[str, Any]:
+        v = by_at[at]
+        return {"asof": at, "rexven": v.get(TOTAL, 0), "mentorlar": {k: n for k, n in v.items() if k != TOTAL}}
+
+    todays = [at for at in by_at if at.date() == today]
+    if not todays:
+        return None, None
+    latest = max(todays)
+    same = latest - timedelta(days=1)
+    earlier = [at for at in by_at if at.date() == same.date() and at <= same + SNAPSHOT_SLACK]
+    return snap(latest), (snap(max(earlier)) if earlier else None)
+
+
+def pct_change(new: float, old: float) -> float | None:
+    return round((new - old) / old * 100, 1) if old else None
+
+
+def mentor_trend(days_desc: list[dict[str, Any]], name: str) -> dict[str, Any]:
+    """Saf: kapanmış son günlerden mentorun dünü, son 7 günü, önceki 7 günü ve 14 günlük eğrisi (eskiden yeniye)."""
+    vals = [int(g["mentorlar"].get(name, 0)) for g in days_desc]
+    son7, onceki7 = sum(vals[:7]), sum(vals[7:14])
+    return {
+        "dun": vals[0] if vals else 0,
+        "son7": son7,
+        "onceki7": onceki7,
+        "degisim7": pct_change(son7, onceki7) if len(vals) >= 14 else None,
+        "egri": list(reversed(vals[:LIVE_DAYS])),
+    }
+
+
+def live_pace(team: dict[str, Any], *, live_total: int, elapsed: int, days: int, hiz7: float) -> dict[str, Any]:
+    """Saf: bugün dahil toplamla bir üst senaryoya kalan ve kalan günlerde (bugün dahil) gereken günlük hız."""
+    out: dict[str, Any] = {"toplam": live_total, "hiz7": round(hiz7), "kalan": None, "gunluk_gereken": None, "hedef_ad": None, "yetisir": None}
+    nxt = team.get("sonraki")
+    if not nxt:
+        return out
+    kalan = max(nxt["esik"] - live_total, 0)
+    gun = days - elapsed  # bugün ve sonrası
+    need = kalan / gun if gun > 0 else None
+    out.update(
+        kalan=kalan,
+        hedef_ad=nxt["ad"],
+        gunluk_gereken=round(need) if need is not None else None,
+        yetisir=(hiz7 >= need) if need is not None and hiz7 else None,
+    )
+    return out
+
+
+def load_mentor_live(now: datetime) -> dict[str, Any]:
+    """Canlı: ayın kapanmış günleri + bugünün saatlik görüntüsü, dünle ve geçen ayla kıyas, mentor eğrileri."""
+    today = now.date()
+    first = today.replace(day=1)
+    base = load_mentor_prim(first, now)
+    org = get_org_id()
+    elapsed, days = base["gecen_gun"], base["ay_gunu"]
+    prev_first = (first - timedelta(days=1)).replace(day=1)
+    with connect() as conn:
+        ensure_schema(conn)
+        snaps = conn.execute(
+            "SELECT at AT TIME ZONE 'Europe/Istanbul', owner, urun FROM mentor_urun_saatlik WHERE org_id = %s AND at >= %s",
+            (org, datetime.combine(today - timedelta(days=1), datetime.min.time(), tzinfo=now.tzinfo)),
+        ).fetchall()
+        # Geçen ay aynı güne kadar (ayın gün sayısı farklıysa son güne kadar).
+        prev_until = prev_first.replace(day=min(max(elapsed, 1), month_days(prev_first)))
+        _, prev = month_units(conn, prev_first, prev_until) if elapsed else (None, {})
+    bugun, dun_ayni = snapshot_pair([(r[0], r[1], r[2]) for r in snaps], today)
+    # Bugün aya ancak dün kapanmışsa eklenir (arada eksik gün varsa toplam yanıltır).
+    contiguous = bool(base["veri_sonu"]) and date.fromisoformat(base["veri_sonu"]) == today - timedelta(days=1) or (today.day == 1)
+    t = base["team"]
+    today_total = bugun["rexven"] if bugun and contiguous else 0
+    closed = base["gunler"][:7]
+    hiz7 = sum(g["rexven"] for g in closed) / len(closed) if closed else 0.0
+    canli = live_pace(t, live_total=t["toplam"] + today_total, elapsed=elapsed, days=days, hiz7=hiz7)
+    canli["bugun_dahil"] = bool(today_total)
+    mentors = []
+    for m in base["mentors"]:
+        name = m["name"]
+        tr = mentor_trend(base["gunler"], name)
+        gecen = prev.get(name, 0) if elapsed else None
+        mentors.append(
+            {
+                **m,
+                **tr,
+                "bugun": (bugun or {}).get("mentorlar", {}).get(name) if bugun else None,
+                "dun_ayni": (dun_ayni or {}).get("mentorlar", {}).get(name) if dun_ayni else None,
+                "gecen_ay": gecen,
+                "gecen_ay_degisim": pct_change(m["urun"], gecen) if gecen else None,
+            }
+        )
+    risers = [m for m in mentors if m["degisim7"] is not None and m["onceki7"] >= RISER_MIN]
+    top = max(risers, key=lambda m: m["degisim7"], default=None)
+    prev_total = prev.get(TOTAL, 0) if elapsed else 0
+    return {
+        **base,
+        "bugun": bugun,
+        "dun_ayni": dun_ayni,
+        "canli": canli,
+        "gecen_ay": {"ay": prev_first, "rexven": prev_total, "degisim": pct_change(t["toplam"], prev_total)} if prev_total else None,
+        "yukselen": top["name"] if top and top["degisim7"] > 0 else None,
+        "mentors": mentors,
+    }

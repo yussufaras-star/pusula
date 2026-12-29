@@ -1428,6 +1428,52 @@ export interface MentorPrimPayload {
   gunler: { day: string; rexven: number; mentorlar: Record<string, number> }[];
 }
 
+// --- Mentor canlı (/api/mentor-canli) ---
+
+export interface MentorSnapshot {
+  asof: string;
+  rexven: number;
+  mentorlar: Record<string, number>;
+}
+
+export interface MentorLiveRow extends MentorPrimRow {
+  dun: number;
+  son7: number;
+  onceki7: number;
+  degisim7: number | null;
+  /** Son 14 kapanmış gün, eskiden yeniye. */
+  egri: number[];
+  bugun: number | null;
+  dun_ayni: number | null;
+  gecen_ay: number | null;
+  gecen_ay_degisim: number | null;
+}
+
+export interface MentorLivePayload extends Omit<MentorPrimPayload, "mentors"> {
+  bugun: MentorSnapshot | null;
+  dun_ayni: MentorSnapshot | null;
+  canli: {
+    toplam: number;
+    hiz7: number;
+    kalan: number | null;
+    gunluk_gereken: number | null;
+    hedef_ad: string | null;
+    yetisir: boolean | null;
+    bugun_dahil: boolean;
+  };
+  gecen_ay: { ay: string; rexven: number; degisim: number | null } | null;
+  yukselen: string | null;
+  mentors: MentorLiveRow[];
+}
+
+export interface KpiCall {
+  store_id: string;
+  name: string | null;
+  paket: string | null;
+  tur: "bitiyor" | "dusen" | "siparissiz";
+  neden: string;
+}
+
 export interface KpiStore {
   store_id: string;
   name: string | null;
@@ -1453,6 +1499,9 @@ export interface MentorKpiRow {
   urun_magaza: number | null;
   esik_alti: KpiStore[];
   dusen: KpiStore[];
+  bitiyor_sayi: number;
+  aranacak: KpiCall[];
+  trend: { day: string; ucretli: number }[];
 }
 
 export interface MentorKpiPayload {
@@ -1464,7 +1513,19 @@ export interface MentorKpiPayload {
   esik_donem?: number;
   esikler: number[];
   urun_ayi?: string;
-  ekip?: { magaza: number; ucretli: number; esik_alti: number; siparissiz: number; dusen: number; yukselen: number; churn: number | null; urun: number };
+  ekip?: {
+    magaza: number;
+    ucretli: number;
+    esik_alti: number;
+    siparissiz: number;
+    dusen: number;
+    yukselen: number;
+    churn: number | null;
+    urun: number;
+    bitiyor: number;
+    aranacak: number;
+  };
+  yenileme_gun?: number;
   mentors: MentorKpiRow[];
 }
 

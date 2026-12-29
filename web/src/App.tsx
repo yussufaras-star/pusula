@@ -14,7 +14,8 @@ import { LoginPage } from "./pages/Login";
 import { MailPage } from "./pages/Mail";
 import { KatalogPage } from "./pages/Katalog";
 import { MentorKpiPage } from "./pages/MentorKpi";
-import { MentorLivePage, MentorPrimPage } from "./pages/MentorPrim";
+import { MentorLivePage } from "./pages/MentorLive";
+import { MentorPrimPage } from "./pages/MentorPrim";
 import { RecoPrimPage } from "./pages/RecoPrim";
 import { ReportsPage } from "./pages/Reports";
 import { RetentionPage } from "./pages/Retention";
@@ -82,7 +83,7 @@ function readOpenGroups(): Record<string, boolean> {
 
 function permsOf(me: Me): Set<string> {
   if (me.perms) return new Set(me.perms);
-  const sales = TABS.satis.filter((t) => me.role === "admin" || (t.key !== "satis/ceo" && t.key !== "satis/genel" && t.part !== "reco" && t.part !== "mentorluk" && t.part !== "satican")).map((t) => t.key);
+  const sales = TABS.satis.filter((t) => me.role === "admin" || (t.key !== "satis/ceo" && t.key !== "satis/genel" && t.part !== "reco" && t.part !== "mentorluk" && t.part !== "isgel" && t.part !== "satican")).map((t) => t.key);
   const finance = me.finance ? TABS.finans.map((t) => t.key) : [];
   return new Set([...sales, ...finance, ...(me.role === "admin" ? [USERS_KEY] : [])]);
 }

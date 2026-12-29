@@ -8,6 +8,9 @@ güncellenir; dönemdeki sipariş iki günün farkı.
 - Eşik altı: bugün ücretli olup dönemde eşikten az sipariş alan mağaza (eşik 28 gün için yazılır,
   kısa pencerede gün payıyla küçülür). Siparişsiz: hiç sipariş almayan ücretli mağaza.
 - Ürün: bu ay mentorun mağazalarından çıkan Rexven ürünü (pusula.mentor_prim, yerel işin toplamı).
+- Aranacaklar: mentorun bugün arayacağı mağazalar, sebebiyle: aboneliği 14 gün içinde biten ücretli,
+  dönemde ücretsize düşen (geri kazan), dönemde hiç sipariş almayan ücretli. Aynı mağaza bir kez.
+- Gidişat: mentor başına ücretli mağaza sayısı haftalık (kaydın ilk gününden bugüne).
 """
 
 from __future__ import annotations
@@ -23,6 +26,8 @@ PAID = frozenset({"Premium", "Elite", "Plus"})
 WINDOW = 28
 ESIK = 30  # 28 günde sipariş, günde ~1
 ESIKLER = (0, 30, 100)
+RENEW_DAYS = 14  # aboneliği bu kadar gün içinde biten ücretli mağaza aranır
+AY = ("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık")
 
 ROWS_SQL = """
 SELECT b.store_id, s.name, a.owner_name, b.owner_name, a.paket, b.paket, a.orders, b.orders, s.abonelik_bit
@@ -42,11 +47,11 @@ def scaled(esik: int, days: int) -> float:
     return esik * min(days, WINDOW) / WINDOW
 
 
-def rollup(rows: list[tuple[Any, ...]], names: list[str], limit: float) -> dict[str, dict[str, Any]]:
+def rollup(rows: list[tuple[Any, ...]], names: list[str], limit: float, today: date | None = None) -> dict[str, dict[str, Any]]:
     """Saf: mağaza satırları (store_id, ad, eski sahip, sahip, eski paket, paket, eski sipariş, sipariş,
-    abonelik bitişi) → mentor başına KPI ve mağaza listeleri."""
+    abonelik bitişi) → mentor başına KPI ve mağaza listeleri. today verilirse aboneliği yakında bitenler."""
     out = {
-        n: {"magaza": 0, "ucretli": 0, "baslangic_ucretli": 0, "siparis": 0, "esik_alti": [], "siparissiz": 0, "dusen": [], "yukselen": 0}
+        n: {"magaza": 0, "ucretli": 0, "baslangic_ucretli": 0, "siparis": 0, "esik_alti": [], "siparissiz": 0, "dusen": [], "yukselen": 0, "bitiyor": []}
         for n in names
     }
     for store_id, name, old_owner, owner, old_paket, paket, old_orders, orders, bitis in rows:
@@ -58,6 +63,8 @@ def rollup(rows: list[tuple[Any, ...]], names: list[str], limit: float) -> dict[
             m["siparis"] += grew or 0
             if paid(paket):
                 m["ucretli"] += 1
+                if today and bitis and today <= bitis <= today + timedelta(days=RENEW_DAYS):
+                    m["bitiyor"].append(store)
                 if grew is not None and grew < limit:
                     m["esik_alti"].append(store)
                     if grew == 0:
@@ -72,7 +79,54 @@ def rollup(rows: list[tuple[Any, ...]], names: list[str], limit: float) -> dict[
     for m in out.values():
         m["churn"] = round(len(m["dusen"]) / m["baslangic_ucretli"] * 100, 1) if m["baslangic_ucretli"] else None
         m["esik_alti"].sort(key=lambda s: (s["siparis"], s["name"] or ""))
+        m["bitiyor"].sort(key=lambda s: (s["abonelik_bit"], s["name"] or ""))
     return out
+
+
+def day_name(d: date) -> str:
+    return f"{d.day} {AY[d.month - 1]}"
+
+
+def call_list(k: dict[str, Any]) -> list[dict[str, Any]]:
+    """Saf: mentorun arayacağı mağazalar, önem sırasıyla; aynı mağaza ilk sebebiyle bir kez."""
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def add(store: dict[str, Any], tur: str, neden: str) -> None:
+        if store["store_id"] not in seen:
+            seen.add(store["store_id"])
+            out.append({"store_id": store["store_id"], "name": store["name"], "paket": store["paket"], "tur": tur, "neden": neden})
+
+    for s in k["bitiyor"]:
+        add(s, "bitiyor", f"{s['paket']}, abonelik bitişi {day_name(s['abonelik_bit'])}")
+    for s in k["dusen"]:
+        add(s, "dusen", f"{s['eski_paket']} → {s['paket'] or 'paketsiz'}: ücretsize düştü")
+    for s in k["esik_alti"]:
+        if s["siparis"] == 0:
+            add(s, "siparissiz", f"{s['paket']}, dönemde hiç sipariş yok")
+    return out
+
+
+def trend_days(first: date, last: date) -> list[date]:
+    """Saf: son günden geriye haftalık örnek günler (eskiden yeniye), ilk kayıt günü dahil değilse en eski hafta."""
+    out, d = [], last
+    while d >= first:
+        out.append(d)
+        d -= timedelta(days=7)
+    return list(reversed(out))
+
+
+def paid_trend(conn: Any, org: str, days: list[date], names: list[str]) -> dict[str, list[dict[str, Any]]]:
+    """Mentor başına örnek günlerde ücretli mağaza sayısı."""
+    rows = conn.execute(
+        """
+        SELECT day, owner_name, count(*) FILTER (WHERE paket = ANY(%s))::int
+        FROM crm_store_daily WHERE org_id = %s AND day = ANY(%s) AND owner_name = ANY(%s) GROUP BY 1, 2
+        """,
+        (sorted(PAID), org, days, names),
+    ).fetchall()
+    got = {(r[0], r[1]): r[2] for r in rows}
+    return {n: [{"day": d, "ucretli": got.get((d, n), 0)} for d in days] for n in names}
 
 
 def load_mentor_kpi(today: date, esik: int = ESIK) -> dict[str, Any]:
@@ -87,10 +141,11 @@ def load_mentor_kpi(today: date, esik: int = ESIK) -> dict[str, Any]:
         rows = conn.execute(ROWS_SQL, {"org": org, "start": start, "end": end}).fetchall()
         first = today.replace(day=1)
         _, units = month_units(conn, first, today)
-    names = [n for n, _ in mentors.values()]
+        names = [n for n, _ in mentors.values()]
+        trend = paid_trend(conn, org, trend_days(span[0], end), names)
     days = (end - start).days
     limit = scaled(esik, days)
-    kpis = rollup(rows, names, limit)
+    kpis = rollup(rows, names, limit, today)
     out = []
     for rep_id, (name, _) in mentors.items():
         k = kpis[name]
@@ -99,13 +154,16 @@ def load_mentor_kpi(today: date, esik: int = ESIK) -> dict[str, Any]:
             {
                 "rep_id": rep_id,
                 "name": name,
-                **{key: v for key, v in k.items() if key not in ("esik_alti", "dusen")},
+                **{key: v for key, v in k.items() if key not in ("esik_alti", "dusen", "bitiyor")},
                 "esik_alti_sayi": len(k["esik_alti"]),
                 "dusen_sayi": len(k["dusen"]),
                 "urun": urun,
                 "urun_magaza": round(urun / k["magaza"], 1) if k["magaza"] else None,
                 "esik_alti": k["esik_alti"],
                 "dusen": k["dusen"],
+                "bitiyor_sayi": len(k["bitiyor"]),
+                "aranacak": call_list(k),
+                "trend": trend[name],
             }
         )
     out.sort(key=lambda m: -m["ucretli"])
@@ -129,6 +187,9 @@ def load_mentor_kpi(today: date, esik: int = ESIK) -> dict[str, Any]:
             "yukselen": sum(m["yukselen"] for m in out),
             "churn": round(total_drop / total_start * 100, 1) if total_start else None,
             "urun": sum(m["urun"] for m in out),
+            "bitiyor": sum(m["bitiyor_sayi"] for m in out),
+            "aranacak": sum(len(m["aranacak"]) for m in out),
         },
+        "yenileme_gun": RENEW_DAYS,
         "mentors": out,
     }
