@@ -7,7 +7,7 @@ göre oran (25 altı %2,5 · 25–29 %3 · 30+ %5) × o ay kazanılan tüm satı
 Öneri (9 Aralık 2026): 2026'da kimse 25 adede ulaşmadı (aylık medyan 10, en yüksek
 22), kademe hiç çalışmadı ve prim düz %2,5 komisyona döndü. Amaç ekibi yukarı çekmek:
 üç kademe, ortanca ay (10) eşiği, ekibin bildiği %5 18 adette geri gelir.
-Karar (27 Aralık 2026): dört kademe, 10 altı %2 · 10–17 %3 · 18–21 %4 · 22+ %5.
+Karar (29 Aralık 2026): üç kademe, 10 altı %1 · 10–17 %3 · 18+ %5 (27 Aralık'taki dört kademenin yerine).
 
 Mentor: atama mağaza bazında (Zoho Stores, pusula.ingest.crm_stores). Mentor başına
 mağaza, ücretli paket, siparişli mağaza ve sipariş artışı bugünkü değer olarak gösterilir.
@@ -26,7 +26,7 @@ from pusula.commission import COUNTED_PACKAGES, TIERS_2027, rate_for
 from pusula.config import get_org_id
 from pusula.sifir_satis import WON_STAGE
 
-# 2027 kuralı (27 Aralık 2026 kararı, pusula.commission.TIERS_2027).
+# 2027 kuralı (29 Aralık 2026 kararı, pusula.commission.TIERS_2027).
 PROPOSED_TIERS: tuple[tuple[int, float], ...] = TIERS_2027
 
 # Mentor KPI önerisi: çeyreklik ödeme, hedef prim maaşın %15'i, tavan %25.

@@ -11,9 +11,10 @@ Kural (yönetici, 13 Ekim):
 - Ay sonu tahmini: iş günü başına hız × ayın iş günü (pazar hariç); bugün
   mesainin geçen kısmı kadar sayılır.
 
-2027 kuralı (yönetici, 27 Aralık 2026; Ocak 2027'den):
-- Oran: 10 satışın altı %2 · 10-17 %3 · 18-21 %4 · 22 ve üzeri %5.
-- Sonraki adım bir üst kademe (dört kademede en üstü çoğu temsilciye uzak).
+2027 kuralı (yönetici, 27 Aralık 2026; Ocak 2027'den; kademeler 29 Aralık'ta güncellendi):
+- Oran: 10 satışın altı %1 · 10-17 %3 · 18 ve üzeri %5 (Kötü / Orta / İyi). İstisna yok
+  (yeni başlayan ya da takımın kötü ayı için ayrı kural uygulanmaz, yönetici 29 Aralık).
+- Sonraki adım bir üst kademe.
 - İade düşümü: ay kapandıktan sonra iade edilen (aşaması İptaller-İadeler
   olan) satışın cirosu × kapandığı ayın oranı, iadenin görüldüğü ayın priminden
   düşülür; ay içindeki iade zaten satıştan çıkar. Prim eksiye düşmez.
@@ -39,7 +40,7 @@ REFUND_STAGE = "İptaller-İadeler"
 Tiers = tuple[tuple[int, float], ...]
 # (en az adet, oran %) büyükten küçüğe.
 TIERS: Tiers = ((30, 5.0), (25, 3.0), (0, 2.5))
-TIERS_2027: Tiers = ((22, 5.0), (18, 4.0), (10, 3.0), (0, 2.0))
+TIERS_2027: Tiers = ((18, 5.0), (10, 3.0), (0, 1.0))
 RULE_2027 = date(2027, 1, 1)
 
 
@@ -54,7 +55,7 @@ def rate_for(count: float, tiers: Tiers = TIERS) -> float:
 
 def next_tier(count: int, tiers: Tiers = TIERS) -> tuple[int, float] | None:
     """Hedef kademe (eşik, oran); en üstteyse None. 2026: hep en üst kademe;
-    2027 (dört kademe): bir üst kademe."""
+    2027: bir üst kademe."""
     if tiers is TIERS:
         top = tiers[0]
         return top if count < top[0] else None
