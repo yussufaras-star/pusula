@@ -62,6 +62,20 @@ def add_month(day: date, day_of_month: int) -> date:
 # --- sınıflandırma ------------------------------------------------------------
 
 
+# Şirketler arası hizmet faturası (ödeyen → kesen): LLC, TR ve GmbH'nin yazılım / danışmanlık / fulfillment
+# faturalarını öder. Şirket tablolarında gelir ve gider, konsolidede elenir; bilançoda alacak / borç değildir.
+SERVICE_FLOWS = frozenset({("llc", "tr"), ("llc", "gmbh")})
+
+
+def is_intercompany_service(tx: FinTransaction) -> bool:
+    """Kardeş şirketin kestiği hizmet faturasının ödemesi (iki taraftaki kaydı da)."""
+    other = tx.counterparty_company_id
+    if not other:
+        return False
+    pair = (other, tx.company_id) if tx.amount > 0 else (tx.company_id, other)
+    return pair in SERVICE_FLOWS
+
+
 def is_transfer(tx: FinTransaction, kinds: Mapping[str, str]) -> bool:
     """Gelir/gider sayılmayan hareket: şirketler arası veya transfer kategorisi."""
     if tx.counterparty_company_id:

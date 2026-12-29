@@ -30,8 +30,9 @@ başına (Fazla nakit kartıyla aynı hesap). Üretici, tedarikçi ve kargo öde
 cüzdan yüklemeleri gelir değil; aktarımlar hariç. Personel avansı alacaktır, gider sayılmaz.
 Net maaş, SGK ve stopaj personel gideridir; ödenen kurumlar / geçici vergi gider değil, tahmini vergiye dahildir.
 
-Şirketler arası hizmet bedeli henüz yazılmıyor: şirket tabloları kayıtları olduğu gibi gösterir,
-konsolide şirketlerin toplamıdır (arasındaki para hareketi zaten aktarım, elenecek gelir / gider yok).
+Şirket sütunları her şirketi ayrı şirket gibi gösterir: LLC'nin TR ve GmbH'ye ödediği hizmet faturaları
+(analytics.SERVICE_FLOWS) kesen şirkette hasılat, LLC'de faaliyet gideri; tutar alan tarafın banka kaydından.
+Konsolide grubu tek şirket sayar: bu gelir ve gider elenir (satırların konsolidesi sıfır, ara toplamlardan düşer).
 """
 
 from __future__ import annotations
@@ -98,7 +99,7 @@ CARRIER_COMPANY = {"dhl": "gmbh", "shipink": "tr"}
 # Gelir vergisi: LLC kendi vergi yapısından; TR kurumlar %25; GmbH kurumlar + dayanışma + ticaret ≈ %30
 INCOME_TAX_RATE = {"tr": Decimal("0.25"), "gmbh": Decimal("0.30")}
 # Hasılat ve satışların maliyeti kalemleri (şirket başına tutarlar, maliyetler artı işaretli)
-REVENUE = ("hizmet", "urun_satis", "magaza", "kargo_gelir", "affiliate")
+REVENUE = ("hizmet", "urun_satis", "magaza", "kargo_gelir", "affiliate", "ic_gelir")
 COST_OF_SALES = ("uretici_maliyet", "magaza_maliyet", "magaza_kargo", "kargo_maliyet")
 
 
@@ -200,7 +201,7 @@ def subtotals(p: dict[str, dict[str, Decimal]], companies: list[str]) -> dict[st
         gross = s(REVENUE, c)
         net = gross - s(("indirim",), c)
         gp = net - s(COST_OF_SALES, c)
-        operating = gp - s(("faaliyet", "amortisman"), c) + s(("diger_gelir",), c)
+        operating = gp - s(("faaliyet", "ic_gider", "amortisman"), c) + s(("diger_gelir",), c)
         pretax = operating - s(("finansman",), c)
         out["brut_hasilat"][c] = gross
         out["net_hasilat"][c] = net
@@ -244,6 +245,8 @@ LINE_SOURCE = {
     "Mağaza kargo maliyeti": "Kargo etiket dökümü (Rexven) + firma dökümü oranı",
     "Kargo etiket maliyeti": "Kargo etiket dökümü (Rexven); döküm sonrası son 30 günün oranıyla tahmin",
     "Amortisman": "Banka hareketleri: Demirbaş kategorisi, 36 aya yayılır",
+    "Şirketler arası hizmet geliri": "Banka hareketleri: TR / GmbH hesabına LLC'den gelen şirketler arası havale (fatura ödemesi)",
+    "Şirketler arası hizmet alımı": "Banka hareketleri: aynı havaleler, alan tarafın tutarıyla LLC'de gider",
     "Diğer faaliyet gelirleri": "Banka hareketleri: Diğer giriş kategorisi",
     "Finansman giderleri": "Banka hareketleri: Banka komisyonu kategorisi",
     "Gelir vergisi (tahmini)": "Pusula hesabı: dönem kârı × şirketin oranı (Vergi sekmesi ayarları)",
@@ -277,13 +280,18 @@ def statement(
     tur: baslik (tutarsız bölüm adı) · satir · ara (ara toplam) · son (net kâr) · bilgi (FAVÖK).
     git: satıra tıklanınca açılacak liste ("akis:<kategori>:<in|out>" ya da "karlilik")."""
     sub = subtotals(p, companies)
-    net = sum(sub["net_hasilat"].values(), ZERO)
+    # Konsolide: şirketler arası hizmet geliri elenir (gideri faaliyet kârında zaten karşılar)
+    ic = sum(p.get("ic_gelir", {}).values(), ZERO)
+    net = sum(sub["net_hasilat"].values(), ZERO) - ic
     lines: list[dict[str, Any]] = []
     parent: list[str | None] = [None]
 
-    def add(ad: str, vals: dict[str, Decimal], tur: str = "satir", note: str = "", level: int = 0, git: str | None = None, sign: int = 1) -> None:
+    def add(
+        ad: str, vals: dict[str, Decimal], tur: str = "satir", note: str = "", level: int = 0,
+        git: str | None = None, sign: int = 1, elim: Decimal | None = None,
+    ) -> None:
         values = {c: sign * vals.get(c, ZERO) or ZERO for c in companies}
-        total = sum(values.values(), ZERO)
+        total = sum(values.values(), ZERO) if elim is None else sum(values.values(), ZERO) - elim
         if tur == "satir" and not any(values.values()):
             return
         if not level:
@@ -298,7 +306,7 @@ def statement(
         lines.append({"ad": ad, "not": "", "tur": "baslik", "seviye": 0, "git": None, "sirket": {}, "toplam": None, "kaynak": ""})
 
     def margin(key: str) -> str:
-        return f"marj {_pct(sum(sub[key].values(), ZERO), net)}"
+        return f"marj {_pct(sum(sub[key].values(), ZERO) - (ic if key == 'brut_kar' else ZERO), net)}"
 
     head("Hasılat")
     add("Hizmet satışları", p["hizmet"], note="CRM'de kazanılan satış ve yurt dışı banka girişi")
@@ -317,17 +325,18 @@ def statement(
         add("Diğer affiliate", p.get("affiliate_banka", {}), note="Mercury referans, Kittl", level=1, git="akis:affiliate:in")
     else:
         add("Affiliate gelirleri", p["affiliate"], note="Clemta, Mercury referans, Kittl", git="akis:affiliate:in")
-    add("Brüt hasılat", sub["brut_hasilat"], tur="ara")
+    add("Şirketler arası hizmet geliri", p.get("ic_gelir", {}), note="LLC'ye kesilen fatura · konsolidede elenir", elim=ic)
+    add("Brüt hasılat", sub["brut_hasilat"], tur="ara", elim=ic)
     for name, vals in deductions.items():
         add(name, vals, sign=-1)
-    add("Net hasılat", sub["net_hasilat"], tur="ara")
+    add("Net hasılat", sub["net_hasilat"], tur="ara", elim=ic)
 
     head("Satışların maliyeti")
     add("Üretici maliyeti", p["uretici_maliyet"], note="üretici cüzdanına yazılan", git="karlilik", sign=-1)
     add("Mağaza ürün maliyeti", p["magaza_maliyet"], note="üretim, tasarım, hediye paketi", git="karlilik", sign=-1)
     add("Mağaza kargo maliyeti", p["magaza_kargo"], git="karlilik", sign=-1)
     add("Kargo etiket maliyeti", p["kargo_maliyet"], note=notes.get("kargo", ""), git="karlilik", sign=-1)
-    add("Brüt kâr", sub["brut_kar"], tur="ara", note=margin("brut_kar"))
+    add("Brüt kâr", sub["brut_kar"], tur="ara", note=margin("brut_kar"), elim=ic)
 
     head("Faaliyet giderleri")
     for g in groups:
@@ -335,6 +344,7 @@ def statement(
         for r in g["satirlar"]:
             git = f"akis:{r['id']}:out" if r["id"] else None
             add(r["ad"], r["sirket"], note=r["not"], level=1, git=git, sign=-1)
+    add("Şirketler arası hizmet alımı", p.get("ic_gider", {}), note="TR ve GmbH faturaları · konsolidede elenir", sign=-1, elim=-ic)
     add("Amortisman", p["amortisman"], note="demirbaş alımları 3 yıla yayılır", git="akis:demirbas:out", sign=-1)
     add("Diğer faaliyet gelirleri", p["diger_gelir"], note="diğer giriş", git="akis:diger_gir:in")
     add("Faaliyet kârı", sub["faaliyet_kari"], tur="ara", note=margin("faaliyet_kari"))
@@ -451,6 +461,12 @@ def period_result(conn: psycopg.Connection, fx: FxTable, first: date, last: date
     kinds = analytics.category_kinds(store.load_categories(conn))
     names = {c.id: c.name for c in store.load_categories(conn)}
     live = [t for t in txs if not analytics.is_transfer(t, kinds)]
+    # Kardeş şirkete ödenen hizmet faturası: alan tarafın kaydı, kesende gelir, ödeyende gider
+    for t in txs:
+        if t.amount > 0 and analytics.is_intercompany_service(t):
+            v = _usd(fx, t.amount, t.currency, t.booked_at)
+            p["ic_gelir"][t.company_id] += v
+            p["ic_gider"][t.counterparty_company_id] += v
     book = clemta.load_book(conn)
     member_accounts = memberships.accounts(store.load_accounts(conn))
     tr_cash = ZERO
@@ -601,6 +617,8 @@ def period_result(conn: psycopg.Connection, fx: FxTable, first: date, last: date
         return sum(p[key].values(), ZERO) if key in p else sum(sub[key].values(), ZERO)
 
     pretax, profit = tot("vergi_oncesi"), tot("net_kar")
+    # Konsolide özet rakamları: şirketler arası hizmet elenir
+    ic = tot("ic_gelir")
     service_total = tot("hizmet")
     platform_total = tot("urun_satis") + tot("magaza") + tot("kargo_gelir")
     opex = tot("faaliyet")
@@ -624,10 +642,10 @@ def period_result(conn: psycopg.Connection, fx: FxTable, first: date, last: date
         "affiliate": q(tot("affiliate")),
         "clemta": {"adet": clemta_n, "usd": q(clemta_usd), "oran": q(book.rate or ZERO)},
         "diger_gelir": q(tot("diger_gelir")),
-        "gelir": q(tot("brut_hasilat")),
-        "net_hasilat": q(tot("net_hasilat")),
+        "gelir": q(tot("brut_hasilat") - ic),
+        "net_hasilat": q(tot("net_hasilat") - ic),
         "smm": q(tot("smm")),
-        "brut_kar": q(tot("brut_kar")),
+        "brut_kar": q(tot("brut_kar") - ic),
         "faaliyet_gider": q(opex),
         "tahakkuk": q(sum((v for acc in accrual.values() for v in acc.values()), ZERO)),
         "favok": q(tot("favok")),
@@ -639,7 +657,7 @@ def period_result(conn: psycopg.Connection, fx: FxTable, first: date, last: date
         "vergi": q(tot("vergi")),
         "odenen_vergi": q(paid_tax),
         # gelirden net kâra kadar düşülen her şey (gelir − gider = kâr)
-        "gider": q(tot("brut_hasilat") + tot("diger_gelir") - profit),
+        "gider": q(tot("brut_hasilat") - ic + tot("diger_gelir") - profit),
         "kategorisiz": [{"ad": k, "usd": q(v)} for k, v in sorted(loose.items(), key=lambda kv: -kv[1])[:6]],
         "kar": q(profit),
         "kur_eksik": sorted(fx.missing),

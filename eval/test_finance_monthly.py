@@ -1,6 +1,7 @@
 """Gelir tablosu: ay sınırları, çok adımlı satırlar, şirket bölüşümü ve Cliq kartı (veritabanısız)."""
 
 from datetime import date
+from decimal import Decimal
 
 from pusula.finance import monthly
 
@@ -62,6 +63,37 @@ def test_statement_multi_step_by_company() -> None:
     assert "Rexven mağazaları satışları" not in by and by["Hasılat"]["tur"] == "baslik"
     names = [line["ad"] for line in lines]
     assert names.index("Brüt kâr") < names.index("Personel") < names.index("Faaliyet kârı") < names.index("Net kâr") < names.index("FAVÖK")
+
+
+def test_intercompany_service_by_company_eliminated_in_consolidated() -> None:
+    """Şirket sütununda kardeş şirket faturası gelir / gider; konsolidede elenir, kâr değişmez."""
+    from decimal import Decimal as D
+
+    p, _ = _statement()
+    p["ic_gelir"]["tr"] = D("600")
+    p["ic_gider"]["llc"] = D("600")
+    lines = monthly.statement(p, ["llc", "tr"], [], {"KDV1 (aylık KDV)": {"tr": D("950")}}, [], {"vergi": "kâr yok"})
+    by = {line["ad"]: line for line in lines}
+    assert by["Şirketler arası hizmet geliri"]["sirket"]["tr"] == 600.0 and by["Şirketler arası hizmet geliri"]["toplam"] == 0.0
+    assert by["Şirketler arası hizmet alımı"]["sirket"]["llc"] == -600.0 and by["Şirketler arası hizmet alımı"]["toplam"] == 0.0
+    assert by["Brüt hasılat"]["sirket"]["tr"] == 3100.0 and by["Brüt hasılat"]["toplam"] == 4900.0
+    assert by["Brüt kâr"]["toplam"] == 2750.0 and by["Brüt kâr"]["not"] == "marj %69,6"
+    assert by["Faaliyet kârı"]["sirket"] == {"llc": -600.0, "tr": 2150.0}
+    assert by["Net kâr"]["toplam"] == 1550.0
+
+
+def test_service_flows_only_llc_to_sisters() -> None:
+    from pusula.db.models import FinTransaction
+    from pusula.finance import analytics
+
+    def tx(company: str, amount: str, cp: str) -> FinTransaction:
+        return FinTransaction(account_id=1, company_id=company, booked_at=date(2026, 5, 1), amount=Decimal(amount),
+                              currency="USD", external_id=company + amount, source="api", counterparty_company_id=cp)
+
+    assert analytics.is_intercompany_service(tx("gmbh", "30000", "llc"))
+    assert analytics.is_intercompany_service(tx("llc", "-30000", "tr"))
+    assert not analytics.is_intercompany_service(tx("llc", "4000", "tr"))
+    assert not analytics.is_intercompany_service(tx("tr", "-4000", "llc"))
 
 
 def test_outline_sections_collapse() -> None:
