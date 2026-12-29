@@ -143,6 +143,11 @@ jobs:
       - name: Mağazalar
         continue-on-error: true
         run: python scripts/crm_stores.py
+      # Mentor verimliliği: mail trafiği (CRM Emails) ve Bookings randevuları; günde bir kez,
+      # son senkrondan 20 saat geçmediyse kendiliğinden atlar.
+      - name: Mentor teması
+        continue-on-error: true
+        run: python scripts/mentor_temas.py
       # Raporlar'daki statü × kaynak kırılımı (UTM kaynağı, kampanya, içerik).
       - name: Lead reklam kaynağı
         continue-on-error: true

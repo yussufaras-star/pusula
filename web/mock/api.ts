@@ -607,6 +607,25 @@ export function mockApi(method: string, url: string): unknown {
       churn_donem: { bas: "2026-10-01", bit: "2026-11-01" }, mentors,
     };
   }
+  if (path === "/api/mentor-verim") {
+    const stats = (i: number) => ({
+      ucretli: 232 - i * 35, olculen: 159 - i * 25, olculemeyen: 65 - i * 10, aktif: 99 - i * 15, aktif_oran: [62.3, 64.3, 56, 67.6, 38.7, 54.5][i],
+      urun: 22800 - i * 3000, urun_musteri: 143.6, gorusme: 99 - i * 10, gelmedi: 20 - i * 2, gorusme_saat: 67.3 - i * 8, gorusme_musteri: 0.43,
+      mail_giden: 830 - i * 100, mail_gelen: 1222 - i * 150, mail_saat: 61.9 - i * 7, mail_musteri: 8.84, toplam_saat: 129.2 - i * 15,
+      dk_musteri: 33.4, kapsanan: 120 - i * 18, kapsama: 51.7,
+      ilk_gorusme: { devir: 30 - i * 3, bekleyen: 4, geciken: i % 2, adet: 26 - i * 3, ortanca: 2.4, ortalama: 3.9, bir_gun: 8, uc_gun: 17, yedi_gun: 23 },
+    });
+    const mentors = ["Mert Mentor", "Selin Yol", "Can Rehber", "Ada Koç", "Ege Usta", "Nil Destek"].map((name, i) => ({ rep_id: `m${i}`, name, ...stats(i) }));
+    return {
+      available: true, esik: 30, esikler: [1, 10, 30, 100], gun: 28, baslangic: "2026-12-01", bitis: "2026-12-29", urun_gunu: "2026-12-28",
+      temas_senkron: "2026-12-29T09:10:00+03:00", mail_dk: { giden: 3, gelen: 1 },
+      ekip: { ...stats(0), ucretli: 803, olculen: 512, olculemeyen: 175, aktif: 311, aktif_oran: 60.7, kapsanan: 410, kapsama: 51.1 }, mentors,
+      devir_gun: 90,
+      onboarding: { satis: 209, adet: 194, ortanca: 0.9, ortalama: 1.1, bir_gun: 120, uc_gun: 170, yedi_gun: 190, bekleyen: 15,
+        aylik: [{ ay: "2026-10", adet: 78, ortanca: 0.8 }, { ay: "2026-11", adet: 51, ortanca: 0.9 }, { ay: "2026-12", adet: 65, ortanca: 1 }],
+        bekleyen_durum: [{ durum: "Şirket&Banka Açılışında", adet: 9, en_eski_gun: 61 }, { durum: "Onboarding", adet: 6, en_eski_gun: 3 }] },
+    };
+  }
   if (path === "/api/katalog") {
     const team = { toplam: 66000, tahmin: 132000, hedef: { kotu: 163000, orta: 209000, iyi: 267000 }, adlar: ["Çok kötü", "Kötü", "Orta", "İyi"], esikler: [163000, 209000, 267000], kademe: 0, oran: 0.0035, tahmin_kademe: 0,
       tahmin_oran: 0.007, sonraki: { ad: "Orta", esik: 209000, oran: 0.01, kalan: 143000, gunluk_gereken: 9533 } };
