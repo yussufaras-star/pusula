@@ -1,4 +1,4 @@
-"""Mentorluk Cliq mesajları: mentor grubuna canlı özet (yönetici panelden gönderir) ve her mentora
+"""Mentorluk Cliq mesajları: mentor grubuna canlı panelin görüntüsü (yönetici panelden gönderir) ve her mentora
 kişisel sabah özeti (dünün ürünü, prim tahmini, müşterilerinin churn'ü). Mentor arama yapmaz
 (yenileme Re-Co'nun işi); hedefi satışı artırmak ve müşteriyi memnun tutmak.
 
@@ -18,7 +18,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from pusula.block_share import apply_shadow, post_cliq
-from pusula.card_share import post_channel_text
+from pusula.card_share import post_channel_image
 from pusula.config import get_org_id
 from pusula.mentor_kpi import AY, ESIK, day_name, load_mentor_kpi
 from pusula.mentor_prim import dotted, load_mentor_live, load_mentors
@@ -139,10 +139,10 @@ def morning_text(m: dict[str, Any], d: dict[str, Any], ch: dict[str, Any] | None
     return "\n".join(lines)
 
 
-def send_group(now: datetime) -> dict[str, Any]:
-    text = group_text(load_mentor_live(now), now)
-    post_channel_text(text, channel())
-    return {"kanal": channel(), "metin": text}
+def send_image(png: bytes, now: datetime) -> dict[str, Any]:
+    """Canlı panelin görüntüsü mentor grubuna (yönetici panelden gönderir)."""
+    ids = post_channel_image(png, "mentor-canli.png", f"Mentor canlı · {day_name(now.date())} {now:%H:%M}", channel())
+    return {"kanal": channel(), "message_ids": ids}
 
 
 def send_morning(now: datetime, dry: bool = False) -> list[str]:

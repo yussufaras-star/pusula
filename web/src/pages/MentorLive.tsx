@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { toPng } from "html-to-image";
 
 import { api, usePolling } from "../api";
 import { day, ScenarioBar, usd } from "../components/ScenarioBar";
@@ -21,20 +22,30 @@ const toneOf = (v: number | null): Tone => (v === null ? "neutral" : v > 0 ? "go
 /** Bugünün görüntüsü son 90 dakikada alındıysa canlı sayılır. */
 const fresh = (iso: string | undefined) => !!iso && Date.now() - new Date(iso).getTime() < 90 * 60_000;
 
+/** Canlı panelin görüntüsü ([data-mentor-share]: kutular, senaryo, mentor kartları) mentor grubunun Cliq kanalına.
+ *  Görsel sabit genişlikte çekilir (telefondan gönderilse de Cliq'te okunur kalsın). */
 function CliqButton() {
   const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
   const [error, setError] = useState("");
 
   async function send() {
+    const panel = document.querySelector<HTMLElement>("[data-mentor-share]");
+    if (!panel || !window.confirm("Canlı panelin görüntüsü mentor grubuna Cliq'ten gönderilsin mi?")) return;
     setState("busy");
     setError("");
     try {
-      const preview = await api<{ kanal: string; metin: string }>("/api/mentor-canli/cliq");
-      if (!window.confirm(`Mentor grubuna (#${preview.kanal}) şu mesaj gidecek:\n\n${preview.metin}\n\nGönderilsin mi?`)) {
-        setState("idle");
-        return;
+      const options = { backgroundColor: getComputedStyle(document.body).backgroundColor, pixelRatio: 2 };
+      panel.classList.add("ml-share");
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      let png: string;
+      try {
+        png = await toPng(panel, options);
+        // Base64 ~4/3 büyür; sunucu sınırı 3 MB.
+        if (png.length > 3.9e6) png = await toPng(panel, { ...options, pixelRatio: 1 });
+      } finally {
+        panel.classList.remove("ml-share");
       }
-      await api("/api/mentor-canli/cliq", { method: "POST" });
+      await api("/api/mentor-canli/cliq", { method: "POST", body: JSON.stringify({ png }) });
       setState("done");
       window.setTimeout(() => setState("idle"), 4000);
     } catch (err) {
@@ -44,7 +55,7 @@ function CliqButton() {
   }
 
   return (
-    <button className="btn share-btn" disabled={state === "busy"} title={state === "error" ? error : "Canlı özeti mentor grubunun Cliq kanalına gönder"} onClick={send}>
+    <button className="btn share-btn" disabled={state === "busy"} title={state === "error" ? error : "Canlı panelin görüntüsünü mentor grubunun Cliq kanalına gönder"} onClick={send}>
       {state === "busy" ? "Hazırlanıyor…" : state === "done" ? "Cliq'e gönderildi ✓" : state === "error" ? "Gönderilemedi — tekrar dene" : "Cliq'e gönder"}
     </button>
   );
@@ -123,6 +134,10 @@ export function MentorLivePage() {
       {!data && !error ? <div className="skeleton" /> : null}
       {data && t && c ? (
         <>
+          <div data-mentor-share className="ml-share-area">
+          <div className="ml-share-title">
+            Mentor canlı · {b ? `bugün ${clockOf(b.asof)}'e kadar` : `${day(data.veri_sonu)} sonuna kadar`}
+          </div>
           <div className="tiles four">
             <StatTile
               label="Bugün şu ana kadar"
@@ -189,6 +204,7 @@ export function MentorLivePage() {
               )}
             </div>
           </section>
+          </div>
 
           {data.gunler.length ? (
             <section className="card">
@@ -204,8 +220,8 @@ export function MentorLivePage() {
                         <th>Gün</th>
                         <th className="num">Rexven</th>
                         {data.mentors.map((m) => (
-                          <th key={m.rep_id} className="num">
-                            {m.name.split(" ")[0]}
+                          <th key={m.rep_id} className="num wrap">
+                            {m.name}
                           </th>
                         ))}
                       </tr>
@@ -227,7 +243,7 @@ export function MentorLivePage() {
                 </div>
                 <p className="muted fn-note">
                   {DATA_NOTE} Her mentora sabah özeti (dünün ürünü, prim tahmini, müşterilerinin churn'ü) Cliq'ten kendiliğinden gider;
-                  gruba özet yalnız bu sayfadaki düğmeyle.
+                  gruba bu panelin görüntüsü yalnız Cliq'e gönder düğmesiyle.
                 </p>
               </div>
             </section>

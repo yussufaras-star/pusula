@@ -3,6 +3,9 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
+
 from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -12,6 +15,7 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel
 
 from pusula import katalog, mentor_cliq
+from pusula.card_share import validate_png
 from pusula.mentor_kpi import ESIK, load_mentor_kpi
 from pusula.mentor_prim import load_mentor_live, load_mentor_prim
 from pusula.panel_perms import KATALOG, MENTOR_CANLI, MENTOR_KPI, MENTOR_PRIM, RECO_PRIM, USERS
@@ -50,18 +54,20 @@ def mentor_canli() -> Any:
     return cache.cached(("mentor-canli", now.strftime("%Y-%m-%d %H")), TTL, lambda: jsonable_encoder(load_mentor_live(now)))
 
 
-@router.get("/api/mentor-canli/cliq", dependencies=[Depends(need(MENTOR_CANLI))])
-def mentor_canli_preview() -> Any:
-    """Mentor grubuna gidecek metin (gönderimden önce gösterilir)."""
-    now = datetime.now(_TZ)
-    return {"kanal": mentor_cliq.channel(), "metin": mentor_cliq.group_text(load_mentor_live(now), now)}
+class PanelImage(BaseModel):
+    png: str
 
 
 @router.post("/api/mentor-canli/cliq", dependencies=[Depends(need(MENTOR_CANLI))])
-def mentor_canli_send() -> Any:
-    """Canlı özeti mentor grubunun Cliq kanalına gönderir."""
+def mentor_canli_send(body: PanelImage) -> Any:
+    """Canlı panelin görüntüsünü mentor grubunun Cliq kanalına gönderir (buton = onay)."""
     try:
-        return mentor_cliq.send_group(datetime.now(_TZ))
+        data = base64.b64decode(body.png.split(",", 1)[-1], validate=True)
+        validate_png(data)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=f"Görsel geçersiz: {exc}") from exc
+    try:
+        return mentor_cliq.send_image(data, datetime.now(_TZ))
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Cliq'e gönderilemedi: {exc}") from exc
 
