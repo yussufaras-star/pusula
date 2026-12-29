@@ -9,7 +9,8 @@ Prim (yönetici, 28 Aralık 2026; tek seferlik prim yok):
   1 Ocak 2027'den sonra kataloğa giren yeni ürün tipi ya da yeni ülkede yeni üreticiyle açılan
   ürün; renk, beden, desen ya da başka üretici sayılmaz.
 Veri yerel günlük işten, yalnız toplam: ay × katalog ürünü adedi (katalog_urun_aylik). 2027'de
-ilk kez satılan ürün aday olarak katalog_yeni'ye düşer; sayılması için yönetici onaylar.
+ilk kez satılan ürün aday olarak katalog_yeni'ye düşer; sayılması için yönetici onaylar. Yönetici satılan ürünler
+listeninden de bir ürünü seçtiği aydan itibaren yeni ürün olarak ekleyebilir (add_new; ilk_gun = o ayın 1'i).
 """
 
 from __future__ import annotations
@@ -154,6 +155,8 @@ def load_katalog(month: date, now: datetime, asof: date | None = None) -> dict[s
         "urunler": {
             "cesit": sum(1 for r in products if r[2] > 0),
             "top": [{"product_id": int(r[0]), "name": r[1], "urun": int(r[2])} for r in products[:TOP]],
+            # Aramada yeni ürün eklemek için ayın bütün ürünleri (yalnız ad + adet).
+            "tum": [{"product_id": int(r[0]), "name": r[1], "urun": int(r[2])} for r in products],
         },
         "yeni": yeni,
         "trend": [{"month": r[0].isoformat(), "urun": r[1], "cesit": r[2]} for r in trend],
@@ -177,3 +180,31 @@ def decide(product_id: int, durum: str, tur: str | None, notes: str | None, by: 
         )
         conn.commit()
         return cur.rowcount > 0
+
+
+def add_new(product_id: int, month: date, tur: str, by: str) -> bool:
+    """Yönetici kararıyla yeni ürün: seçilen aydan yıl sonuna kadar sayılır. Ürün o ay satılmadıysa False."""
+    first = month.replace(day=1)
+    if tur not in ("tip", "ulke"):
+        raise ValueError("Geçersiz tür")
+    if first < YENI_BASLANGIC:
+        raise ValueError("Yeni ürün 1 Ocak 2027'den itibaren eklenir")
+    org = get_org_id()
+    with connect() as conn:
+        ensure_schema(conn)
+        row = conn.execute(
+            "SELECT name FROM katalog_urun_aylik WHERE org_id = %s AND month = %s AND product_id = %s", (org, first, product_id)
+        ).fetchone()
+        if not row:
+            return False
+        conn.execute(
+            """
+            INSERT INTO katalog_yeni (org_id, product_id, name, ilk_gun, durum, tur, decided_by, decided_at)
+            VALUES (%s, %s, %s, %s, 'onayli', %s, %s, now())
+            ON CONFLICT (org_id, product_id) DO UPDATE SET name = EXCLUDED.name, ilk_gun = EXCLUDED.ilk_gun, durum = 'onayli',
+                tur = EXCLUDED.tur, decided_by = EXCLUDED.decided_by, decided_at = now()
+            """,
+            (org, product_id, row[0], first, tur, by),
+        )
+        conn.commit()
+        return True

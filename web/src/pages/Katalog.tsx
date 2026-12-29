@@ -5,12 +5,12 @@ import { day, levelsText, monthName, MonthPicker, rate, ScenarioBar, scenarioAdv
 import { Sparkline } from "../components/Sparkline";
 import { StatTile } from "../components/StatTile";
 import { int, num, type Tone } from "../format";
-import type { CompanyLive, KatalogNew, KatalogPayload } from "../types";
+import type { CompanyLive, KatalogNew, KatalogPayload, KatalogProduct } from "../types";
 
 const DURUM: Record<KatalogNew["durum"], string> = { aday: "Onay bekliyor", onayli: "Sayılıyor", red: "Sayılmaz" };
 const TUR: Record<string, string> = { tip: "Yeni ürün tipi", ulke: "Yeni ülkede yeni üretici" };
 
-function NewRow({ r, canDecide, onDone }: { r: KatalogNew; canDecide: boolean; onDone: () => void }) {
+function NewRow({ r, rate: perUnit, canDecide, onDone }: { r: KatalogNew; rate: number; canDecide: boolean; onDone: () => void }) {
   const [tur, setTur] = useState<string>(r.tur ?? "tip");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -38,7 +38,7 @@ function NewRow({ r, canDecide, onDone }: { r: KatalogNew; canDecide: boolean; o
         <div className="sub">{r.durum === "onayli" ? `${r.tur ? TUR[r.tur] : ""} · ${day(r.bitis)}'e kadar` : ""}</div>
       </td>
       <td className="num">{int(r.bu_ay)}</td>
-      <td className="num">{r.sayilir ? usd(r.bu_ay * 0.1) : "—"}</td>
+      <td className="num">{r.sayilir ? usd(r.bu_ay * perUnit) : "—"}</td>
       {canDecide ? (
         <td>
           {r.durum === "aday" ? (
@@ -62,6 +62,98 @@ function NewRow({ r, canDecide, onDone }: { r: KatalogNew; canDecide: boolean; o
         </td>
       ) : null}
     </tr>
+  );
+}
+
+const MAX_HITS = 30;
+const fold = (s: string) => s.toLocaleLowerCase("tr-TR");
+
+/** En çok satanlar; aramada ayın bütün ürünleri. Yönetici bir ürünü seçili aydan itibaren yeni ürün sayabilir. */
+function TopProducts({ all, top, added, canAdd, month, onDone }: {
+  all: KatalogProduct[];
+  top: KatalogProduct[];
+  added: Map<number, KatalogNew["durum"]>;
+  canAdd: boolean;
+  month: string;
+  onDone: () => void;
+}) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState<number | null>(null);
+  const [tur, setTur] = useState("tip");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const query = fold(q.trim());
+  const rows = query ? all.filter((p) => fold(p.name ?? String(p.product_id)).includes(query) || String(p.product_id) === query).slice(0, MAX_HITS) : top;
+  const add = async (id: number) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api(`/api/katalog/ekle/${id}`, { method: "POST", body: JSON.stringify({ month, tur }) });
+      setOpen(null);
+      onDone();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "Eklenemedi");
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!all.length) return <div className="empty">Bu ay için ürün verisi yok.</div>;
+  return (
+    <>
+      <input
+        className="f-input kt-search"
+        type="search"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        placeholder={`${int(all.length)} ürün içinde ara`}
+        aria-label="Ürün ara"
+      />
+      {rows.length ? (
+        <table className="board">
+          <tbody>
+            {rows.map((p) => {
+              const state = added.get(p.product_id);
+              return (
+                <tr key={p.product_id}>
+                  <td className="name wrap">
+                    {p.name ?? `Ürün ${p.product_id}`}
+                    {open === p.product_id ? (
+                      <div className="controls kt-add">
+                        <select className="f-input" value={tur} onChange={(e) => setTur(e.target.value)} aria-label="Neden yeni">
+                          <option value="tip">{TUR.tip}</option>
+                          <option value="ulke">{TUR.ulke}</option>
+                        </select>
+                        <button className="btn sm primary" disabled={busy} onClick={() => add(p.product_id)}>
+                          {monthName(month)} itibarıyla say
+                        </button>
+                        <button className="btn sm" disabled={busy} onClick={() => setOpen(null)}>
+                          Vazgeç
+                        </button>
+                        {err ? <div className="sub warn-text">{err}</div> : null}
+                      </div>
+                    ) : null}
+                  </td>
+                  <td className="num">{int(p.urun)}</td>
+                  {canAdd ? (
+                    <td className="kt-act">
+                      {state === "onayli" ? (
+                        <span className="sub">yeni ürün</span>
+                      ) : open !== p.product_id ? (
+                        <button className="btn sm" onClick={() => { setOpen(p.product_id); setErr(null); }}>
+                          Yeni ürün olarak ekle
+                        </button>
+                      ) : null}
+                    </td>
+                  ) : null}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ) : (
+        <div className="empty">"{q}" ile eşleşen ürün yok.</div>
+      )}
+    </>
   );
 }
 
@@ -191,7 +283,7 @@ export function KatalogPage() {
             <div className="card-head">
               <h2>Yeni ürünler</h2>
               <span className="hint">
-                2027'de ilk kez satılan ürünler aday olarak düşer{pending ? ` · ${pending} onay bekliyor` : ""} · sayılan: yeni ürün tipi ya da yeni
+                2027'de ilk kez satılan ürünler aday olarak düşer; en çok satanlardan da eklenebilir{pending ? ` · ${pending} onay bekliyor` : ""} · sayılan: yeni ürün tipi ya da yeni
                 ülkede yeni üretici; renk, beden, desen ya da başka üretici sayılmaz
               </span>
             </div>
@@ -202,7 +294,7 @@ export function KatalogPage() {
                     <thead>
                       <tr>
                         <th>Ürün</th>
-                        <th>İlk satış</th>
+                        <th>Başlangıç</th>
                         <th>Durum</th>
                         <th className="num">Bu ay satış</th>
                         <th className="num">Prim</th>
@@ -211,13 +303,13 @@ export function KatalogPage() {
                     </thead>
                     <tbody>
                       {data.yeni.map((r) => (
-                        <NewRow key={r.product_id} r={r} canDecide={data.karar_verebilir} onDone={refresh} />
+                        <NewRow key={r.product_id} r={r} rate={data.yeni_oran} canDecide={data.karar_verebilir} onDone={refresh} />
                       ))}
                     </tbody>
                   </table>
                 </div>
               ) : (
-                <div className="empty">Henüz yeni ürün yok. 1 Ocak 2027'den sonra kataloğa giren ilk ürün satılınca burada görünür.</div>
+                <div className="empty">Henüz yeni ürün yok. 1 Ocak 2027'den sonra kataloğa giren ilk ürün satılınca burada görünür; aşağıdaki listeden de ekleyebilirsin.</div>
               )}
             </div>
           </section>
@@ -229,20 +321,14 @@ export function KatalogPage() {
                 <span className="hint">{monthName(month)} · adet</span>
               </div>
               <div className="card-body">
-                {data.urunler.top.length ? (
-                  <table className="board">
-                    <tbody>
-                      {data.urunler.top.map((p) => (
-                        <tr key={p.product_id}>
-                          <td className="name wrap">{p.name ?? `Ürün ${p.product_id}`}</td>
-                          <td className="num">{int(p.urun)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                ) : (
-                  <div className="empty">Bu ay için ürün verisi yok.</div>
-                )}
+                <TopProducts
+                  all={data.urunler.tum ?? data.urunler.top}
+                  top={data.urunler.top}
+                  added={new Map(data.yeni.map((r) => [r.product_id, r.durum]))}
+                  canAdd={data.karar_verebilir && month >= "2027-01"}
+                  month={month}
+                  onDone={refresh}
+                />
               </div>
             </section>
             <section className="card">
@@ -278,7 +364,7 @@ export function KatalogPage() {
           </div>
           <p className="muted fn-note">
             Ürün adetleri Rexven veritabanından her sabah 09:00'da gelir; Pusula'ya yalnız toplamlar yazılır (gün gün Rexven geneli, ay ay ürün
-            başına adet). Yeni ürünün sayılması için yönetici onayı gerekir; onaylanan ürün kataloğa girdiği aydan itibaren 12 ay sayılır. Prim
+            başına adet). Yeni ürünün sayılması için yönetici onayı gerekir; onaylanan ürün başladığı aydan o yılın sonuna kadar sayılır. Listeden eklenen ürün seçili aydan başlar. Prim
             ödemeyle birlikte yapılır ve Finans → Maaş & prim → Ay ödeme tablosuna buradan geçer.
           </p>
         </>
