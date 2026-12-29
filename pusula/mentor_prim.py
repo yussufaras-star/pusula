@@ -385,3 +385,20 @@ def load_mentor_live(now: datetime) -> dict[str, Any]:
         "yukselen": top["name"] if top and top["degisim7"] > 0 else None,
         "mentors": mentors,
     }
+
+
+def company_live(d: dict[str, Any]) -> dict[str, Any]:
+    """Saf: canlı verinin şirket kısmı (iş geliştirme sayfası ve sabah özeti): bugün, dün bu saat,
+    bugün dahil ay toplamı, bir üst senaryoya kalan, geçen ayla kıyas, son 14 kapanmış gün."""
+    b, y = d["bugun"], d["dun_ayni"]
+    c = d["canli"]
+    return {
+        "bugun": b["rexven"] if b else None,
+        "asof": b["asof"] if b else None,
+        "dun_ayni": y["rexven"] if y else None,
+        "dun": d["gunler"][0]["rexven"] if d["gunler"] else None,
+        **{k: c[k] for k in ("toplam", "kalan", "gunluk_gereken", "hiz7", "hedef_ad", "yetisir", "bugun_dahil")},
+        "gecen_ay": d["gecen_ay"],
+        "egri": [g["rexven"] for g in reversed(d["gunler"])],
+    }
+

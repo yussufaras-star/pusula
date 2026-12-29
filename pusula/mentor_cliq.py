@@ -1,5 +1,6 @@
 """Mentorluk Cliq mesajları: mentor grubuna canlı panelin görüntüsü (yönetici panelden gönderir) ve her mentora
-kişisel sabah özeti (dünün ürünü, prim tahmini, müşterilerinin churn'ü). Mentor arama yapmaz
+kişisel sabah özeti (dünün ürünü, prim tahmini, müşterilerinin churn'ü); iş geliştirmeye de sabah özeti
+(Rexven'in ürünü, iki parçalı prim tahmini, onay bekleyen yeni ürün). Mentor arama yapmaz
 (yenileme Re-Co'nun işi); hedefi satışı artırmak ve müşteriyi memnun tutmak.
 
 Kaynak yalnız Pusula'daki toplamlar (pusula.mentor_prim) ve Zoho Stores (pusula.mentor_kpi); Rexven
@@ -21,7 +22,8 @@ from pusula.block_share import apply_shadow, post_cliq
 from pusula.card_share import post_channel_image
 from pusula.config import get_org_id
 from pusula.mentor_kpi import AY, ESIK, day_name, load_mentor_kpi
-from pusula.mentor_prim import dotted, load_mentor_live, load_mentors
+from pusula import katalog
+from pusula.mentor_prim import company_live, dotted, load_mentor_live, load_mentors
 from pusula.panel_data import connect
 
 TZ = ZoneInfo("Europe/Istanbul")
@@ -139,6 +141,36 @@ def morning_text(m: dict[str, Any], d: dict[str, Any], ch: dict[str, Any] | None
     return "\n".join(lines)
 
 
+def talha_text(k: dict[str, Any], live: dict[str, Any], yesterday: date) -> str:
+    """Saf: iş geliştirmeye sabah özeti: Rexven'in dünü ve ayı, prim tahmini (iki parça), onay bekleyen yeni ürün."""
+    t = k["team"]
+    first = (k.get("kisi") or "").split(" ")[0]
+    lines = [f"**Günaydın{' ' + first if first else ''} · {day_name(yesterday)} özeti**"]
+    if live.get("dun") is not None:
+        lines.append(f"Dün Rexven'den **{dotted(live['dun'])} ürün** çıktı (son 7 günün ortalaması {dotted(live['hiz7'])}).")
+    month = f"Bu ay {dotted(t['toplam'])} ürün"
+    if live.get("gecen_ay") and live["gecen_ay"]["degisim"] is not None:
+        month += f", geçen ayın aynı gününe göre {signed(live['gecen_ay']['degisim'])}"
+    lines.append(f"{month}. Ay sonu tahmini ~{dotted(t['tahmin'])}.")
+    if t["hedef"] is not None and k.get("tahmin_prim") is not None:
+        p2 = k["parca2"]
+        prim = (
+            f"Tahmini primin **{usd(k['tahmin_prim'])}**: katalog {usd(k['parca1']['tahmin_prim'] or 0)}"
+            + (f" + yeni ürünler {usd(p2['tahmin_prim'])} ({dotted(p2['urun'])} satış)" if p2["urun"] else "")
+            + f". Rexven {t['adlar'][t['tahmin_kademe']]} senaryoya gidiyor, ürün başı {rate(t['tahmin_oran'])}."
+        )
+        nxt, olursa = t.get("sonraki"), k["parca1"].get("olursa")
+        if nxt and olursa:
+            prim += f" {nxt['ad']} senaryoya çıkarsa katalog kısmı {usd(olursa[t['tahmin_kademe'] + 1])} olur."
+        lines.append(prim)
+    if live.get("kalan") is not None and live.get("gunluk_gereken"):
+        lines.append(f"{live['hedef_ad']} senaryo için {dotted(live['kalan'])} ürün kaldı, günde ~{dotted(live['gunluk_gereken'])} gerekiyor.")
+    pending = sum(1 for r in k.get("yeni") or [] if r["durum"] == "aday")
+    if pending:
+        lines += ["", f"Onay bekleyen yeni ürün: {pending}."]
+    return "\n".join(lines)
+
+
 def send_image(png: bytes, now: datetime) -> dict[str, Any]:
     """Canlı panelin görüntüsü mentor grubuna (yönetici panelden gönderir)."""
     ids = post_channel_image(png, "mentor-canli.png", f"Mentor canlı · {day_name(now.date())} {now:%H:%M}", channel())
@@ -175,7 +207,27 @@ def send_morning(now: datetime, dry: bool = False) -> list[str]:
         with connect() as conn:
             conn.execute("INSERT INTO mentor_sabah (org_id, day, rep_id) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING", (org, today, m["rep_id"]))
         out.append(m["name"])
-    return out
+    # İş geliştirme: aynı sabah, şirketin ürünü ve kendi primi.
+    talha = send_talha(now, d, yesterday, org, dry)
+    return out + ([talha] if talha else [])
+
+
+def send_talha(now: datetime, d: dict[str, Any], yesterday: date, org: str, dry: bool) -> str | None:
+    today = now.date()
+    with connect() as conn:
+        row = conn.execute("SELECT full_name, coalesce(email, '') FROM reps WHERE org_id = %s AND rep_id = %s", (org, katalog.KISI)).fetchone()
+        done = conn.execute("SELECT 1 FROM mentor_sabah WHERE org_id = %s AND day = %s AND rep_id = %s", (org, today, katalog.KISI)).fetchone()
+    if not row or not row[1].strip() or done:
+        return None
+    text = talha_text(katalog.load_katalog(today.replace(day=1), now), company_live(d), yesterday)
+    if dry:
+        print(f"--- {row[0]} <{row[1]}>\n{text}\n")
+        return None
+    body, userids, shadow = apply_shadow(text, row[1].strip())
+    post_cliq(body, userids if shadow else row[1].strip())
+    with connect() as conn:
+        conn.execute("INSERT INTO mentor_sabah (org_id, day, rep_id) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING", (org, today, katalog.KISI))
+    return str(row[0])
 
 
 def main() -> int:

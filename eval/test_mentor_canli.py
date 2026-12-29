@@ -88,3 +88,20 @@ def test_morning_text_before_scenarios():
     d["team"]["hedef"] = None
     text = morning_text({**d["mentors"][0], "tahmin_prim": None}, d, None, date(2026, 12, 29))
     assert "Tahmini primin" not in text and "Müşterilerin" not in text
+
+
+def test_company_live_and_talha_text():
+    from pusula.mentor_cliq import talha_text
+    from pusula.mentor_prim import company_live
+
+    d = {**_live(), "gunler": [{"rexven": 2400}, {"rexven": 1600}], "gecen_ay": {"rexven": 50000, "degisim": 20.0}}
+    d["canli"] = {**d["canli"], "yetisir": False}
+    live = company_live(d)
+    assert (live["bugun"], live["dun_ayni"], live["dun"], live["egri"]) == (1800, 1600, 2400, [1600, 2400])
+    k = {"kisi": "Talha Kuz", "team": d["team"], "tahmin_prim": 650.0, "parca1": {"tahmin_prim": 600.0, "olursa": [300, 600, 850, 1100]},
+         "parca2": {"urun": 500, "tahmin_prim": 50.0}, "yeni": [{"durum": "aday"}, {"durum": "onayli"}]}
+    text = talha_text(k, live, date(2027, 1, 19))
+    assert text.startswith("**Günaydın Talha · 19 Ocak özeti**")
+    assert "Dün Rexven'den **2.400 ürün** çıktı" in text and "geçen ayın aynı gününe göre %+20" in text
+    assert "Tahmini primin **650 $**: katalog 600 $ + yeni ürünler 50 $ (500 satış)" in text
+    assert "Orta senaryoya çıkarsa katalog kısmı 850 $ olur" in text and "Onay bekleyen yeni ürün: 1." in text
