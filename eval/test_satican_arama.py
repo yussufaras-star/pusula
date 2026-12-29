@@ -206,3 +206,22 @@ def test_trial_opening_and_context_use_the_name():
     assert _opening({"kaynak": "kural"}, at).startswith("İyi günler, ben Can")
     ctx = se.team_context({"ad": "Deniz Yıldız", "hitap": "Bey", "birim": se.SALES_UNIT}, "satis")
     assert "3-4 cevapta bir" in ctx and "en fazla iki" not in ctx
+
+
+def test_customer_name_used_only_when_clean():
+    from pusula import satican_ad as sa
+    from pusula.satican_arama import _agent_override
+
+    assert sa.address("ahmet yılmaz") == "Ahmet Bey"
+    assert sa.address("AYSE KAYA") == "Ayşe Hanım"
+    assert sa.address("i\u0307brahim") == "İbrahim Bey"
+    assert sa.address("omer") == "Ömer Bey"
+    for bad in ("Deniz Yıldız", "Umut", "test", "asd asd", "ahmet123", ".", "", None):
+        assert sa.address(bad) == ""
+    assert not set(map(sa._fold, sa.MALE)) & set(map(sa._fold, sa.FEMALE))
+    at = datetime(2026, 12, 29, 20, 0, tzinfo=TZ)
+    named = _agent_override({"kaynak": "kural"}, at, "Ece Hanım", "TALIMAT")
+    assert named["first_message"].startswith("İyi akşamlar Ece Hanım, ben Can")
+    assert named["prompt"]["prompt"].endswith("TALIMAT") and "'Ece Hanım'" in named["prompt"]["prompt"]
+    plain = _agent_override({"kaynak": "kural"}, at, "", "")
+    assert plain["first_message"].startswith("İyi akşamlar, ben Can") and "prompt" not in plain
