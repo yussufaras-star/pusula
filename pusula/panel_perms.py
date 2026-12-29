@@ -20,7 +20,7 @@ from collections.abc import Iterable
 # Satış operasyonu kısımları: müşteri edinme (satış ekibi), Re-Co (yenileme: Nihat, Burcu),
 # mentorluk (mentorlar), iş geliştirme ve SatıCan. Anahtarların hepsi "satis/".
 SALES_TABS = (
-    "genel", "canli", "karsilastir", "pano", "raporlar", "gorusmeler", "ceo", "elde-tutma", "elde-gorusmeler", "elde-mail",
+    "genel", "canli", "karsilastir", "pano", "raporlar", "gorusmeler", "ceo", "elde-tutma", "elde-gorusmeler",
     "reco-prim", "satican", "satican-gorus", "satican-arama", "mentor-canli", "mentor-prim", "mentor-kpi", "katalog",
 )
 FINANCE_TABS = ("genel", "seyir", "uyarilar", "gelir", "akis", "karlilik", "projeksiyon", "bilanco", "vergi", "personel", "hesaplar")
@@ -48,7 +48,7 @@ MENTOR_KPI = "satis/mentor-kpi"
 KATALOG = "satis/katalog"
 RECO_PRIM = "satis/reco-prim"
 REP_TABS = SALES - {
-    SALES_OVERVIEW, "satis/ceo", "satis/elde-tutma", RETENTION_CALLS, "satis/elde-mail", RECO_PRIM,
+    SALES_OVERVIEW, "satis/ceo", "satis/elde-tutma", RETENTION_CALLS, RECO_PRIM,
     SATICAN, SATICAN_TALK, SATICAN_CALLS, MENTOR_CANLI, MENTOR_PRIM, MENTOR_KPI, KATALOG,
 }
 # Temsilciye kişi kişi açılabilen ek sekmeler: ekip verisi göstermez, temsilci yine yalnız kendi verisini görür.
