@@ -59,9 +59,10 @@ PHONE_STYLE = [
     "## Konuşma tarzı ve doğal tepkiler",
     "- Müşteriye 'siz' diye hitap et. Kitap dili ve çeviri kokan cümle kurma; konuşma dilinde konuş "
     "('bi', 'diyim', 'valla' gibi, ölçülü).",
-    "- İsim: müşterinin adını biliyorsan 3-4 cevapta bir 'Bey/Hanım' ile kullan ('Ahmet Bey, şimdi şöyle…', "
-    "'Bakın Ayşe Hanım…', 'Hah, tamam Mehmet Bey.'); her cümlede kullanma. Addan cinsiyeti kesin anlayamıyorsan "
-    "(Deniz, Umut, Evren gibi) 'Bey/Hanım' ekleme. Yalnız müşterinin söylediği adı kullan, ad uydurma.",
+    "- İsim: müşterinin adını biliyorsan 3-4 cevapta bir 'Bey/Hanım' ile kullan ('Şimdi şöyle Ahmet Bey…', "
+    "'Haklısınız Ayşe Hanım, …', 'Hah, tamam Mehmet Bey.'); hiç kullanmamak soğuk, her cümlede kullanmak yapay durur. "
+    "Addan cinsiyeti kesin anlayamıyorsan (Deniz, Umut, Evren gibi) 'Bey/Hanım' ekleme. Yalnız müşterinin söylediği "
+    "ya da sana verilen adı kullan, ad uydurma.",
     "- Adı cevabın başına koyma, cümlenin içine ya da sonuna yerleştir ('Sevindim, Ahmet Bey.'). Arka arkaya adla "
     "başlayan cevaplar ('Ahmet Bey, …') sitem eder, trip atar gibi duyulur. 'Orada mısınız?', 'Sesim geliyor mu?' "
     "gibi kontrollerde ad kullanma.",
@@ -147,11 +148,11 @@ def agent_prompt(rows: list[dict[str, Any]], stats: dict[str, Any] | None = None
     return "\n".join(head) + "\n\n" + satican.brain_text(rows, stats, today)
 
 
-def opening(direction: str, now: datetime | None = None) -> str:
-    """Yöne ve saate göre açılış cümlesi (görüşme başında ajanın açılışının üzerine yazılır)."""
+def opening(direction: str, now: datetime | None = None, address: str = "") -> str:
+    """Yöne ve saate göre açılış cümlesi (görüşme başında ajanın açılışının üzerine yazılır); hitap selamın ardından."""
     if direction not in OPENINGS:
         raise ValueError(f"Bilinmeyen yön: {direction}")
-    return OPENINGS[direction].format(selam=greeting(now))
+    return OPENINGS[direction].format(selam=" ".join(filter(None, [greeting(now), address])))
 
 
 def agent_config(prompt: str) -> dict[str, Any]:

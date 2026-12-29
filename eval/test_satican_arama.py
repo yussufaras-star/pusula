@@ -194,3 +194,15 @@ def test_after_call_status_ladder_and_outcomes():
     text = ss.note_text(at=datetime(2026, 12, 29, 20, 5, tzinfo=TZ), direction="outbound", seconds=125, code="fiyat",
                         summary="Bütçe yok.", link="https://x", suggested="Almadı-Fiyat Şoku/Bütçe Yetersizliği")
     assert text.startswith("SatıCan giden görüşme · 29.12.2026 20:05 · 2:05") and "Önerilen durum" in text
+
+
+def test_trial_opening_and_context_use_the_name():
+    from pusula import satican_ekip as se
+    from pusula.satican_arama import _opening
+
+    at = datetime(2026, 12, 29, 12, 0, tzinfo=TZ)
+    assert _opening({"kaynak": "kural"}, at, "Deniz Bey").startswith("İyi günler Deniz Bey, ben Can")
+    assert _opening({"kaynak": "elle", "neden": "Deneme"}, at, "Ece").startswith("İyi günler Ece, ben Can")
+    assert _opening({"kaynak": "kural"}, at).startswith("İyi günler, ben Can")
+    ctx = se.team_context({"ad": "Deniz Yıldız", "hitap": "Bey", "birim": se.SALES_UNIT}, "satis")
+    assert "3-4 cevapta bir" in ctx and "en fazla iki" not in ctx
