@@ -83,7 +83,7 @@ def test_store_kpis() -> None:
         ("s1", "Az", "Can", "Can", "Premium", "Premium", 100, 105, None),  # eşik altı
         ("s2", "Sıfır", "Can", "Can", "Elite", "Elite", 50, 50, None),  # siparişsiz
         ("s3", "İyi", "Can", "Can", "Premium", "Premium", 0, 400, None),
-        ("s4", "Düştü", "Can", "Eva", "Premium", "Freemium", 10, 12, None),  # churn Can'a
+        ("s4", "Düştü", "Can", "Eva", "Premium", "Freemium", 10, 12, None),  # ücretsize düşen Can'a
         ("s5", "Yükseldi", "Eva", "Eva", "Freemium", "Plus", 0, 90, None),
         ("s6", "Yeni", None, "Eva", None, "Premium", None, 3, None),  # dönem başında yok
     ]
@@ -91,8 +91,8 @@ def test_store_kpis() -> None:
     can, eva = out["Can"], out["Eva"]
     assert (can["magaza"], can["ucretli"], can["siparis"], can["siparissiz"]) == (3, 3, 405, 1)
     assert [s["store_id"] for s in can["esik_alti"]] == ["s2", "s1"]
-    assert [s["store_id"] for s in can["dusen"]] == ["s4"] and can["churn"] == 25.0
-    assert (eva["magaza"], eva["ucretli"], eva["yukselen"], eva["churn"]) == (3, 2, 1, None)
+    assert [s["store_id"] for s in can["dusen"]] == ["s4"] and can["baslangic_ucretli"] == 4
+    assert (eva["magaza"], eva["ucretli"], eva["yukselen"], eva["dusen"]) == (3, 2, 1, [])
     assert eva["esik_alti"] == []  # yeni mağazanın dönem başı yok, eşik ölçülmez
 
 

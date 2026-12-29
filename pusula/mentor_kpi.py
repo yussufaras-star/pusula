@@ -3,13 +3,15 @@
 Kaynak Zoho Stores (crm_stores, günlük crm_store_daily; 9 Aralık 2026'dan beri). Pencere son 28 gün
 (kayıt daha kısaysa ilk günden). Zoho'daki sipariş sayısı mağazanın toplamıdır ve haftada bir
 güncellenir; dönemdeki sipariş iki günün farkı.
-- Ücretli: Premium, Elite, Plus. Paket churn'ü: dönem başında ücretliyken bugün ücretsiz (Freemium,
-  Free ya da boş) olan mağaza, dönem başındaki mentoruna yazılır; oran = düşen / dönem başı ücretli.
+- Churn şirketin tanımıyla (pusula.churn, yönetici 29 Aralık): müşteri bazında, vadesi dolan abonelikler;
+  vadeye kadar yenilemeyen kaybedildi (ücretsize düştü / tamamen gitti). Ölçüm Ekim 2026'dan, kapanmış
+  aylar. Müşteri mağazalarının sahibi olan mentora yazılır (Zoho Stores, bugünkü sahip; mağaza kaydı
+  olmayan müşteri "mentorsuz").
+- Ücretli: Premium, Elite, Plus. Ücretsize düşen: dönem başında ücretliyken bugün ücretsiz (Freemium,
+  Free ya da boş) olan mağaza, dönem başındaki mentoruna yazılır; churn değil, erken uyarı.
 - Eşik altı: bugün ücretli olup dönemde eşikten az sipariş alan mağaza (eşik 28 gün için yazılır,
   kısa pencerede gün payıyla küçülür). Siparişsiz: hiç sipariş almayan ücretli mağaza.
 - Ürün: bu ay mentorun mağazalarından çıkan Rexven ürünü (pusula.mentor_prim, yerel işin toplamı).
-- Aranacaklar: mentorun bugün arayacağı mağazalar, sebebiyle: aboneliği 14 gün içinde biten ücretli,
-  dönemde ücretsize düşen (geri kazan), dönemde hiç sipariş almayan ücretli. Aynı mağaza bir kez.
 - Gidişat: mentor başına ücretli mağaza sayısı haftalık (kaydın ilk gününden bugüne).
 """
 
@@ -18,7 +20,9 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any
 
+from pusula import churn
 from pusula.config import get_org_id
+from pusula.panel_ciro import month_first
 from pusula.mentor_prim import load_mentors, month_units
 from pusula.panel_data import connect
 
@@ -26,7 +30,6 @@ PAID = frozenset({"Premium", "Elite", "Plus"})
 WINDOW = 28
 ESIK = 30  # 28 günde sipariş, günde ~1
 ESIKLER = (0, 30, 100)
-RENEW_DAYS = 14  # aboneliği bu kadar gün içinde biten ücretli mağaza aranır
 AY = ("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık")
 
 ROWS_SQL = """
@@ -47,11 +50,11 @@ def scaled(esik: int, days: int) -> float:
     return esik * min(days, WINDOW) / WINDOW
 
 
-def rollup(rows: list[tuple[Any, ...]], names: list[str], limit: float, today: date | None = None) -> dict[str, dict[str, Any]]:
+def rollup(rows: list[tuple[Any, ...]], names: list[str], limit: float) -> dict[str, dict[str, Any]]:
     """Saf: mağaza satırları (store_id, ad, eski sahip, sahip, eski paket, paket, eski sipariş, sipariş,
-    abonelik bitişi) → mentor başına KPI ve mağaza listeleri. today verilirse aboneliği yakında bitenler."""
+    abonelik bitişi) → mentor başına KPI ve mağaza listeleri."""
     out = {
-        n: {"magaza": 0, "ucretli": 0, "baslangic_ucretli": 0, "siparis": 0, "esik_alti": [], "siparissiz": 0, "dusen": [], "yukselen": 0, "bitiyor": []}
+        n: {"magaza": 0, "ucretli": 0, "baslangic_ucretli": 0, "siparis": 0, "esik_alti": [], "siparissiz": 0, "dusen": [], "yukselen": 0}
         for n in names
     }
     for store_id, name, old_owner, owner, old_paket, paket, old_orders, orders, bitis in rows:
@@ -63,8 +66,6 @@ def rollup(rows: list[tuple[Any, ...]], names: list[str], limit: float, today: d
             m["siparis"] += grew or 0
             if paid(paket):
                 m["ucretli"] += 1
-                if today and bitis and today <= bitis <= today + timedelta(days=RENEW_DAYS):
-                    m["bitiyor"].append(store)
                 if grew is not None and grew < limit:
                     m["esik_alti"].append(store)
                     if grew == 0:
@@ -77,9 +78,7 @@ def rollup(rows: list[tuple[Any, ...]], names: list[str], limit: float, today: d
             if not paid(paket):
                 out[old_owner]["dusen"].append(store)
     for m in out.values():
-        m["churn"] = round(len(m["dusen"]) / m["baslangic_ucretli"] * 100, 1) if m["baslangic_ucretli"] else None
         m["esik_alti"].sort(key=lambda s: (s["siparis"], s["name"] or ""))
-        m["bitiyor"].sort(key=lambda s: (s["abonelik_bit"], s["name"] or ""))
     return out
 
 
@@ -87,23 +86,51 @@ def day_name(d: date) -> str:
     return f"{d.day} {AY[d.month - 1]}"
 
 
-def call_list(k: dict[str, Any]) -> list[dict[str, Any]]:
-    """Saf: mentorun arayacağı mağazalar, önem sırasıyla; aynı mağaza ilk sebebiyle bir kez."""
-    out: list[dict[str, Any]] = []
-    seen: set[str] = set()
+NO_MENTOR = "(mentorsuz)"
 
-    def add(store: dict[str, Any], tur: str, neden: str) -> None:
-        if store["store_id"] not in seen:
-            seen.add(store["store_id"])
-            out.append({"store_id": store["store_id"], "name": store["name"], "paket": store["paket"], "tur": tur, "neden": neden})
 
-    for s in k["bitiyor"]:
-        add(s, "bitiyor", f"{s['paket']}, abonelik bitişi {day_name(s['abonelik_bit'])}")
-    for s in k["dusen"]:
-        add(s, "dusen", f"{s['eski_paket']} → {s['paket'] or 'paketsiz'}: ücretsize düştü")
-    for s in k["esik_alti"]:
-        if s["siparis"] == 0:
-            add(s, "siparissiz", f"{s['paket']}, dönemde hiç sipariş yok")
+def churn_events(contacts: dict[str, dict[str, Any]], mentor_of: dict[str, str], today: date) -> dict[str, list[dict[str, Any]]]:
+    """Saf: müşteri vade olayları mentor başına (pusula.churn.load_churn ile aynı kurallar: CRM öncesi
+    müşterinin ilk CRM satışından kurulan vade sayılmaz, kaybedilenin bugünkü durumu)."""
+    out: dict[str, list[dict[str, Any]]] = {}
+    for cid, info in contacts.items():
+        bucket = out.setdefault(mentor_of.get(cid, NO_MENTOR), [])
+        for i, e in enumerate(churn.contact_events(info, today)):
+            if i == 0 and info.get("pre") and info["sales"]:
+                continue
+            if e["sonuc"] == "kaybedildi":
+                e = {**e, "durum": churn.lost_state(info, e)}
+            bucket.append(e)
+    return out
+
+
+def mentor_churn(events: list[dict[str, Any]], today: date) -> dict[str, Any]:
+    """Saf: kapanmış ölçüm aylarının churn'ü ve önümüzdeki 60 günde vadesi dolacak müşteri sayısı."""
+    rows = [r for r in churn.monthly_churn(events, today, since=churn.MEASURE_START) if r["ay"] < month_first(today)]
+    p = churn.period_churn(rows)
+    soon = sum(1 for e in events if e["sonuc"] == "bekliyor" and (e["vade"] - today).days <= churn.UPCOMING_DAYS)
+    return {
+        "vadesi_dolan": p["yeniledi"] + p["kaybedildi"],
+        "yeniledi": p["yeniledi"],
+        "kaybedildi": p["kaybedildi"],
+        "ucretsiz": p["ucretsiz"],
+        "tamamen": p["tamamen"],
+        "churn": p["churn"],
+        "tam_churn": p["tam_churn"],
+        "yaklasan": soon,
+    }
+
+
+def contact_mentors(conn: Any, org: str) -> dict[str, str]:
+    """Müşteri → mentor: mağazalarının çoğunun sahibi (Zoho Stores)."""
+    out: dict[str, str] = {}
+    for cid, name, _ in conn.execute(
+        """SELECT contact_id, owner_name, count(*) FROM crm_stores
+           WHERE org_id = %s AND contact_id IS NOT NULL AND owner_name IS NOT NULL
+           GROUP BY 1, 2 ORDER BY 1, 3 DESC, 2""",
+        (org,),
+    ).fetchall():
+        out.setdefault(str(cid), name)
     return out
 
 
@@ -143,9 +170,11 @@ def load_mentor_kpi(today: date, esik: int = ESIK) -> dict[str, Any]:
         _, units = month_units(conn, first, today)
         names = [n for n, _ in mentors.values()]
         trend = paid_trend(conn, org, trend_days(span[0], end), names)
+        by_mentor = churn_events(churn.load_contacts(conn), contact_mentors(conn, org), today)
     days = (end - start).days
     limit = scaled(esik, days)
-    kpis = rollup(rows, names, limit, today)
+    kpis = rollup(rows, names, limit)
+    churns = {n: mentor_churn(by_mentor.get(n, []), today) for n in names}
     out = []
     for rep_id, (name, _) in mentors.items():
         k = kpis[name]
@@ -154,21 +183,21 @@ def load_mentor_kpi(today: date, esik: int = ESIK) -> dict[str, Any]:
             {
                 "rep_id": rep_id,
                 "name": name,
-                **{key: v for key, v in k.items() if key not in ("esik_alti", "dusen", "bitiyor")},
+                **{key: v for key, v in k.items() if key not in ("esik_alti", "dusen")},
                 "esik_alti_sayi": len(k["esik_alti"]),
                 "dusen_sayi": len(k["dusen"]),
                 "urun": urun,
                 "urun_magaza": round(urun / k["magaza"], 1) if k["magaza"] else None,
                 "esik_alti": k["esik_alti"],
                 "dusen": k["dusen"],
-                "bitiyor_sayi": len(k["bitiyor"]),
-                "aranacak": call_list(k),
                 "trend": trend[name],
+                "churn": churns[name],
             }
         )
     out.sort(key=lambda m: -m["ucretli"])
-    total_start = sum(m["baslangic_ucretli"] for m in out)
     total_drop = sum(m["dusen_sayi"] for m in out)
+    mentored = [e for n in names for e in by_mentor.get(n, [])]
+    measured = [r["ay"] for r in churn.monthly_churn(mentored, today, since=churn.MEASURE_START) if r["ay"] < month_first(today) and r["yeniledi"] + r["kaybedildi"]]
     return {
         "available": True,
         "baslangic": start,
@@ -185,11 +214,10 @@ def load_mentor_kpi(today: date, esik: int = ESIK) -> dict[str, Any]:
             "siparissiz": sum(m["siparissiz"] for m in out),
             "dusen": total_drop,
             "yukselen": sum(m["yukselen"] for m in out),
-            "churn": round(total_drop / total_start * 100, 1) if total_start else None,
             "urun": sum(m["urun"] for m in out),
-            "bitiyor": sum(m["bitiyor_sayi"] for m in out),
-            "aranacak": sum(len(m["aranacak"]) for m in out),
+            "churn": mentor_churn(mentored, today),
+            "mentorsuz_churn": mentor_churn(by_mentor.get(NO_MENTOR, []), today),
         },
-        "yenileme_gun": RENEW_DAYS,
+        "churn_donem": {"bas": measured[0] if measured else None, "bit": measured[-1] if measured else None},
         "mentors": out,
     }

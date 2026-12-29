@@ -1,5 +1,6 @@
 """Mentorluk Cliq mesajları: mentor grubuna canlı özet (yönetici panelden gönderir) ve her mentora
-kişisel sabah özeti (dünün ürünü, prim tahmini, bugün aranacak mağazalar).
+kişisel sabah özeti (dünün ürünü, prim tahmini, müşterilerinin churn'ü). Mentor arama yapmaz
+(yenileme Re-Co'nun işi); hedefi satışı artırmak ve müşteriyi memnun tutmak.
 
 Kaynak yalnız Pusula'daki toplamlar (pusula.mentor_prim) ve Zoho Stores (pusula.mentor_kpi); Rexven
 verisi buradan okunmaz. Sabah özeti dünün verisi gelmeden gitmez, bir günde bir kez gider
@@ -19,13 +20,12 @@ from zoneinfo import ZoneInfo
 from pusula.block_share import apply_shadow, post_cliq
 from pusula.card_share import post_channel_text
 from pusula.config import get_org_id
-from pusula.mentor_kpi import ESIK, day_name, load_mentor_kpi
+from pusula.mentor_kpi import AY, ESIK, day_name, load_mentor_kpi
 from pusula.mentor_prim import dotted, load_mentor_live, load_mentors
 from pusula.panel_data import connect
 
 TZ = ZoneInfo("Europe/Istanbul")
 DEFAULT_CHANNEL = "mentors"
-CALL_LIMIT = 8  # mesajda en çok bu kadar mağaza; kalanı sayıyla
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS mentor_sabah (
@@ -88,7 +88,33 @@ def group_text(d: dict[str, Any], now: datetime) -> str:
     return "\n".join(lines)
 
 
-def morning_text(m: dict[str, Any], d: dict[str, Any], calls: list[dict[str, Any]], yesterday: date) -> str:
+def period_name(donem: dict[str, Any] | None) -> str:
+    """Saf: ölçülen aylar ("Ekim–Kasım 2026")."""
+    if not donem or not donem.get("bas"):
+        return ""
+    a, b = donem["bas"], donem["bit"]
+    if a == b:
+        return f"{AY[a.month - 1]} {a.year}"
+    return f"{AY[a.month - 1]}{'' if a.year == b.year else f' {a.year}'}–{AY[b.month - 1]} {b.year}"
+
+
+def churn_lines(ch: dict[str, Any] | None, donem: dict[str, Any] | None) -> list[str]:
+    """Saf: mentorun müşterilerinin churn'ü (adet önce, yüzde yanında) ve yaklaşan yenilemeler."""
+    if not ch:
+        return []
+    out = []
+    if ch["vadesi_dolan"]:
+        pct = f"{ch['churn']:g}".replace(".", ",")
+        out.append(
+            f"Müşterilerin ({period_name(donem)}): aboneliği dolan {ch['vadesi_dolan']} müşterinin "
+            f"{ch['yeniledi']} tanesi yeniledi, {ch['kaybedildi']} tanesi bıraktı (churn %{pct})."
+        )
+    if ch["yaklasan"]:
+        out.append(f"Önümüzdeki 60 günde {ch['yaklasan']} müşterinin aboneliği yenilenecek; memnun müşteri yeniler.")
+    return out
+
+
+def morning_text(m: dict[str, Any], d: dict[str, Any], ch: dict[str, Any] | None, yesterday: date, donem: dict[str, Any] | None = None) -> str:
     """Saf: mentora kişisel sabah özeti."""
     t = d["team"]
     first = m["name"].split(" ")[0]
@@ -107,14 +133,9 @@ def morning_text(m: dict[str, Any], d: dict[str, Any], calls: list[dict[str, Any
         if nxt and m.get("olursa"):
             prim += f" {nxt['ad']} senaryoya çıkarsa {usd(m['olursa'][t['tahmin_kademe'] + 1])} olur."
         lines.append(prim)
-    lines.append("")
-    if calls:
-        lines.append(f"**Bugün aranacaklar ({len(calls)})**")
-        lines += [f"• {c['name'] or c['store_id']}: {c['neden']}" for c in calls[:CALL_LIMIT]]
-        if len(calls) > CALL_LIMIT:
-            lines.append(f"• … ve {len(calls) - CALL_LIMIT} mağaza daha")
-    else:
-        lines.append("Bugün aranacak acil mağaza yok.")
+    churn = churn_lines(ch, donem)
+    if churn:
+        lines += ["", *churn]
     return "\n".join(lines)
 
 
@@ -133,7 +154,8 @@ def send_morning(now: datetime, dry: bool = False) -> list[str]:
         print(f"atlandı: dünün ürün verisi yok (son veri {d['veri_sonu']})")
         return []
     kpi = load_mentor_kpi(today, ESIK)
-    calls = {m["name"]: m["aranacak"] for m in kpi["mentors"]} if kpi["available"] else {}
+    churns = {m["name"]: m["churn"] for m in kpi["mentors"]} if kpi["available"] else {}
+    donem = kpi.get("churn_donem")
     org = get_org_id()
     with connect() as conn:
         conn.execute(SCHEMA_SQL)
@@ -144,7 +166,7 @@ def send_morning(now: datetime, dry: bool = False) -> list[str]:
         email = emails.get(m["rep_id"], "")
         if m["rep_id"] in sent or not email:
             continue
-        text = morning_text(m, d, calls.get(m["name"], []), yesterday)
+        text = morning_text(m, d, churns.get(m["name"]), yesterday, donem)
         if dry:
             print(f"--- {m['name']} <{email}>\n{text}\n")
             continue

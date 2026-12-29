@@ -40,7 +40,7 @@ SATICAN = "satis/satican"
 SATICAN_TALK = "satis/satican-gorus"
 # SatıCan'ın giden aramaları (operasyon): arama listesi, etiketle toplu arama. Yönetici yetkisiyle.
 SATICAN_CALLS = "satis/satican-arama"
-# Mentorluk: canlı ürün, mentor primi, mentor KPI'ları ve aranacaklar. İş geliştirme (Talha). Re-Co primi.
+# Mentorluk: canlı ürün, mentor primi, mentor KPI'ları (churn). İş geliştirme (Talha). Re-Co primi.
 # Yönetici yetkisiyle; Katalog sekmesi Talha'ya ayrıca açılabilir (yeni ürün kararını tam yetkili verir).
 MENTOR_CANLI = "satis/mentor-canli"
 MENTOR_PRIM = "satis/mentor-prim"

@@ -1466,12 +1466,16 @@ export interface MentorLivePayload extends Omit<MentorPrimPayload, "mentors"> {
   mentors: MentorLiveRow[];
 }
 
-export interface KpiCall {
-  store_id: string;
-  name: string | null;
-  paket: string | null;
-  tur: "bitiyor" | "dusen" | "siparissiz";
-  neden: string;
+/** Şirket churn tanımı (pusula.churn): müşteri bazında, aboneliği dolanlar; yaklaşan = 60 günde dolacak. */
+export interface KpiChurn {
+  vadesi_dolan: number;
+  yeniledi: number;
+  kaybedildi: number;
+  ucretsiz: number;
+  tamamen: number;
+  churn: number | null;
+  tam_churn: number | null;
+  yaklasan: number;
 }
 
 export interface KpiStore {
@@ -1492,15 +1496,13 @@ export interface MentorKpiRow {
   siparis: number;
   siparissiz: number;
   yukselen: number;
-  churn: number | null;
+  churn: KpiChurn;
   esik_alti_sayi: number;
   dusen_sayi: number;
   urun: number;
   urun_magaza: number | null;
   esik_alti: KpiStore[];
   dusen: KpiStore[];
-  bitiyor_sayi: number;
-  aranacak: KpiCall[];
   trend: { day: string; ucretli: number }[];
 }
 
@@ -1520,12 +1522,11 @@ export interface MentorKpiPayload {
     siparissiz: number;
     dusen: number;
     yukselen: number;
-    churn: number | null;
     urun: number;
-    bitiyor: number;
-    aranacak: number;
+    churn: KpiChurn;
+    mentorsuz_churn: KpiChurn;
   };
-  yenileme_gun?: number;
+  churn_donem?: { bas: string | null; bit: string | null };
   mentors: MentorKpiRow[];
 }
 

@@ -4,8 +4,8 @@ import { usePolling } from "../api";
 import { day } from "../components/ScenarioBar";
 import { Sparkline } from "../components/Sparkline";
 import { StatTile } from "../components/StatTile";
-import { int, num } from "../format";
-import type { KpiCall, KpiStore, MentorKpiPayload, MentorKpiRow } from "../types";
+import { int, num, type Tone } from "../format";
+import type { KpiStore, MentorKpiPayload } from "../types";
 
 const pct = (v: number | null) => (v === null ? "—" : `%${num(v)}`);
 
@@ -35,69 +35,28 @@ function StoreTable({ rows, empty, showOld }: { rows: KpiStore[]; empty: string;
   );
 }
 
-const CALL_TAG: Record<KpiCall["tur"], { label: string; cls: string }> = {
-  bitiyor: { label: "Abonelik bitiyor", cls: "warning" },
-  dusen: { label: "Ücretsize düştü", cls: "critical" },
-  siparissiz: { label: "Siparişsiz", cls: "neutral" },
-};
-
-/** Mentor başına bugün aranacak mağazalar: aboneliği bitecek, ücretsize düşen, siparişsiz ücretli. */
-function CallList({ mentors, days }: { mentors: MentorKpiRow[]; days: number }) {
-  const [rep, setRep] = useState<string | null>(null);
-  const chosen = mentors.find((m) => m.rep_id === rep) ?? mentors[0];
-  if (!chosen) return null;
-  return (
-    <section className="card">
-      <div className="card-head">
-        <h2>Bugün aranacaklar</h2>
-        <span className="hint">önem sırasıyla: aboneliği {days} gün içinde biten, ücretsize düşen, hiç sipariş almayan ücretli · her sabah mentora Cliq'ten gider (ilk 8)</span>
-      </div>
-      <div className="card-body">
-        <div className="chips kpi-call-chips" role="group" aria-label="Mentor">
-          {mentors.map((m) => (
-            <button key={m.rep_id} className={`chip${m.rep_id === chosen.rep_id ? " on" : ""}`} aria-pressed={m.rep_id === chosen.rep_id} onClick={() => setRep(m.rep_id)}>
-              {m.name.split(" ")[0]} · {int(m.aranacak.length)}
-            </button>
-          ))}
-        </div>
-        {chosen.aranacak.length ? (
-          <div className="table-wrap">
-            <table className="board">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Mağaza</th>
-                  <th>Neden</th>
-                  <th>Ayrıntı</th>
-                </tr>
-              </thead>
-              <tbody>
-                {chosen.aranacak.map((c, i) => (
-                  <tr key={c.store_id}>
-                    <td className="num">{i + 1}</td>
-                    <td className="name wrap">{c.name ?? c.store_id}</td>
-                    <td>
-                      <span className={`badge ${CALL_TAG[c.tur].cls}`}>{CALL_TAG[c.tur].label}</span>
-                    </td>
-                    <td className="wrap">{c.neden}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="empty">{chosen.name} için bugün aranacak acil mağaza yok.</div>
-        )}
-      </div>
-    </section>
-  );
-}
-
 function trendChange(t: { ucretli: number }[]): number | null {
   return t.length >= 2 ? t[t.length - 1].ucretli - t[0].ucretli : null;
 }
 
-/** Mentorluk · KPI: mağazalar büyüyor mu, ücretli paket kalıyor mu, kim eşiğin altında, bugün kim aranacak. */
+const AY = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+
+/** Ölçülen aylar: "Ekim–Kasım 2026". */
+function period(d: { bas: string | null; bit: string | null } | undefined): string {
+  if (!d?.bas || !d.bit) return "";
+  const [ay, am] = d.bas.split("-").map(Number);
+  const [by, bm] = d.bit.split("-").map(Number);
+  if (ay === by && am === bm) return `${AY[am - 1]} ${ay}`;
+  return `${AY[am - 1]}${ay === by ? "" : ` ${ay}`}–${AY[bm - 1]} ${by}`;
+}
+
+/** Şirket churn'üne göre sinyal: %50 ve üstü kritik, %30 altı iyi. */
+function churnTone(v: number | null): Tone {
+  if (v === null) return "neutral";
+  return v >= 50 ? "critical" : v < 30 ? "good" : "warning";
+}
+
+/** Mentorluk · KPI: mağazalar büyüyor mu, ücretli paket kalıyor mu, müşteriler yeniliyor mu (churn). */
 export function MentorKpiPage() {
   const [esik, setEsik] = useState(30);
   const [open, setOpen] = useState<{ rep: string; list: "esik" | "dusen" } | null>(null);
@@ -109,7 +68,7 @@ export function MentorKpiPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>Mentor KPI ve aranacaklar</h1>
+          <h1>Mentor KPI</h1>
           <div className="sub">
             {data?.available ? `Son ${data.gun} gün (${day(data.baslangic)} – ${day(data.bitis)}) · Zoho Stores` : "Zoho Stores"} · ücretli: Premium, Elite, Plus
           </div>
@@ -130,30 +89,29 @@ export function MentorKpiPage() {
           <div className="tiles four">
             <StatTile label="Ücretli mağaza" value={int(e.ucretli)} expected={`${int(e.magaza)} mağazanın · mentorlarda`} />
             <StatTile
-              label="Paket churn'ü"
-              value={pct(e.churn)}
-              expected={`${int(e.dusen)} mağaza ücretsize düştü · ${int(e.yukselen)} yükseldi`}
-              title="Dönem başında ücretliyken bugün Freemium / Free / boş olan mağaza ÷ dönem başı ücretli"
+              label="Bırakan müşteri"
+              value={`${int(e.churn.kaybedildi)} / ${int(e.churn.vadesi_dolan)}`}
+              expected={`${period(data.churn_donem)} aboneliği dolan · churn ${pct(e.churn.churn)} · tam ${pct(e.churn.tam_churn)}`}
+              tone={churnTone(e.churn.churn)}
+              title="Şirketin churn tanımı: vadesine kadar yenilemeyen ÷ vadesi dolan, müşteri bazında"
+            />
+            <StatTile
+              label="Mentorsuz müşteri"
+              value={`${int(e.mentorsuz_churn.kaybedildi)} / ${int(e.mentorsuz_churn.vadesi_dolan)}`}
+              expected={`bıraktı · churn ${pct(e.mentorsuz_churn.churn)} · mağaza kaydı yok`}
+              title="Zoho Stores'ta mağazası olmayan abonelik müşterileri: karşılaştırma için"
             />
             <StatTile
               label={esik === 0 ? "Siparişsiz ücretli" : "Eşik altı ücretli"}
               value={int(e.esik_alti)}
               expected={esik === 0 ? "dönemde hiç sipariş yok" : `dönemde < ${num(data.esik_donem ?? esik)} sipariş · ${int(e.siparissiz)} hiç yok`}
             />
-            <StatTile
-              label="Aboneliği bitecek"
-              value={int(e.bitiyor)}
-              expected={`${data.yenileme_gun ?? 14} gün içinde · ücretli · toplam ${int(e.aranacak)} aranacak`}
-              tone={e.bitiyor ? "warning" : "neutral"}
-            />
           </div>
-
-          <CallList mentors={data.mentors} days={data.yenileme_gun ?? 14} />
 
           <section className="card mp-board">
             <div className="card-head">
               <h2>Mentorlar</h2>
-              <span className="hint">sayıya tıkla: mağaza listesi · churn dönem başındaki mentora yazılır</span>
+              <span className="hint">sayıya tıkla: mağaza listesi · churn {period(data.churn_donem)}, müşteri bazında</span>
             </div>
             <div className="card-body">
               <div className="table-wrap">
@@ -164,10 +122,9 @@ export function MentorKpiPage() {
                       <th className="num">Mağaza</th>
                       <th className="num">Ücretli</th>
                       <th className="num">{esik === 0 ? "Siparişsiz" : "Eşik altı"}</th>
+                      <th className="num">Bırakan / dolan</th>
+                      <th className="num">60 günde vade</th>
                       <th className="num">Ücretsize düşen</th>
-                      <th className="num">Churn</th>
-                      <th className="num">Yükselen</th>
-                      <th className="num">Dönemde sipariş</th>
                       <th className="num">Bu ay ürün</th>
                       <th>Ücretli gidişat</th>
                     </tr>
@@ -185,14 +142,17 @@ export function MentorKpiPage() {
                             </button>
                             <div className="sub">{m.ucretli ? `%${num((m.esik_alti_sayi / m.ucretli) * 100)}` : ""}</div>
                           </td>
+                          <td className="num" title={m.churn.kaybedildi ? `${m.churn.ucretsiz} ücretsize düştü · ${m.churn.tamamen} tamamen gitti` : undefined}>
+                            {int(m.churn.kaybedildi)} / {int(m.churn.vadesi_dolan)}
+                            <div className={`sub${churnTone(m.churn.churn) === "critical" ? " warn-text" : ""}`}>churn {pct(m.churn.churn)}</div>
+                          </td>
+                          <td className="num">{int(m.churn.yaklasan)}</td>
                           <td className="num">
                             <button className="link-btn" onClick={() => toggle(m.rep_id, "dusen")} aria-expanded={open?.rep === m.rep_id && open.list === "dusen"}>
                               {int(m.dusen_sayi)}
                             </button>
+                            <div className="sub">{m.yukselen ? `${int(m.yukselen)} yükseldi` : ""}</div>
                           </td>
-                          <td className={`num${m.churn !== null && m.churn > 5 ? " warn-text" : ""}`}>{pct(m.churn)}</td>
-                          <td className="num">{int(m.yukselen)}</td>
-                          <td className="num">{int(m.siparis)}</td>
                           <td className="num">
                             {int(m.urun)}
                             <div className="sub">{m.urun_magaza !== null ? `mağaza başı ${num(m.urun_magaza)}` : ""}</div>
@@ -209,7 +169,7 @@ export function MentorKpiPage() {
                         </tr>
                         {open?.rep === m.rep_id ? (
                           <tr>
-                            <td colSpan={10}>
+                            <td colSpan={9}>
                               {open.list === "esik" ? (
                                 <StoreTable rows={m.esik_alti} empty="Eşiğin altında ücretli mağaza yok." />
                               ) : (
@@ -224,6 +184,10 @@ export function MentorKpiPage() {
                 </table>
               </div>
               <p className="muted fn-note">
+                Churn şirketin tanımıyla (Satış → Churn ile aynı): müşteri bazında, aboneliği o dönemde dolanlardan vadesine kadar
+                yenilemeyen; tam churn = hesabı kapanan ya da hiç satışı kalmayan. Ölçüm Ekim 2026'dan, kapanmış aylar. Müşteri,
+                mağazalarının bugünkü sahibi olan mentora yazılır. Ücretsize düşen mağaza churn değil erken uyarıdır (son {data.gun} gün).
+                Mentor arama yapmaz; yenileme Re-Co'nun işi.{" "}
                 Zoho'daki sipariş sayısı mağazanın toplamıdır ve haftada bir güncellenir; dönemdeki sipariş iki günün farkıdır. Eşik 28 gün için
                 yazılır, kayıt daha kısaysa gün payıyla küçülür (günlük kayıt 9 Aralık 2026'da başladı). Bugün ücretli olup dönem başında kaydı
                 olmayan mağaza eşiğe girmez. Ürün sütunu Rexven'den, mentor primiyle aynı kaynak. Ücretli gidişat haftalık örnek günlerde
