@@ -278,7 +278,6 @@ function Reconcile({ result, scope, equityChange }: { result: MonthlyResult; sco
       {ok
         ? "Tutuyor."
         : "Tutmuyor: bir yerde eksik ya da yanlış kayıt var (eşleşmeyen transfer, kategorisi yanlış hareket, cüzdana bankasız giriş)."}
-      {scope === "all" ? null : " Tek şirkette kardeş şirkete yazılan gelir ve gider de fark yaratır."}
     </div>
   );
 }

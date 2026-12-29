@@ -31,6 +31,7 @@ from pusula.db.models import (
     FinTransaction,
     FinWallet,
 )
+from pusula.finance import analytics
 from pusula.finance.fx import FxTable
 
 ZERO = Decimal("0")
@@ -183,11 +184,14 @@ def intercompany_balances(
     """Karşı şirket başına net transfer (USD, işlem günü kuru), bu şirketin kayıtlarından.
 
     Pozitif: gönderilen > alınan → alacak. Negatif → borç. Dönüş:
-    (karşı şirket, etiket, tutar). Sıfır olanlar atlanır.
+    (karşı şirket, etiket, tutar). Sıfır olanlar atlanır. Hizmet faturası ödemesi gelir / gider
+    olduğundan (gelir tablosu) alacak / borç sayılmaz.
     """
     net: dict[str, Decimal] = {}
     for tx in transactions:
         if tx.company_id != company_id or not tx.counterparty_company_id or tx.booked_at > until:
+            continue
+        if analytics.is_intercompany_service(tx):
             continue
         net[tx.counterparty_company_id] = net.get(tx.counterparty_company_id, ZERO) - fx.to_usd(
             tx.amount, tx.currency, tx.booked_at

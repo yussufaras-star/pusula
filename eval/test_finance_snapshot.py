@@ -121,19 +121,22 @@ def test_intercompany_balances_from_own_records() -> None:
                               external_id=f"{company}{day}{amount}", source="api", counterparty_company_id=cp)
 
     txs = [
-        tx("llc", date(2026, 9, 1), "-25000", "USD", "tr"),  # LLC → TR 25.000 gönderdi
-        tx("llc", date(2026, 9, 20), "4000", "USD", "tr"),  # TR'den 4.000 döndü
+        tx("llc", date(2026, 9, 1), "-25000", "USD", "tr"),  # LLC → TR hizmet faturası: gider, alacak değil
+        tx("llc", date(2026, 9, 20), "4000", "USD", "tr"),  # TR'den döndü → borç
         tx("llc", date(2026, 10, 1), "3000", "USD", "gmbh"),  # GmbH'den geldi → borç
         tx("llc", date(2026, 10, 30), "-999", "USD", "tr"),  # bilanço tarihinden sonra
         tx("tr", date(2026, 9, 2), "1000000", "TRY", "llc"),  # başka şirketin kaydı
+        tx("tr", date(2026, 9, 3), "-400000", "TRY", "llc"),  # TR → LLC: alacak
     ]
-    names = {"tr": "Rexven TR", "gmbh": "Rexven GmbH"}
+    names = {"tr": "Rexven TR", "gmbh": "Rexven GmbH", "llc": "Rexven LLC"}
     result = intercompany_balances("llc", txs, fx, date(2026, 10, 18), names)
-    assert result == [("gmbh", "Rexven GmbH", D("-3000.00")), ("tr", "Rexven TR", D("21000.00"))]
+    assert result == [("gmbh", "Rexven GmbH", D("-3000.00")), ("tr", "Rexven TR", D("-4000.00"))]
+    # TR'de LLC'den gelen fatura ödemesi gelir; TR'nin LLC'ye gönderdiği alacak
+    assert intercompany_balances("tr", txs, fx, date(2026, 10, 18), names) == [("llc", "Rexven LLC", D("10000.00"))]
     lines = build_week_lines("llc", [], [], week=WEEK, intercompany=result)
     assert [(l.section, l.group_name, l.label, l.amount, l.currency, l.origin) for l in lines] == [
         ("current_liabilities", "Şirketler arası borçlar", "Rexven GmbH", D("3000.00"), "USD", "intercompany"),
-        ("current_assets", "Şirketler arası alacaklar", "Rexven TR", D("21000.00"), "USD", "intercompany"),
+        ("current_liabilities", "Şirketler arası borçlar", "Rexven TR", D("4000.00"), "USD", "intercompany"),
     ]
 
 

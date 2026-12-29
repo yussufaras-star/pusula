@@ -429,7 +429,7 @@ def period_sheets(
         day = min(end, today)
         week = day - timedelta(days=day.weekday())
         conn.execute("DELETE FROM fin_snapshots WHERE week_date = %s", (week,))
-        # Şirketler arası alacak / borç: LLC'nin GmbH ve AŞ'ye gönderdiği para şirket özkaynağını değiştirmesin
+        # Şirketler arası alacak / borç (hizmet faturası ödemeleri hariç: onlar gelir tablosunda gelir / gider)
         ids += create_week(conn, week, today, [c for c in company_ids if c in wanted], end=day, include_intercompany=True)
     return ids
 
