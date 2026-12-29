@@ -67,7 +67,7 @@ def test_new_product_counts_until_year_end_once_approved() -> None:
 
 def test_katalog_rates_are_about_third_of_mentor() -> None:
     assert [round(m / 3, 3) for m in ORAN[1:]] == [0.007, 0.01, 0.013]
-    assert katalog.ORAN == (0.0035, 0.007, 0.01, 0.013) and katalog.YENI_USD == 0.10
+    assert katalog.ORAN == (0.0035, 0.007, 0.01, 0.013) and katalog.YENI_USD == 0.09
 
 
 def test_reco_scenarios() -> None:

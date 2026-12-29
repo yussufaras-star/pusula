@@ -1,10 +1,10 @@
 """İş geliştirme (Talha Kuz, freelancer): unvan, aylık prim, katalog ve yeni ürünler.
 
 Prim (yönetici, 28 Aralık 2026; tek seferlik prim yok):
-- 1. parça: Rexven'in yeni ürünler dışındaki ürünü × senaryo oranı, mentor oranının yaklaşık üçte
+- 1. parça: Rexven'in toplam ürünü × senaryo oranı, mentor oranının yaklaşık üçte
   biri: Çok kötü 0,0035 $ · Kötü 0,007 $ · Orta 0,01 $ · İyi 0,013 $. Kademe Rexven toplamından (yeni
-  ürünler dahil; senaryo pusula.mentor_prim.SENARYO). Yeni ürün yalnız 2. parçada sayılır.
-- 2. parça: yeni ürünlerin o ayki satışı × 0,10 $, kataloğa girdiği yılın sonuna kadar (yıl bitince
+  ürünler dahil; senaryo pusula.mentor_prim.SENARYO). Yeni ürün 1. parçada da sayılır (29 Aralık).
+- 2. parça: yeni ürünlerin o ayki satışı × 0,09 $ (1. parçaya ek; Orta ayda toplam 0,10 $), kataloğa girdiği yılın sonuna kadar (yıl bitince
   eskir, 1. parçaya geçer; Q4 istisnası yok — son çeyrekte genelde ürün gelmiyor). Yeni ürün:
   1 Ocak 2027'den sonra kataloğa giren yeni ürün tipi ya da yeni ülkede yeni üreticiyle açılan
   ürün; renk, beden, desen ya da başka üretici sayılmaz.
@@ -50,7 +50,7 @@ ALTER TABLE katalog_yeni ENABLE ROW LEVEL SECURITY;
 KISI = "6847331000013430001"  # Talha Kuz, Zoho kullanıcı numarası (reps)
 UNVAN = "İş geliştirme"
 ORAN = (0.0035, 0.007, 0.01, 0.013)
-YENI_USD = 0.10
+YENI_USD = 0.09
 YENI_BASLANGIC = date(2027, 1, 1)
 TOP = 15
 TREND_MONTHS = 6
@@ -127,8 +127,8 @@ def load_katalog(month: date, now: datetime, asof: date | None = None) -> dict[s
     team = scenario_progress(total=totals.get(TOTAL, 0), hedef=SENARYO.get(month_key(first)), rates=ORAN, elapsed=elapsed, days=days)
     units = {int(r[0]): int(r[2]) for r in products}
     yeni_urun, yeni = new_part(news, first, units)
-    # Yeni ürünler 1. parçadan çıkar (yalnız 0,10 $ alır); kademe yine Rexven toplamından.
-    katalog_urun, katalog_f = max(team["toplam"] - yeni_urun, 0), max(team["tahmin"] - yeni_urun * p, 0)
+    # Yeni ürünler 1. parçada da sayılır, üstüne 2. parça.
+    katalog_urun, katalog_f = team["toplam"], team["tahmin"]
     p1 = round(katalog_urun * team["oran"], 2) if team["oran"] is not None else None
     p1_f = round(katalog_f * team["tahmin_oran"], 2) if team["tahmin_oran"] is not None else None
     p2, p2_f = round(yeni_urun * YENI_USD, 2), round(yeni_urun * p * YENI_USD, 2)

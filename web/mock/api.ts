@@ -631,7 +631,7 @@ export function mockApi(method: string, url: string): unknown {
       tahmin_oran: 0.007, sonraki: { ad: "Orta", esik: 209000, oran: 0.01, kalan: 143000, gunluk_gereken: 9533 } };
     return {
       month: "2027-11-01", kisi: "Örnek İş Geliştirme Sorumlusu", unvan: "İş geliştirme", available: true, veri_sonu: "2027-11-15", kapandi: false,
-      gecen_gun: 15, ay_gunu: 30, oranlar: [0.0035, 0.007, 0.01, 0.013], yeni_oran: 0.1, team,
+      gecen_gun: 15, ay_gunu: 30, oranlar: [0.0035, 0.007, 0.01, 0.013], yeni_oran: 0.09, team,
       parca1: { prim: 230, tahmin_prim: 460, olursa: [460, 919, 1313, 1707] }, parca2: { urun: 340, prim: 34, tahmin_prim: 68 }, prim: 264, tahmin_prim: 528,
       urunler: { cesit: 412, top: Array.from({ length: 15 }, (_, i) => ({ product_id: i, name: `Örnek Ürün Adı Uzun Bir Tişört Modeli ${i}`, urun: 9000 - i * 500 })) },
       yeni: [
