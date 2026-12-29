@@ -572,6 +572,23 @@ export function mockApi(method: string, url: string): unknown {
       })),
     };
   }
+  if (path === "/api/mentor-canli/cliq") return { kanal: "mentors", metin: "**Mentor canlı · 16 Kasım 14:00** · Rexven bu ay 67.800 ürün." };
+  if (path === "/api/mentor-canli") {
+    const base = mockApi("GET", "/api/mentor-prim") as { mentors: { name: string; urun: number }[] } & Record<string, unknown>;
+    return {
+      ...base,
+      bugun: { asof: new Date(Date.now() - 20 * 60_000).toISOString(), rexven: 1800, mentorlar: Object.fromEntries(base.mentors.map((m, i) => [m.name, 300 - i * 40])) },
+      dun_ayni: { asof: new Date(Date.now() - 86_400_000).toISOString(), rexven: 1640, mentorlar: Object.fromEntries(base.mentors.map((m, i) => [m.name, 280 - i * 35])) },
+      canli: { toplam: 67800, hiz7: 4400, kalan: 141200, gunluk_gereken: 9413, hedef_ad: "Orta", yetisir: false, bugun_dahil: true },
+      gecen_ay: { ay: "2027-10-01", rexven: 61000, degisim: 8.2 },
+      yukselen: base.mentors[1].name,
+      mentors: base.mentors.map((m, i) => ({
+        ...m, dun: Math.round(m.urun / 15), son7: Math.round((m.urun / 15) * 7), onceki7: Math.round((m.urun / 15) * 6.4), degisim7: [9.4, 18.2, -4.1, 2.5, -12, 0][i],
+        egri: Array.from({ length: 14 }, (_, d) => Math.round((m.urun / 15) * (0.8 + ((d * 7 + i) % 5) / 10))),
+        bugun: 300 - i * 40, dun_ayni: 280 - i * 35, gecen_ay: Math.round(m.urun * 0.92), gecen_ay_degisim: [8.7, 12, -3, 1.5, -9, 4][i],
+      })),
+    };
+  }
   if (path === "/api/mentor-kpi") {
     const store = (i: number, paket: string, siparis: number | null, eski = "Premium") => ({
       store_id: `s${i}`, name: `Örnek Mağaza Uzun Adlı Satıcı ${i}`, paket, eski_paket: eski, siparis, abonelik_bit: "2027-06-03" });
@@ -579,10 +596,17 @@ export function mockApi(method: string, url: string): unknown {
       rep_id: `m${i}`, name, magaza: 330 - i * 40, ucretli: 270 - i * 35, baslangic_ucretli: 275 - i * 35, siparis: 22000 - i * 3000,
       siparissiz: 40 - i * 4, yukselen: 3, churn: 2.5 + i, esik_alti_sayi: 90 - i * 10, dusen_sayi: 7 - i, urun: 10500 - i * 1500,
       urun_magaza: 31.8, esik_alti: [store(1, "Premium", 0), store(2, "Elite", 12)], dusen: [store(3, "Freemium", 4)],
+      bitiyor_sayi: 6 - i,
+      aranacak: [
+        { store_id: "s9", name: "Örnek Mağaza Uzun Adlı Satıcı 9", paket: "Premium", tur: "bitiyor", neden: "Premium, abonelik bitişi 3 Ocak" },
+        { store_id: "s3", name: "Örnek Mağaza Uzun Adlı Satıcı 3", paket: "Freemium", tur: "dusen", neden: "Premium → Freemium: ücretsize düştü" },
+        { store_id: "s1", name: "Örnek Mağaza Uzun Adlı Satıcı 1", paket: "Premium", tur: "siparissiz", neden: "Premium, dönemde hiç sipariş yok" },
+      ].slice(0, 3 - (i % 3)),
+      trend: ["2026-12-14", "2026-12-21", "2026-12-28"].map((day, w) => ({ day, ucretli: 270 - i * 35 + (i % 2 ? -w * 3 : w * 2) })),
     }));
     return {
       available: true, baslangic: "2026-12-09", bitis: "2026-12-28", gun: 19, esik: 30, esik_donem: 20.4, esikler: [0, 30, 100], urun_ayi: "2026-12-01",
-      ekip: { magaza: 1410, ucretli: 1095, esik_alti: 390, siparissiz: 160, dusen: 27, yukselen: 18, churn: 2.4, urun: 47000 }, mentors,
+      ekip: { magaza: 1410, ucretli: 1095, esik_alti: 390, siparissiz: 160, dusen: 27, yukselen: 18, churn: 2.4, urun: 47000, bitiyor: 21, aranacak: 12 }, yenileme_gun: 14, mentors,
     };
   }
   if (path === "/api/katalog") {

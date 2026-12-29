@@ -7332,3 +7332,127 @@ details.fin-details[open] > summary h2::before {
   padding-left: 0;
   border-left: 0;
 }
+
+/* --- mentor canlı ------------------------------------------------------- */
+
+.ml-pulse {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--good);
+  vertical-align: 4px;
+  animation: ml-pulse 2s ease-in-out infinite;
+}
+@keyframes ml-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 var(--good-wash); }
+  50% { box-shadow: 0 0 0 6px var(--good-wash); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ml-pulse { animation: none; }
+}
+
+.ml-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+.ml-card {
+  min-width: 0;
+  padding: 14px 16px;
+  box-shadow: none;
+  border: 1px solid var(--border);
+}
+.ml-card.riser {
+  border-color: var(--good);
+}
+.ml-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+}
+.ml-card-head .name {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ml-riser {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--good-wash);
+  color: var(--good-ink);
+}
+.ml-big {
+  margin-top: 6px;
+  font-size: 26px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.ml-big small {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.ml-today {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.ml-delta {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.ml-delta.good { color: var(--good-ink); }
+.ml-delta.critical { color: var(--critical-ink); }
+.spark {
+  display: block;
+  width: 100%;
+  height: 36px;
+  margin: 8px 0;
+  overflow: visible;
+}
+.spark polyline {
+  fill: none;
+  stroke: var(--series-1);
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+}
+.spark circle {
+  fill: var(--series-1);
+}
+.ml-facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+  margin: 0;
+}
+.ml-facts dt {
+  font-size: 11px;
+  color: var(--muted);
+}
+.ml-facts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.kpi-call-chips {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.kpi-trend {
+  min-width: 120px;
+}
+.kpi-trend .spark {
+  height: 28px;
+  margin: 2px 0;
+}
