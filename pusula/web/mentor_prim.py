@@ -129,6 +129,27 @@ def katalog_decide(product_id: int, body: Decision, user: AuthUser = Depends(nee
     return {"ok": True}
 
 
+class NewProduct(BaseModel):
+    month: str
+    tur: str = "tip"
+
+
+@router.post("/api/katalog/ekle/{product_id}")
+def katalog_add(product_id: int, body: NewProduct, user: AuthUser = Depends(need(KATALOG))) -> Any:
+    """Satılan ürünlerden birini seçilen aydan itibaren yeni ürün say (yalnız yönetici)."""
+    if USERS not in user_perms(user):
+        raise HTTPException(status_code=403, detail="Yeni ürün kararını yönetici verir")
+    try:
+        month = date.fromisoformat(body.month[:7] + "-01")
+        found = katalog.add_new(product_id, month, body.tur, user.email)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not found:
+        raise HTTPException(status_code=404, detail="Ürün bu ay satılmamış")
+    cache.clear()
+    return {"ok": True}
+
+
 @router.get("/api/reco-prim", dependencies=[Depends(need(RECO_PRIM))])
 def reco_prim(month: str | None = None) -> Any:
     """Re-Co cirosu, senaryo, prim ve ay sonu tahmini."""

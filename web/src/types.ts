@@ -1601,6 +1601,12 @@ export interface KatalogNew {
   bitis: string;
 }
 
+export interface KatalogProduct {
+  product_id: number;
+  name: string | null;
+  urun: number;
+}
+
 export interface KatalogPayload {
   month: string;
   kisi: string | null;
@@ -1617,7 +1623,7 @@ export interface KatalogPayload {
   parca2: { urun: number; prim: number; tahmin_prim: number };
   prim: number | null;
   tahmin_prim: number | null;
-  urunler: { cesit: number; top: { product_id: number; name: string | null; urun: number }[] };
+  urunler: { cesit: number; top: KatalogProduct[]; tum: KatalogProduct[] };
   yeni: KatalogNew[];
   trend: { month: string; urun: number; cesit: number }[];
   /** Yalnız bu ay: bugünün saatlik ürünü ve senaryoya kalan (mentor canlıyla aynı veri). */

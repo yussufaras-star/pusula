@@ -2,6 +2,8 @@
 
 from datetime import date
 
+import pytest
+
 from pusula import katalog, reco_prim
 from pusula.mentor_kpi import rollup, scaled
 from pusula.mentor_prim import ORAN, SENARYO, TOTAL, daily_series, kademe, mentor_progress, scenario_progress
@@ -103,3 +105,16 @@ def test_threshold_scales_to_short_window() -> None:
 def test_reco_starts_in_2027() -> None:
     before = scenario_progress(total=600_000, hedef=None, rates=reco_prim.ORAN, elapsed=31, days=31)
     assert before["oran"] is None and reco_prim.START == date(2027, 1, 1)
+
+
+def test_add_new_rejects_before_2027_and_bad_type() -> None:
+    with pytest.raises(ValueError):
+        katalog.add_new(1, date(2026, 12, 1), "tip", "a@b")
+    with pytest.raises(ValueError):
+        katalog.add_new(1, date(2027, 1, 1), "renk", "a@b")
+
+
+def test_manual_new_product_counts_from_chosen_month() -> None:
+    rows = [{"product_id": 7, "name": "Kupa", "ilk_gun": date(2027, 3, 1), "durum": "onayli", "tur": "tip", "notes": None}]
+    assert katalog.new_part(rows, date(2027, 2, 1), {7: 50})[0] == 0
+    assert katalog.new_part(rows, date(2027, 3, 1), {7: 50})[0] == 50
