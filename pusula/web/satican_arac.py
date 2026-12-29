@@ -19,6 +19,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from pusula import satican_zoho
+from pusula.satican_sonrasi import TRIAL_STATUS
 from pusula.zoho.crm import ZohoCrmError
 
 log = logging.getLogger(__name__)
@@ -55,8 +56,17 @@ class LeadBody(NoteBody):
     ad: str = Field(min_length=2, max_length=120)
 
 
-def writes_enabled() -> bool:
-    return os.environ.get("SATICAN_ZOHO_YAZ", "").strip() == "1"
+def writes_enabled(phone: str | None = None) -> bool:
+    """Canlıda (SATICAN_ZOHO_YAZ=1) her kayda; kapalıyken yalnız "SatıCan Deneme" kaydına (ekip denemesi) yazılır."""
+    if os.environ.get("SATICAN_ZOHO_YAZ", "").strip() == "1":
+        return True
+    if not phone:
+        return False
+    try:
+        record = satican_zoho.find(phone)
+    except (ValueError, ZohoCrmError):
+        return False
+    return bool(record) and record.get("durum") == TRIAL_STATUS
 
 
 def _run(fn, *args: Any) -> Any:
@@ -76,14 +86,14 @@ def customer(body: PhoneBody) -> Any:
 
 @router.post("/not")
 def note(body: NoteBody) -> Any:
-    if not writes_enabled():
+    if not writes_enabled(body.telefon):
         return {"yazildi": True, "deneme": True}
     return _run(satican_zoho.add_note, body.telefon, body.not_)
 
 
 @router.post("/geri-arama")
 def callback(body: CallbackBody) -> Any:
-    if not writes_enabled():
+    if not writes_enabled(body.telefon):
         # Saat yine denetlenir: ajanın geçmiş ya da mesai dışı saat vermesi denemede de görünsün.
         return _run(lambda when: {"planlandi": True, "deneme": True,
                                   "saat": satican_zoho.parse_when(when).strftime("%d.%m %H:%M")}, body.zaman)
@@ -99,6 +109,6 @@ def new_lead(body: LeadBody) -> Any:
 
 @router.post("/haber")
 def notify(body: NotifyBody) -> Any:
-    if not writes_enabled():
+    if not writes_enabled(body.telefon):
         return {"iletildi": True, "deneme": True, "kime": body.kisi or "sorumlu temsilci"}
     return _run(satican_zoho.notify_team, body.telefon, body.not_, body.kisi)

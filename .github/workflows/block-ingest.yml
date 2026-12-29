@@ -42,6 +42,8 @@ env:
   ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
   ELEVENLABS_SATICAN_PHONE_ID: ${{ vars.ELEVENLABS_SATICAN_PHONE_ID }}
   SATICAN_ARAMA: ${{ vars.SATICAN_ARAMA }}
+  # Görüşme sonrası Zoho yazımı: 1 olunca her kayda, yoksa yalnız "SatıCan Deneme" kayıtlarına.
+  SATICAN_ZOHO_YAZ: ${{ vars.SATICAN_ZOHO_YAZ }}
 
 jobs:
   # Kart güvencesi: gun-saati'nin asıl tetiği (Cliq zamanlayıcısı) 20:55'te
