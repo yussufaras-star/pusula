@@ -134,7 +134,7 @@ export function KatalogPage() {
           </h1>
           <div className="sub">
             {data?.kisi ?? "Talha Kuz"} · {data?.unvan ?? "İş geliştirme"} · prim = Rexven'in toplam ürünü × senaryo oranı + yeni ürünlerin satışı ×
-            0,10 $
+            0,09 $
           </div>
         </div>
         <MonthPicker month={month} onChange={setMonth} />
@@ -167,7 +167,7 @@ export function KatalogPage() {
               label="2 · Yeni ürünler"
               value={usd(closed ? data.parca2.prim : data.parca2.tahmin_prim)}
               expected={`${int(data.parca2.urun)} satış × ${rate(data.yeni_oran)}`}
-              title="Onaylı yeni ürünlerin satışı, kataloğa girdiği yılın sonuna kadar; katalog parçasından çıkarılır"
+              title="Onaylı yeni ürünlerin satışı, kataloğa girdiği yılın sonuna kadar; 1. parçada da sayılır, bu ek"
             />
             <StatTile label="Satılan ürün çeşidi" value={int(data.urunler.cesit)} expected={`veri ${day(data.veri_sonu)} sonuna kadar`} />
           </div>
