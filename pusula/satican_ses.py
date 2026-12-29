@@ -186,10 +186,18 @@ def agent_config(prompt: str) -> dict[str, Any]:
         # Herkese açık bağlantı yok: deneme ElevenLabs panelinden ya da imzalı bağlantıyla yapılır.
         # Giden aramada açılış görüşme başında değişir; başka hiçbir ayar dışarıdan ezilemez.
         "platform_settings": {"auth": {"enable_auth": True},
+                              # Görüşme sonu sonuç + özet (pusula/satican_sonrasi.py Zoho'ya yazar).
+                              "data_collection": _data_collection(),
                               # Talimat yalnız sunucudan (ekip denemesi) görüşmeye özel bağlamla genişletilir.
                               "overrides": {"conversation_config_override": {"agent": {"first_message": True,
                                                                                        "prompt": {"prompt": True}}}}},
     }
+
+
+def _data_collection() -> dict[str, Any]:
+    from pusula.satican_sonrasi import DATA_COLLECTION
+
+    return DATA_COLLECTION
 
 
 # Zoho araçları: ajan görüşme sırasında Pusula'daki /api/satican-arac uçlarını çağırır (pusula/web/satican_arac.py).
@@ -227,6 +235,8 @@ ZOHO_RULES = [
     "- Gelen aramada geri arama sözü verdiysen numarayı mutlaka al: arayan numara yoksa saati kararlaştırırken 'Sizi "
     "hangi numaradan arayalım?' diye sor. Müşteri müsait olmadığını söyleyip kapatmak istiyorsa numara isteme; "
     "tek cümleyle vedalaş.",
+    "- Giden aramada müşterinin numarası {{system__called_number}}; araçlara bu numarayı ver. Santralin numarası "
+    "(+903129631963) müşterinin numarası değildir, araçlara asla verme.",
     "- Giden aramada müşteriyi sen aradın, numarası sende: numarasını sorma ve 'numaranız görünmüyor' asla deme "
     "(müşteri 'beni nasıl aradınız?' diye şüphelenir). Geri arama planlarken numarayı sormadan 'Yarın on dörtte "
     "aynı numaradan arıyoruz' de.",
@@ -442,6 +452,26 @@ def live_prompt() -> str:
 
 
 SHARE_DAYS = 7
+
+
+def share_secret() -> bytes:
+    """Kayıt bağlantısı anahtarı: ElevenLabs anahtarından türetilir (Vercel'de ve saatlik işte var; anahtarı olan
+    kaydı zaten indirebilir, ayrıca bir şey açmaz)."""
+    import hashlib
+
+    key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("ELEVENLABS_API_KEY yok")
+    return hashlib.sha256(f"satican-kayit:{key}".encode()).digest()
+
+
+def share_link(conversation_id: str, days: int = SHARE_DAYS) -> str:
+    """Girişsiz dinleme bağlantısı (yalnız bu görüşme, süreli)."""
+    import time
+
+    expires = int(time.time()) + days * 86400
+    sig = share_sig(conversation_id, expires, share_secret())
+    return f"{panel_url()}/api/kayit/{conversation_id}?e={expires}&s={sig}"
 
 
 def share_sig(conversation_id: str, expires: int, secret: bytes) -> str:

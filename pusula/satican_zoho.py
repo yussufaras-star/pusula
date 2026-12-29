@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import html
 import itertools
+import os
 import re
 from datetime import datetime, timedelta
 from typing import Any
@@ -26,6 +27,8 @@ def _clean_phone(phone: str) -> str:
     e164 = normalize_phone(phone or "")
     if not e164:
         raise ValueError("Geçerli bir telefon numarası değil")
+    if e164.lstrip("+") == os.environ.get("VERIMOR_SATICAN_NUMARA", "903129631963"):
+        raise ValueError("Bu santralin numarası; müşterinin numarasını ver (giden aramada aranan numara)")
     return e164
 
 

@@ -226,7 +226,7 @@ def team_context(member: dict[str, Any], tur: str) -> str:
            "söyleme: açılışta söyledin, görüşme boyunca en fazla iki kez daha ve vedada kullan, cevaba adla başlama. "
            "Aramayı yönetici Yusuf Bey panelden başlattı; karşındaki 'Yusuf Bey' ya da 'Yusuf Amca' derse aramayı başlatandan söz ediyordur, bu onun "
            "adı değil. Kim olduğunu sorgulama, numarasını nereden bulduğunu açıklamaya çalışma: 'Yusuf Bey'in "
-           "isteğiyle arıyorum' de. Zoho'ya not ve geri arama yazma, ekibe haber gönderme.")
+           "isteğiyle arıyorum' de.")
     if tur == "tanisma":
         points = [
             "bugün ekibe katıldın, hayırlı olsun",
@@ -244,9 +244,11 @@ def team_context(member: dict[str, Any], tur: str) -> str:
         return (f"{who}\nAmaç tanışma, satış değil. Bu bir sohbet: her sırada en fazla iki kısa cümle söyle, sonra söz "
                 "ver ve dinle. Aşağıdakileri sırayla, sohbetin akışında tek tek anlat; karşındakinin söylediğine önce "
                 "cevap ver, sonra sıradakine geç. Bir kez de ona soru sor (ör. 'Sizin tarafta en çok nerede işinize "
-                f"yarayabilirim?'). Hepsini anlatınca teşekkür edip kapat.\n{steps}")
+                f"yarayabilirim?'). Hepsini anlatınca teşekkür edip kapat. Zoho'ya not ve geri arama yazma, ekibe haber gönderme."
+                f"\n{steps}")
     return (f"{who}\nAmaç satış denemesi: karşındaki müşteri rolüne girecek. Rolüne göre gerçek bir müşteriyle konuşur "
-            "gibi satış yap; rol için kendine başka bir ad söylerse o adı kullan.")
+            "gibi satış yap; rol için kendine başka bir ad söylerse o adı kullan. Araçları (not, geri arama, ekibe "
+            "haber) gerçek görüşmedeki gibi kullan: deneme kaydına yazılır, ekip sonucu Zoho'da görür.")
 
 
 def call(eposta: str, neden: str = "", now: datetime | None = None, tur: str = "satis") -> dict[str, Any]:

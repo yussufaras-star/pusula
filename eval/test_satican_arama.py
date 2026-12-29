@@ -173,3 +173,24 @@ def test_late_calls_matched_by_person_and_time():
     convs = [{"conversation_id": "conv_a", "user_id": "deniz@ornek.com", "start_time_unix_secs": ts + 20},
              {"conversation_id": "conv_b", "user_id": "ece@ornek.com", "start_time_unix_secs": ts + 900}]
     assert se.match_calls(rows, convs) == {1: "conv_a"}
+
+
+def test_after_call_status_ladder_and_outcomes():
+    from pusula import satican_sonrasi as ss
+
+    assert ss.next_status("ulasilamadi", None) == "1.Arama-Ulaşılamadı"
+    assert ss.next_status("ulasilamadi", "1.Arama-Ulaşılamadı") == "2.Arama-Ulaşılamadı"
+    assert ss.next_status("ulasilamadi", "3.Arama-Ulaşılamadı") == "3.Arama-Ulaşılamadı"
+    # İlerlemiş adayın durumu ulaşılamadı yüzünden geri çekilmez.
+    assert ss.next_status("ulasilamadi", "Satış Fırsatı") is None
+    assert ss.next_status("dusunecek", "Yeni Müşteri Adayı") == "Düşünmek İstiyor"
+    assert ss.next_status("randevu", "Randevu") is None
+    assert ss.next_status("mevcut_uye", "Aging") is None
+    answered = {"metadata": {"call_duration_secs": 90, "phone_call": {"call_result": "answered"}},
+                "analysis": {"data_collection_results": {"sonuc": {"value": "Fiyat"}, "ozet": {"value": "Bütçe yok."}}}}
+    assert ss.outcome(answered) == ("fiyat", "Bütçe yok.")
+    assert ss.outcome({"metadata": {"call_duration_secs": 0}, "analysis": {}})[0] == "ulasilamadi"
+    assert ss.notified({"transcript": [{"tool_calls": [{"tool_name": "ekibe_haber"}]}]})
+    text = ss.note_text(at=datetime(2026, 12, 29, 20, 5, tzinfo=TZ), direction="outbound", seconds=125, code="fiyat",
+                        summary="Bütçe yok.", link="https://x", suggested="Almadı-Fiyat Şoku/Bütçe Yetersizliği")
+    assert text.startswith("SatıCan giden görüşme · 29.12.2026 20:05 · 2:05") and "Önerilen durum" in text

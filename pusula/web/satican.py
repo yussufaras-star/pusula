@@ -11,7 +11,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 
-from pusula import satican, satican_arama, satican_ekip, satican_ses
+from pusula import satican, satican_arama, satican_ekip, satican_ses, satican_sonrasi
 from pusula.panel_auth import AuthUser
 from pusula.panel_data import connect
 from pusula.panel_perms import SATICAN, SATICAN_CALLS, SATICAN_TALK
@@ -244,6 +244,7 @@ def team_list() -> Any:
     """Ekip denemesi: Zoho People'daki ekip, aranabilir numara ve son deneme araması."""
     try:
         satican_ekip.reconcile()
+        satican_sonrasi.process()
     except httpx.HTTPError:
         logger.warning("SatıCan deneme kaydı eşleşmedi", exc_info=True)
     return jsonable_encoder({"ekip": satican_ekip.load_team()})
@@ -294,14 +295,9 @@ def call_recording(conversation_id: str, request: Request) -> Response:
 @calls_router.post("/kayit/{conversation_id}/paylas")
 def call_recording_share(conversation_id: str) -> Any:
     """Girişsiz dinleme bağlantısı; 7 gün geçerli, yalnız bu görüşme."""
-    from pusula.config import panel_url
-    from pusula.web.auth import _session_secret
-
     if not satican_ses._CONV_ID.match(conversation_id):
         raise HTTPException(status_code=400, detail="Geçersiz görüşme")
-    expires = int(time.time()) + satican_ses.SHARE_DAYS * 86400
-    sig = satican_ses.share_sig(conversation_id, expires, _session_secret())
-    return {"url": f"{panel_url()}/api/kayit/{conversation_id}?e={expires}&s={sig}", "gun": satican_ses.SHARE_DAYS}
+    return {"url": satican_ses.share_link(conversation_id), "gun": satican_ses.SHARE_DAYS}
 
 
 # Paylaşılan kayıt: girişsiz, imzalı ve süreli bağlantı (yalnız ses).
@@ -310,9 +306,7 @@ share_router = APIRouter(prefix="/api/kayit")
 
 @share_router.get("/{conversation_id}")
 def shared_recording(conversation_id: str, request: Request, e: int = 0, s: str = "") -> Response:
-    from pusula.web.auth import _session_secret
-
-    if not satican_ses.share_ok(conversation_id, e, s, _session_secret(), time.time()):
+    if not satican_ses.share_ok(conversation_id, e, s, satican_ses.share_secret(), time.time()):
         raise HTTPException(status_code=403, detail="Bağlantının süresi dolmuş ya da geçersiz")
     return _audio_response(conversation_id, request)
 

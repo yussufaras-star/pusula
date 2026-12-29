@@ -298,11 +298,12 @@ def test_voice_agent_prompt_and_config():
     assert cfg["platform_settings"]["overrides"]["conversation_config_override"]["agent"] == {"first_message": True, "prompt": {"prompt": True}}
     assert all("yapay zekâyım" in v for v in satican_ses.OPENINGS.values())
     # Yalnız ElevenLabs sistem değişkenleri: eksik değişkenli görüşme hiç açılmaz.
-    assert set(re.findall(r"{{(\w+)}}", prompt)) == {"system__time", "system__caller_id"} and "Gelen arama" in prompt
+    assert set(re.findall(r"{{(\w+)}}", prompt)) == {"system__time", "system__caller_id", "system__called_number"} and "Gelen arama" in prompt
     with pytest.raises(ValueError):
         satican_ses.opening("bilinmeyen")
     assert conv["tts"]["voice_id"] == satican.VOICE["voice_id"]
     assert cfg["platform_settings"]["auth"]["enable_auth"] is True
+    assert set(cfg["platform_settings"]["data_collection"]) == {"sonuc", "ozet"}
     # Araçtan önce platform konuşmasın; ajan sonucu kendisi söyler.
     tool = satican_ses._tool_config(satican_ses.TOOLS[0], "k")["tool_config"]
     assert tool["pre_tool_speech"] == "off" and tool["force_pre_tool_speech"] is False
@@ -421,6 +422,7 @@ def test_tool_writes_are_dry_run_until_live(monkeypatch):
         monkeypatch.setattr(satican_zoho, name, boom)
     monkeypatch.setenv("SATICAN_ARAC_KEY", "dogru")
     monkeypatch.delenv("SATICAN_ZOHO_YAZ", raising=False)
+    monkeypatch.setattr(satican_zoho, "find", lambda phone: None)
     client = TestClient(app)
     h = {"X-SatiCan-Key": "dogru"}
     assert client.post("/api/satican-arac/not", json={"telefon": "05321234567", "not": "deneme"}, headers=h).json()["deneme"]
@@ -430,6 +432,11 @@ def test_tool_writes_are_dry_run_until_live(monkeypatch):
                       headers=h).json()
     assert "hata" in bad
     monkeypatch.setenv("SATICAN_ZOHO_YAZ", "1")
+    with pytest.raises(AssertionError):
+        client.post("/api/satican-arac/not", json={"telefon": "05321234567", "not": "deneme"}, headers=h)
+    # Ekip denemesi kaydına ("SatıCan Deneme") canlı açılmadan da yazılır.
+    monkeypatch.delenv("SATICAN_ZOHO_YAZ", raising=False)
+    monkeypatch.setattr(satican_zoho, "find", lambda phone: {"durum": "SatıCan Deneme"})
     with pytest.raises(AssertionError):
         client.post("/api/satican-arac/not", json={"telefon": "05321234567", "not": "deneme"}, headers=h)
 
