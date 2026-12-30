@@ -415,7 +415,7 @@ export interface TaxScenario {
   corporate_usd: number; // C-Corp kurumlar vergisi
   rate: number | null;
   current: boolean;
-  // ortaklık: kâr payı (ABD vergisi 0); C-Corp: dağıtılan kâr payı + stopaj
+  // ortaklık: kâr payı + 1040-NR vergisi; C-Corp: dağıtılan kâr payı + stopaj
   partners: { name: string; share: number; income_usd: number; tax_usd: number }[];
 }
 
