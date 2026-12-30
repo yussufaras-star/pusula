@@ -60,21 +60,22 @@ export function TaxTab({ scope, start, end, tick }: TabProps) {
       <div className="tiles fin-tiles">
         <StatTile label="Hesaplardaki varlık" value={short(b.cash_usd)} expected={`${data.accounts.length} LLC hesabı, güncel bakiye`} title={usd(b.cash_usd)} />
         <StatTile label="− Satıcı cüzdanları" value={short(b.seller_usd)} expected="satıcıya borç, elle girilir" title={usd(b.seller_usd)} />
-        <StatTile label="− Üretici bakiyeleri" value={short(b.producer_usd)} expected="üreticiye borç, elle girilir" title={usd(b.producer_usd)} />
         {b.loans_usd ? (
           <StatTile label="+ Girişimci alacakları" value={short(b.loans_usd)} expected="para gelmeden cüzdana yüklenen borç" title={usd(b.loans_usd)} />
         ) : null}
-        {b.affiliate_usd ? (
-          <StatTile label="+ Clemta komisyon alacağı" value={short(b.affiliate_usd)} expected="tahakkuk etti, henüz ödenmedi" title={usd(b.affiliate_usd)} />
-        ) : null}
         <StatTile
-          label="= Kalan net varlık"
+          label="= Nakit esası net varlık"
           value={short(b.net_assets_usd)}
           tone={b.net_assets_usd < 0 ? "critical" : "neutral"}
           expected="kâr bunun değişiminden"
           title={usd(b.net_assets_usd)}
         />
       </div>
+      <p className="muted fin-note">
+        Nakit esası: gelir tahsil edildiğinde, gider ödendiğinde vergiye girer. Üretici bakiyeleri ({usd(b.producer_usd)}, ödenmemiş
+        borç){b.affiliate_usd ? ` ve Clemta komisyon alacağı (${usd(b.affiliate_usd)}, tahsil edilmedi)` : ""} matrahı etkilemez;
+        ödendiklerinde / tahsil edildiklerinde hesaplardan girer. Bilançoda ayrıca görünür.
+      </p>
 
       {data.advice.length ? <AdviceCard items={data.advice} /> : null}
 
@@ -101,8 +102,7 @@ export function TaxTab({ scope, start, end, tick }: TabProps) {
                   <>
                     1 Ocak hesaplardan çıkarıldı: güncel bakiyelerden yıl içindeki hareketler geri alındı → nakit {usd(ys.cash_usd)}
                     {ys.prior_tax_usd ? ` − ${data.year - 1} vergisi borcu ${usd(ys.prior_tax_usd)}` : ""}
-                    {ys.seller_usd ? ` − satıcı cüzdanları ${usd(ys.seller_usd)}` : ""}
-                    {ys.producer_usd ? ` − üretici bakiyeleri ${usd(ys.producer_usd)}` : ""}.{" "}
+                    {ys.seller_usd ? ` − satıcı cüzdanları ${usd(ys.seller_usd)}` : ""}.{" "}
                   </>
                 ) : (
                   "1 Ocak net varlığı vergi ayarlarında elle girildi. "
@@ -193,7 +193,7 @@ export function TaxTab({ scope, start, end, tick }: TabProps) {
             <div className="empty">
               1 Ocak {data.year} net varlığı hesaplardan çıkarılamadı: kayıtlı hareketler{" "}
               {ys?.history_from ? day(ys.history_from) : "yılın ilk haftasından sonra"} başlıyor. Hareketleri yıl başına kadar
-              senkronla ya da o günkü net varlığı elle gir (hesaplar − satıcı cüzdanları − üretici bakiyeleri).{" "}
+              senkronla ya da o günkü nakit esası net varlığı elle gir (hesaplar − satıcı cüzdanları).{" "}
               <button className="btn sm" onClick={() => setEditing(true)}>
                 Vergi ayarlarını gir
               </button>
@@ -514,7 +514,7 @@ function SettingsForm({ data, onClose, onSaved }: { data: TaxPayload; onClose: (
       <div className="f-grid">
         <Field
           label={`1 Ocak ${data.year} net varlık (USD)`}
-          hint="boş bırakılırsa hesaplardan otomatik; girilirse bu kullanılır (hesaplar − cüzdanlar − geçen yıl vergisi borcu)"
+          hint="boş bırakılırsa hesaplardan otomatik; girilirse bu kullanılır, nakit esası (hesaplar − satıcı cüzdanları − geçen yıl vergisi borcu)"
         >
           <input className="f-input num" type="number" step={1000} value={f.start} onChange={(e) => set("start", e.target.value)} />
         </Field>

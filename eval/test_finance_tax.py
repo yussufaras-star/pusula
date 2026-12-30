@@ -123,14 +123,22 @@ def test_net_assets_and_payments() -> None:
         wallet("producer", "Eski", "50000", active=False),
     ]
     assets = tax.net_assets("llc", accounts, wallets, FX)
+    # nakit esası: üretici borcu ödenene kadar matrahı düşürmez
     assert (assets.cash_usd, assets.seller_usd, assets.producer_usd, assets.net) == (
-        D("690000"), D("300000"), D("100000"), D("290000"))
+        D("690000"), D("300000"), D("100000"), D("390000"))
     rows = [
         tx(1, "-5000", category_id="ortak", day=date(2026, 3, 31)),
         tx(2, "1000", category_id="ortak", day=date(2026, 4, 2)),  # hatalı gönderim iadesi netleşir
         tx(3, "-9000", category_id="ortak", day=date(2025, 12, 30)),  # geçen yıl
     ]
     assert tax.outflow_total(rows, "llc", "ortak", date(2026, 1, 1), FX) == D("4000")
+
+
+def test_net_assets_cash_basis_ignores_accruals() -> None:
+    n = tax.NetAssets(cash_usd=D("1000"), seller_usd=D("300"), producer_usd=D("500"), prior_tax_usd=D("50"),
+                      loans_usd=D("40"), affiliate_usd=D("70"))
+    # hesaplar + girişimci alacağı − satıcı avansı − geçen yıl vergisi; üretici borcu ve Clemta tahakkuku yok
+    assert n.net == D("690")
 
 
 def test_profit_needs_year_start_and_annualizes() -> None:

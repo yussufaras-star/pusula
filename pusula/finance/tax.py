@@ -6,11 +6,14 @@ Rexven LLC'nin kasasındaki paranın bir kısmı kendisinin değildir:
 - Üretici bakiyeleri: üreticilere ödenecek tutar (negatifse verilen avans).
 Her ikisi de şimdilik elle girilir.
 
-ABD vergisi varlık üzerinden değil yılın kârı üzerinden alınır. Kâr net
-varlık değişiminden çıkarılır: net varlık = hesaplar − satıcı cüzdanları −
-üretici bakiyeleri − ödenmemiş geçen yıl vergisi; kâr = bugünkü − yıl başı
-net varlık + kâr dağıtımı − konulan sermaye. Satıcı cüzdanı alınan avanstır:
-yüklenen para kâr değildir, yalnız harcandıkça (bakiye düştükçe) kâra döner.
+ABD vergisi varlık üzerinden değil yılın kârı üzerinden alınır. LLC nakit
+esasıyla beyan eder: gelir tahsil edildiğinde, gider ödendiğinde vergiye girer.
+Kâr nakit esası net varlığın değişiminden çıkarılır: net varlık = hesaplar +
+girişimci alacakları − satıcı cüzdanları − ödenmemiş geçen yıl vergisi; kâr =
+bugünkü − yıl başı net varlık + kâr dağıtımı − konulan sermaye. Satıcı cüzdanı
+alınan avanstır: yüklenen para kâr değildir, yalnız harcandıkça kâra döner.
+Ödenmemiş üretici borcu ve tahsil edilmemiş Clemta komisyonu (tahakkuk)
+matraha girmez; bilançoda ayrıca gösterilir.
 
 Yıl başı net varlık elle girilmediyse hesaplardan çıkarılır: 1 Ocak bakiyesi
 = güncel bakiye − yıl içindeki hareketler. Yıl içinde IRS'e ödenen vergi
@@ -167,7 +170,13 @@ class NetAssets:
 
     @property
     def net(self) -> Decimal:
-        return self.cash_usd + self.loans_usd + self.affiliate_usd - self.seller_usd - self.producer_usd - self.prior_tax_usd
+        """Nakit esası net varlık (vergi matrahının tabanı).
+
+        Girişimci alacağı satıcı cüzdanında parası gelmemiş bakiyeyi dengeler.
+        Üretici bakiyesi ve Clemta alacağı tahakkuktur: ödenince / tahsil
+        edilince nakitten girer, burada sayılmaz.
+        """
+        return self.cash_usd + self.loans_usd - self.seller_usd - self.prior_tax_usd
 
 
 def balance_on(account: FinAccount, txs: Iterable[FinTransaction], day: date) -> Decimal:
@@ -527,8 +536,7 @@ def structure_advice(
         reasons = []
         if projected <= 0:
             reasons.append(
-                f"yıl sonu tahmini kâr şu an {_usd(projected)}: vergi doğmuyor, yapı değiştirmenin getirisi yok "
-                f"(üretici ödemesi bankadan çıkıp Rexven'de henüz düşülmediyse kâr geçici olarak düşük görünür)"
+                f"yıl sonu tahmini kâr şu an {_usd(projected)}: vergi doğmuyor, yapı değiştirmenin getirisi yok"
             )
         elif retained < SWITCH_MIN_SAVING:
             reasons.append(
