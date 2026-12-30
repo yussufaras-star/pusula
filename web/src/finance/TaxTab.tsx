@@ -43,7 +43,6 @@ export function TaxTab({ scope, start, end, tick }: TabProps) {
   const st = data.settings;
   const ys = data.year_start;
   const shareGap = 1 - st.partners.reduce((s, p) => s + p.share, 0);
-  const partnership = data.scenarios.find((s) => s.key === "partnership");
 
   return (
     <>
@@ -120,8 +119,7 @@ export function TaxTab({ scope, start, end, tick }: TabProps) {
                     <tr>
                       <th>Yapı</th>
                       <th className="num">Bugüne kadar</th>
-                      <th className="num">Yıl sonu vergisi</th>
-                      <th className="num">LLC'nin IRS'e ödediği</th>
+                      <th className="num">Yıl sonu ABD vergisi</th>
                       <th className="num">Kâra oranı</th>
                       <th className="num">Vergi sonrası</th>
                     </tr>
@@ -139,7 +137,6 @@ export function TaxTab({ scope, start, end, tick }: TabProps) {
                           <td className="num">
                             <b>{usd(s.tax_usd)}</b>
                           </td>
-                          <td className="num">{usd(s.llc_paid_usd)}</td>
                           <td className="num">{pct(s.rate)}</td>
                           <td className="num">{usd(Math.max(prof.projected_usd, 0) - s.tax_usd)}</td>
                         </tr>
@@ -147,7 +144,6 @@ export function TaxTab({ scope, start, end, tick }: TabProps) {
                           <tr className="fin-sub">
                             <td>Kurumlar vergisi <span className="muted">· şirket öder (FDII dahil)</span></td>
                             <td />
-                            <td className="num">{usd(s.corporate_usd)}</td>
                             <td className="num">{usd(s.corporate_usd)}</td>
                             <td className="num">{prof.projected_usd > 0 ? pct(s.corporate_usd / prof.projected_usd) : "—"}</td>
                             <td />
@@ -163,11 +159,8 @@ export function TaxTab({ scope, start, end, tick }: TabProps) {
                             </td>
                             <td />
                             <td className="num">{usd(p.tax_usd)}</td>
-                            <td className="num">{usd(p.withheld_usd)}</td>
                             <td className="num">{p.income_usd > 0 ? pct(p.tax_usd / p.income_usd) : "—"}</td>
-                            <td className="num muted">
-                              {s.key === "partnership" && p.withheld_usd > p.tax_usd ? `iade ${usd(p.withheld_usd - p.tax_usd)}` : ""}
-                            </td>
+                            <td className="num muted">{s.key === "partnership" ? "Türkiye'de beyan" : ""}</td>
                           </tr>
                         ))}
                       </Fragment>
@@ -179,16 +172,10 @@ export function TaxTab({ scope, start, end, tick }: TabProps) {
                 <div className="banner">Ortak payları toplamı {pct(1 - shareGap)}; kalan {pct(shareGap)} "Atanmamış pay" olarak hesaplandı.</div>
               ) : null}
               <p className="muted fin-note">
-                {partnership ? (
-                  <>
-                    LLC çok ortaklıda şirket vergi ödemez; nihai vergi ortakların 1040-NR'si. Ama LLC yabancı ortakların payı için yıl
-                    boyunca (15 Nisan, Haziran, Eylül, Aralık; 8813) %37 §1446 stopajını peşin öder
-                    {partnership.refund_usd > 0 ? `; ${usd(partnership.refund_usd)} fazlası 1040-NR ile ortaklara iade edilir` : ""}.
-                    Bilançodaki tahmini vergi nihai vergiyle gösterilir.{" "}
-                  </>
-                ) : null}
-                C-Corp'ta kurumlar vergisi şirketten, dağıtılan kâr payının %20 stopajı (ABD–Türkiye anlaşması, kişi ortak) yine şirketten
-                ödenir.{" "}
+                LLC çok ortaklıda ABD'de ofis, çalışan ya da acente olmadığı için kâr ABD faaliyetine bağlı sayılmaz: ABD vergisi ve
+                stopaj yok, kâr payı ortakların Türkiye beyanına girer.{" "}
+                C-Corp ABD şirketi olarak ofisin yerinden bağımsız kurumlar vergisi öder; dağıtılan kâr payının %20 stopajını (ABD–Türkiye
+                anlaşması, kişi ortak) da şirket keser.{" "}
                 {ys?.seller_usd !== null && ys?.seller_usd !== undefined ? (
                   <>
                     Satıcı cüzdanı alınan avanstır, matraha girmez: bugünkü bakiye {usd(b.seller_usd)}, 1 Ocak {usd(ys.seller_usd)}
@@ -196,7 +183,7 @@ export function TaxTab({ scope, start, end, tick }: TabProps) {
                     siparişe harcandıkça gelir olur.{" "}
                   </>
                 ) : null}
-                Yıl sonu tahmini kâr üzerinden, 2026 tarifesiyle. Eyalet vergisi yok (Delaware, eyalette faaliyet yok; yıllık 300 $ LLC
+                Yıl sonu tahmini kâr üzerinden. Türkiye tarafı dahil değil. Eyalet vergisi yok (Delaware, eyalette faaliyet yok; yıllık 300 $ LLC
                 vergisi ayrı). FDII oranı{" "}
                 {st.fdii_share === null ? `REX yüklemelerinden tahmin (ABD şirketi görünmeyen satıcılar ${pct(data.foreign_share)})` : `elle ${pct(st.fdii_share)}`}
                 . Rakamlar karar desteğidir; uygulamadan önce CPA ile doğrulayın.

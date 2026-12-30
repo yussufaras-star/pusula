@@ -749,13 +749,10 @@ def tax_view(
                 "tax_usd": money(sc.tax),
                 "tax_ytd_usd": money(ytd_tax.get(sc.key)),
                 "rate": _rate_out(sc.tax / prof.projected) if prof and prof.projected > 0 else None,
-                "llc_paid_usd": money(sc.llc_paid),
                 "corporate_usd": money(sc.corporate),
-                "refund_usd": money(sc.refund),
                 "current": sc.key == settings.structure,
                 "partners": [
-                    {"name": r.name, "share": _rate_out(r.share), "income_usd": money(r.income), "tax_usd": money(r.tax),
-                     "withheld_usd": money(r.withheld)}
+                    {"name": r.name, "share": _rate_out(r.share), "income_usd": money(r.income), "tax_usd": money(r.tax)}
                     for r in sc.partners
                 ],
             }
