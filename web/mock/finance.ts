@@ -680,8 +680,10 @@ export function mockFinance(method: string, url: string): unknown {
       { name: "Ana ortak", share: 0.805 }, { name: "yusuf aras", share: 0.06 }, { name: "muhammet ibrahim güzelsoy", share: 0.06 },
       { name: "mustafa eren tuna", share: 0.03 }, { name: "mehmet tek", share: 0.03 }, { name: "yusuf ali nazlum", share: 0.015 },
     ];
+    const brackets: [number, number][] = [[12_400, 0.1], [50_400, 0.12], [105_700, 0.22], [201_775, 0.24], [256_225, 0.32], [640_600, 0.35], [Infinity, 0.37]];
+    const indiv = (x: number) => { let t = 0, lo = 0; for (const [top, r] of brackets) { if (x <= lo) break; t += (Math.min(x, top) - lo) * r; lo = top; } return r2(t); };
     const p = Math.max(projected, 0);
-    const prows = partners.map((x) => ({ name: x.name, share: x.share, income_usd: r2(p * x.share), tax_usd: 0 }));
+    const prows = partners.map((x) => ({ name: x.name, share: x.share, income_usd: r2(p * x.share), tax_usd: indiv(p * x.share) }));
     const foreign = 0.62;
     const fdii = r2(p * foreign * 0.14 + p * (1 - foreign) * 0.21);
     const paidOut = (p - fdii) * 0.2;
@@ -697,17 +699,18 @@ export function mockFinance(method: string, url: string): unknown {
       profit: { ytd_usd: r2(ytd), projected_usd: r2(projected), elapsed_days: elapsed },
       payments: { since: "2026-07-18", partners_usd: 56_382.99, contractors_usd: 26_401.62, irs_usd: 19_550 },
       advice: [
-        { tone: "oneri", title: "2026: C-Corp ABD'de vergi doğuruyor", text: "ABD'de ofis, çalışan ya da acente olmadığından LLC çok ortaklı yapıda ABD vergisi olmazdı; kâr payı ortakların Türkiye beyanına girerdi." },
-        { tone: "dikkat", title: "C-Corp'tan ortaklığa dönüş", text: "Form 8832 ile yapılır; 2027 başından geçerli olması için en geç 16.03.2027. Şirket tasfiye edilmiş sayılır. Muhasebeciyle teyit edin." },
+        { tone: "oneri", title: "2026: LLC'de kalın", text: "Kâr şirkette kalsa bile fark küçük. Ortaklara düzenli ödeme var; C-Corp'ta dağıtılan kâr ikinci kez vergilenir." },
+        { tone: "bilgi", title: "2027 için", text: "2027 başından geçerli olması için Form 8832 en geç 16.03.2027 tarihine kadar verilmeli." },
+        { tone: "dikkat", title: "Peşin stopaj (§1446)", text: "Kâr ABD'de beyan edildiği için LLC yabancı ortakların payı üzerinden yıl içinde %37 peşin stopaj öder. Muhasebeciyle teyit edin." },
       ],
-      settings: { year_start_net_assets: null, distributions: 0, contributions: 0, structure: "ccorp", dividend_ratio: 0.2, fdii_share: null, partners, updated_at: ago(3) },
+      settings: { year_start_net_assets: null, distributions: 0, contributions: 0, structure: "partnership", dividend_ratio: 0.2, fdii_share: null, partners, updated_at: ago(3) },
       foreign_share: foreign,
       foreign_share_estimate: foreign,
       accounts: ACCOUNTS.filter((a) => a.company_id === "llc" && a.active).map((a) => ({ id: a.id, name: a.name, currency: a.currency, balance: a.balance, balance_usd: r2(toUsd(a.balance, a.currency)), balance_at: a.balance_at })),
       wallets,
       scenarios: [
-        sc("partnership", "LLC · çok ortaklı (ortaklık)", "ABD'de ofis, çalışan, acente yok: ABD vergisi ve stopaj doğmaz, kâr payı ortakların Türkiye beyanına girer; LLC yalnız 1065 + K-1 bilgi beyanı verir", 0, 0, false, prows),
-        sc("ccorp", "C-Corp · çok ortaklı", "ofisin yeri fark etmez, kurumlar vergisi: yurtdışı müşteri payı %62 → %14 (FDII), kalanı %21; vergi sonrası kârın %20'i dağıtılır, %20 kâr payı stopajı", fdii + dtax, fdii, true, drows),
+        sc("partnership", "LLC · çok ortaklı (ortaklık)", "şirket vergisi yok, kâr ABD'de beyan edilir: LLC 1065 + K-1, her ortak payı kadar 1040-NR, kademeli %10–37", prows.reduce((s, r) => s + r.tax_usd, 0), 0, true, prows),
+        sc("ccorp", "C-Corp · çok ortaklı", "ofisin yeri fark etmez, kurumlar vergisi: yurtdışı müşteri payı %62 → %14 (FDII), kalanı %21; vergi sonrası kârın %20'i dağıtılır, %20 kâr payı stopajı", fdii + dtax, fdii, false, drows),
       ],
       deposits: {
         usd: 1_752_649.68, count: 5_541, refunds_usd: 3_224.82, without_ref: 2_866, customers: 1_284,

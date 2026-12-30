@@ -160,7 +160,7 @@ export function TaxTab({ scope, start, end, tick }: TabProps) {
                             <td />
                             <td className="num">{usd(p.tax_usd)}</td>
                             <td className="num">{p.income_usd > 0 ? pct(p.tax_usd / p.income_usd) : "—"}</td>
-                            <td className="num muted">{s.key === "partnership" ? "Türkiye'de beyan" : ""}</td>
+                            <td />
                           </tr>
                         ))}
                       </Fragment>
@@ -172,8 +172,8 @@ export function TaxTab({ scope, start, end, tick }: TabProps) {
                 <div className="banner">Ortak payları toplamı {pct(1 - shareGap)}; kalan {pct(shareGap)} "Atanmamış pay" olarak hesaplandı.</div>
               ) : null}
               <p className="muted fin-note">
-                LLC çok ortaklıda ABD'de ofis, çalışan ya da acente olmadığı için kâr ABD faaliyetine bağlı sayılmaz: ABD vergisi ve
-                stopaj yok, kâr payı ortakların Türkiye beyanına girer.{" "}
+                LLC çok ortaklıda şirket vergi ödemez; kâr ABD'de beyan edilir ve her ortak payı kadar 1040-NR ile vergisini ABD'de
+                öder.{" "}
                 C-Corp ABD şirketi olarak ofisin yerinden bağımsız kurumlar vergisi öder; dağıtılan kâr payının %20 stopajını (ABD–Türkiye
                 anlaşması, kişi ortak) da şirket keser.{" "}
                 {ys?.seller_usd !== null && ys?.seller_usd !== undefined ? (
@@ -183,7 +183,7 @@ export function TaxTab({ scope, start, end, tick }: TabProps) {
                     siparişe harcandıkça gelir olur.{" "}
                   </>
                 ) : null}
-                Yıl sonu tahmini kâr üzerinden. Türkiye tarafı dahil değil. Eyalet vergisi yok (Delaware, eyalette faaliyet yok; yıllık 300 $ LLC
+                Yıl sonu tahmini kâr üzerinden, 2026 tarifesiyle. Eyalet vergisi yok (Delaware, eyalette faaliyet yok; yıllık 300 $ LLC
                 vergisi ayrı). FDII oranı{" "}
                 {st.fdii_share === null ? `REX yüklemelerinden tahmin (ABD şirketi görünmeyen satıcılar ${pct(data.foreign_share)})` : `elle ${pct(st.fdii_share)}`}
                 . Rakamlar karar desteğidir; uygulamadan önce CPA ile doğrulayın.
