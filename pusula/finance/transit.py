@@ -63,7 +63,7 @@ def unmatched(
             if run and used[run[0]]:
                 break
     late = today - timedelta(days=LATE_DAYS)
-    return [TransitPayout(day=d, amount=a, late=d <= late) for (d, a), u in zip(open_, used) if not u]
+    return [TransitPayout(day=d, amount=a.quantize(Decimal("0.01")), late=d <= late) for (d, a), u in zip(open_, used) if not u]
 
 
 def bank_inflows(conn: psycopg.Connection, source: str, since: date) -> list[tuple[date, Decimal]]:

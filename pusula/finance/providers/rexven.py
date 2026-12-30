@@ -82,9 +82,12 @@ def _request(client: httpx.Client, method: str, path: str, **kwargs: Any) -> Any
                 raise
             time.sleep(min(int(exc.headers.get("retry-after") or 15), 60))
         except ProviderError as exc:
-            # Adres yalnız NetBird ağından açılır: ulaşılamıyorsa sebep neredeyse her zaman kapanan NetBird oturumu
-            if isinstance(exc.__cause__, httpx.HTTPError):
+            # Adres yalnız NetBird ağından açılır: bağlantı kurulamıyorsa sebep neredeyse her zaman kapanan
+            # NetBird oturumu. Bağlantı kurulup yanıt gelmiyorsa (ReadTimeout) sorun Rexven tarafındadır.
+            if isinstance(exc.__cause__, (httpx.ConnectError, httpx.ConnectTimeout)):
                 raise ProviderError(f"{PROVIDER}: ulaşılamıyor, NetBird bağlı değil (senkron bilgisayarında netbird up)") from exc
+            if isinstance(exc.__cause__, httpx.TimeoutException):
+                raise ProviderError(f"{PROVIDER}: {path} yanıt vermiyor (zaman aşımı); NetBird bağlı, sorun Rexven tarafında") from exc
             raise
     raise ProviderError(f"{PROVIDER}: istek sınırı")
 
