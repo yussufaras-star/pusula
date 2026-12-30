@@ -43,6 +43,7 @@ export function TaxTab({ scope, start, end, tick }: TabProps) {
   const st = data.settings;
   const ys = data.year_start;
   const shareGap = 1 - st.partners.reduce((s, p) => s + p.share, 0);
+  const partnership = data.scenarios.find((s) => s.key === "partnership");
 
   return (
     <>
@@ -120,6 +121,7 @@ export function TaxTab({ scope, start, end, tick }: TabProps) {
                       <th>Yapı</th>
                       <th className="num">Bugüne kadar</th>
                       <th className="num">Yıl sonu vergisi</th>
+                      <th className="num">LLC'nin IRS'e ödediği</th>
                       <th className="num">Kâra oranı</th>
                       <th className="num">Vergi sonrası</th>
                     </tr>
@@ -128,7 +130,7 @@ export function TaxTab({ scope, start, end, tick }: TabProps) {
                     {data.scenarios.map((s) => (
                       <Fragment key={s.key}>
                         <tr>
-                          <td className="fin-desc">
+                          <td className="fin-desc wrap">
                             <b>{s.title}</b>
                             {s.current ? <span className="badge good">bugünkü yapı</span> : null}
                             <div className="sub">{s.note}</div>
@@ -137,18 +139,35 @@ export function TaxTab({ scope, start, end, tick }: TabProps) {
                           <td className="num">
                             <b>{usd(s.tax_usd)}</b>
                           </td>
+                          <td className="num">{usd(s.llc_paid_usd)}</td>
                           <td className="num">{pct(s.rate)}</td>
                           <td className="num">{usd(Math.max(prof.projected_usd, 0) - s.tax_usd)}</td>
                         </tr>
+                        {s.key === "ccorp" ? (
+                          <tr className="fin-sub">
+                            <td>Kurumlar vergisi <span className="muted">· şirket öder (FDII dahil)</span></td>
+                            <td />
+                            <td className="num">{usd(s.corporate_usd)}</td>
+                            <td className="num">{usd(s.corporate_usd)}</td>
+                            <td className="num">{prof.projected_usd > 0 ? pct(s.corporate_usd / prof.projected_usd) : "—"}</td>
+                            <td />
+                          </tr>
+                        ) : null}
                         {s.partners.map((p) => (
                           <tr key={`${s.key}-${p.name}`} className="fin-sub">
-                            <td>
-                              {p.name} <span className="muted">· pay {pct(p.share)} · kâr payı {usd(p.income_usd)}</span>
+                            <td className="wrap">
+                              {p.name}{" "}
+                              <span className="muted">
+                                · pay {pct(p.share)} · {s.key === "ccorp" ? "dağıtılan kâr payı" : "kâr payı"} {usd(p.income_usd)}
+                              </span>
                             </td>
                             <td />
                             <td className="num">{usd(p.tax_usd)}</td>
+                            <td className="num">{usd(p.withheld_usd)}</td>
                             <td className="num">{p.income_usd > 0 ? pct(p.tax_usd / p.income_usd) : "—"}</td>
-                            <td />
+                            <td className="num muted">
+                              {s.key === "partnership" && p.withheld_usd > p.tax_usd ? `iade ${usd(p.withheld_usd - p.tax_usd)}` : ""}
+                            </td>
                           </tr>
                         ))}
                       </Fragment>
@@ -160,6 +179,23 @@ export function TaxTab({ scope, start, end, tick }: TabProps) {
                 <div className="banner">Ortak payları toplamı {pct(1 - shareGap)}; kalan {pct(shareGap)} "Atanmamış pay" olarak hesaplandı.</div>
               ) : null}
               <p className="muted fin-note">
+                {partnership ? (
+                  <>
+                    LLC çok ortaklıda şirket vergi ödemez; nihai vergi ortakların 1040-NR'si. Ama LLC yabancı ortakların payı için yıl
+                    boyunca (15 Nisan, Haziran, Eylül, Aralık; 8813) %37 §1446 stopajını peşin öder
+                    {partnership.refund_usd > 0 ? `; ${usd(partnership.refund_usd)} fazlası 1040-NR ile ortaklara iade edilir` : ""}.
+                    Bilançodaki tahmini vergi nihai vergiyle gösterilir.{" "}
+                  </>
+                ) : null}
+                C-Corp'ta kurumlar vergisi şirketten, dağıtılan kâr payının %20 stopajı (ABD–Türkiye anlaşması, kişi ortak) yine şirketten
+                ödenir.{" "}
+                {ys?.seller_usd !== null && ys?.seller_usd !== undefined ? (
+                  <>
+                    Satıcı cüzdanı alınan avanstır, matraha girmez: bugünkü bakiye {usd(b.seller_usd)}, 1 Ocak {usd(ys.seller_usd)}
+                    {b.seller_usd > ys.seller_usd ? ` → yıl içindeki ${usd(b.seller_usd - ys.seller_usd)} artış kârdan hariç` : ""}; para
+                    siparişe harcandıkça gelir olur.{" "}
+                  </>
+                ) : null}
                 Yıl sonu tahmini kâr üzerinden, 2026 tarifesiyle. Eyalet vergisi yok (Delaware, eyalette faaliyet yok; yıllık 300 $ LLC
                 vergisi ayrı). FDII oranı{" "}
                 {st.fdii_share === null ? `REX yüklemelerinden tahmin (ABD şirketi görünmeyen satıcılar ${pct(data.foreign_share)})` : `elle ${pct(st.fdii_share)}`}
@@ -449,9 +485,8 @@ function WalletForm({ wallet, kind, onClose, onSaved }: { wallet: Wallet | null;
 }
 
 const STRUCTURE_LABEL: Record<TaxStructure, string> = {
-  partnership: "Ortaklık · ABD faaliyetine bağlı (bugünkü beyan)",
-  none: "Ortaklık · ABD'de faaliyet yok",
-  ccorp: "C-Corp",
+  partnership: "LLC · çok ortaklı (bugünkü beyan)",
+  ccorp: "C-Corp · çok ortaklı",
 };
 const toPct = (v: number | null) => (v === null ? "" : String(Math.round(v * 10000) / 100));
 const fromPct = (v: string) => (Number(v) / 100).toFixed(4);

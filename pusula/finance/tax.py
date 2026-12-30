@@ -341,9 +341,10 @@ CORPORATE_RATE = Decimal("0.21")
 FDII_RATE = Decimal("0.14")
 # ABD–Türkiye anlaşması: kişi ortağa kâr payında kaynakta kesinti.
 DIVIDEND_RATE = Decimal("0.20")
-# Bilançoya giren senaryo: şirketin bugünkü yapısı.
-STRUCTURE_SCENARIO = {"none": "none", "partnership": "partnership", "ccorp": "ccorp_fdii"}
-STRUCTURE_LABEL = {"none": "faaliyetsiz ortaklık", "partnership": "ortaklık", "ccorp": "C-Corp"}
+# §1446: ortaklık, yabancı kişi ortağın payına düşen ABD kârı üzerinden en üst
+# kişi oranında peşin stopaj öder (8804/8805); fazlası ortağa 1040-NR'de iade.
+WITHHOLDING_1446_RATE = Decimal("0.37")
+STRUCTURE_LABEL = {"partnership": "LLC çok ortaklı", "ccorp": "C-Corp çok ortaklı"}
 
 
 def individual_tax(income: Decimal) -> Decimal:
@@ -364,17 +365,25 @@ def individual_tax(income: Decimal) -> Decimal:
 class PartnerTax:
     name: str
     share: Decimal
-    income: Decimal
-    tax: Decimal
+    income: Decimal  # ortaklık: kâr payı; C-Corp: dağıtılan kâr payı
+    tax: Decimal  # nihai ABD vergisi
+    withheld: Decimal = ZERO  # LLC'nin bu ortak adına IRS'e ödediği
 
 
 @dataclass(frozen=True)
 class Scenario:
-    key: str
+    key: str  # bilançodaki yapı: partnership | ccorp
     title: str
     note: str
-    tax: Decimal
+    tax: Decimal  # nihai ABD federal vergisi
+    llc_paid: Decimal  # LLC'nin IRS'e ödediği (ortaklıkta §1446 stopajı)
+    corporate: Decimal = ZERO  # C-Corp: kurumlar vergisi (FDII dahil)
     partners: tuple[PartnerTax, ...] = ()
+
+    @property
+    def refund(self) -> Decimal:
+        """Ortaklara 1040-NR'de iade edilecek fazla stopaj."""
+        return max(self.llc_paid - self.tax, ZERO)
 
 
 def partner_rows(settings: FinTaxSettings) -> list[tuple[str, Decimal]]:
@@ -390,39 +399,62 @@ def _pct(value: Decimal) -> str:
     return f"%{(value * 100).quantize(Decimal('1'))}"
 
 
+def corporate_tax(profit_usd: Decimal, foreign_share: Decimal) -> Decimal:
+    """C-Corp kurumlar vergisi: yurtdışı müşteri payına FDII %14, kalanına %21."""
+    p = max(profit_usd, ZERO)
+    return p * foreign_share * FDII_RATE + p * (1 - foreign_share) * CORPORATE_RATE
+
+
 def scenarios(base_profit: Decimal, settings: FinTaxSettings, foreign_share: Decimal) -> list[Scenario]:
-    """Aynı kârın beş yapıdaki ABD federal vergisi. Kâr ≤ 0 ise vergi 0."""
+    """Aynı kârın iki yapıdaki ABD federal vergisi, LLC tarafından. Kâr ≤ 0 ise vergi 0.
+
+    LLC çok ortaklı: şirket vergi ödemez, kâr ortaklara geçer; her ortak payı
+    kadar 1040-NR verir. LLC yabancı ortaklar adına §1446 stopajını peşin
+    öder, nihai vergiyi aşan kısım ortağa iade edilir.
+    C-Corp çok ortaklı: şirket kurumlar vergisi öder; dağıtılan kâr payından
+    anlaşma oranında stopaj keser.
+    """
     p = max(base_profit, ZERO)
+    rows = partner_rows(settings)
     partners = tuple(
-        PartnerTax(name, share, (p * share).quantize(CENT), individual_tax(p * share).quantize(CENT))
-        for name, share in partner_rows(settings)
+        PartnerTax(
+            name, share, (p * share).quantize(CENT), individual_tax(p * share).quantize(CENT),
+            (p * share * WITHHOLDING_1446_RATE).quantize(CENT),
+        )
+        for name, share in rows
     )
-    fdii = p * foreign_share * FDII_RATE + p * (1 - foreign_share) * CORPORATE_RATE
-    dividend = (p - fdii) * settings.dividend_ratio * DIVIDEND_RATE
-    out = [
-        Scenario("none", "Ortaklık · ABD'de faaliyet yok", "ABD'de çalışan, ofis, depo, acente yok; vergi Türkiye'de", ZERO),
+    part_tax = sum((r.tax for r in partners), ZERO)
+    part_paid = sum((r.withheld for r in partners), ZERO)
+
+    corp = corporate_tax(p, foreign_share).quantize(CENT)
+    paid_out = (p - corp) * settings.dividend_ratio
+    holders = tuple(
+        PartnerTax(name, share, (paid_out * share).quantize(CENT), (paid_out * share * DIVIDEND_RATE).quantize(CENT),
+                   (paid_out * share * DIVIDEND_RATE).quantize(CENT))
+        for name, share in rows
+    ) if paid_out > 0 else ()
+    corp_total = corp + sum((r.tax for r in holders), ZERO)
+    return [
         Scenario(
             "partnership",
-            "Ortaklık · ABD faaliyetine bağlı",
-            "bugünkü beyan şekli: her ortak payı kadar 1040-NR, kademeli %10–37",
-            sum((r.tax for r in partners), ZERO),
-            partners,
-        ),
-        Scenario("ccorp", "C-Corp · kâr şirkette", "%21, dağıtım yok", p * CORPORATE_RATE),
-        Scenario(
-            "ccorp_fdii",
-            "C-Corp + FDII",
-            f"yurtdışı müşteri payı {_pct(foreign_share)} → %14, kalanı %21",
-            fdii,
+            "LLC · çok ortaklı (ortaklık)",
+            f"şirket vergisi yok; her ortak payı kadar 1040-NR, kademeli %10–37. "
+            f"LLC yabancı ortaklar adına %{int(WITHHOLDING_1446_RATE * 100)} §1446 stopajını peşin öder, fazlası ortağa iade",
+            part_tax, part_paid, ZERO, partners,
         ),
         Scenario(
-            "ccorp_dividend",
-            "C-Corp + FDII + kâr dağıtımı",
-            f"vergi sonrası kârın {_pct(settings.dividend_ratio)}'i dağıtılır, %20 kesinti",
-            fdii + dividend,
+            "ccorp",
+            "C-Corp · çok ortaklı",
+            f"kurumlar vergisi: yurtdışı müşteri payı {_pct(foreign_share)} → %14 (FDII), kalanı %21"
+            + (
+                f"; vergi sonrası kârın {_pct(settings.dividend_ratio)}'i dağıtılır, "
+                f"%{int(DIVIDEND_RATE * 100)} kâr payı stopajı"
+                if settings.dividend_ratio > 0
+                else "; kâr dağıtılmaz"
+            ),
+            corp_total, corp_total, corp, holders,
         ),
     ]
-    return [Scenario(s.key, s.title, s.note, s.tax.quantize(CENT), s.partners) for s in out]
 
 
 # Satıcı adı ABD şirketi gibi görünüyorsa (LLC, Inc, Corp) yurtiçi müşteri sayılır.
@@ -439,9 +471,8 @@ def foreign_share_estimate(dep: Deposits) -> Decimal | None:
 
 
 def structure_tax(base_profit: Decimal, settings: FinTaxSettings, foreign_share: Decimal) -> Decimal:
-    """Şirketin bugünkü yapısına göre tahmini vergi (bilanço satırı)."""
-    key = STRUCTURE_SCENARIO[settings.structure]
-    return next(s.tax for s in scenarios(base_profit, settings, foreign_share) if s.key == key)
+    """Şirketin bugünkü yapısına göre tahmini nihai vergi (bilanço satırı)."""
+    return next(s.tax for s in scenarios(base_profit, settings, foreign_share) if s.key == settings.structure)
 
 
 # --- yapı önerisi ------------------------------------------------------------------
@@ -467,9 +498,9 @@ def _usd(value: Decimal) -> str:
 
 def _structure_taxes(p: Decimal, settings: FinTaxSettings, foreign: Decimal) -> tuple[Decimal, Decimal, Decimal]:
     """(ortaklık, C-Corp kâr şirkette, C-Corp vergi sonrası kârın tamamı dağıtılırsa)."""
-    by_key = {s.key: s.tax for s in scenarios(p, settings, foreign)}
-    corp = by_key["ccorp_fdii"]
-    return by_key["partnership"], corp, corp + (max(p, ZERO) - corp) * DIVIDEND_RATE
+    partnership = next(s.tax for s in scenarios(p, settings, foreign) if s.key == "partnership")
+    corp = corporate_tax(p, foreign).quantize(CENT)
+    return partnership, corp, corp + (max(p, ZERO) - corp) * DIVIDEND_RATE
 
 
 def switch_profit(settings: FinTaxSettings, foreign: Decimal, step: Decimal = Decimal("10000")) -> Decimal | None:
@@ -540,14 +571,6 @@ def structure_advice(
         f"{year + 1} başından geçerli olması için Form 8832 en geç {deadline:%d.%m.%Y} tarihine kadar verilmeli.",
     ))
 
-    if settings.structure == "none" and irs_paid > 0:
-        out.append(Advice(
-            "dikkat", "Ayar ile beyan çelişiyor",
-            f"Ayarda \"ABD'de faaliyet yok\" seçili (vergi 0), ama bu yıl IRS'e {_usd(irs_paid)} ödenmiş: "
-            f"muhasebeci şirketi ABD faaliyetine bağlı ortaklık olarak beyan ediyor olabilir. "
-            + (f"Bu durumda {year} vergisi yaklaşık {_usd(partnership)}. " if partnership > 0 else "")
-            + "Muhasebeciyle teyit edin.",
-        ))
     big = [p.name for p in settings.partners if p.share >= FORM_5472_SHARE]
     if big:
         out.append(Advice(

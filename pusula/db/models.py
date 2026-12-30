@@ -9,7 +9,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # schema.sql'deki CHECK kısıtlarıyla birebir aynı değer kümeleri
 Channel = Literal["call", "email", "whatsapp", "meeting", "note", "task"]
@@ -388,7 +388,7 @@ class FinWallet(BaseModel):
     updated_at: datetime | None = None
 
 
-TaxStructure = Literal["none", "partnership", "ccorp"]
+TaxStructure = Literal["partnership", "ccorp"]
 
 
 class TaxPartner(BaseModel):
@@ -409,6 +409,12 @@ class FinTaxSettings(BaseModel):
     fdii_share: Rate | None = None  # boşsa yüklemelerden tahmin
     partners: list[TaxPartner] = Field(default_factory=list)
     updated_at: datetime | None = None
+
+    @field_validator("structure", mode="before")
+    @classmethod
+    def _old_structure(cls, v: object) -> object:
+        # kaldırılan "ABD'de faaliyet yok" seçeneği ortaklık sayılır
+        return "partnership" if v == "none" else v
 
     @model_validator(mode="after")
     def _shares_fit(self) -> "FinTaxSettings":

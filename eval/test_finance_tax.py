@@ -214,19 +214,24 @@ def test_individual_tax_2026_brackets() -> None:
     assert tax.individual_tax(D("700000")) == tax.individual_tax(D("640600")) + D("59400") * D("0.37")
 
 
-def test_five_scenarios() -> None:
+def test_two_scenarios_llc_side() -> None:
     by = {s.key: s for s in tax.scenarios(D("600000"), settings(dividend_ratio=D("0.5")), D("0.6"))}
-    assert by["none"].tax == 0
+    assert list(by) == ["partnership", "ccorp"]
     part = by["partnership"]
     assert [p.name for p in part.partners] == ["Ana", "Ali", "Veli", "Can", "Cem", "Efe"]
     assert part.partners[0].income == D("483000.00") and part.partners[0].tax == D("137819.25")
     assert part.tax == sum(p.tax for p in part.partners)
-    assert by["ccorp"].tax == D("126000.00")
+    # LLC yabancı ortaklar adına %37 §1446 stopajı öder, fazlası ortağa iade
+    assert part.partners[0].withheld == D("178710.00")
+    assert part.llc_paid == D("222000.00") and part.refund == part.llc_paid - part.tax
+    corp = by["ccorp"]
     # %60 yurtdışı: 360k × %14 + 240k × %21
-    assert by["ccorp_fdii"].tax == D("100800.00")
-    # vergi sonrası 499.200'ün yarısı dağıtılır, %20 kesinti
-    assert by["ccorp_dividend"].tax == D("100800.00") + D("49920.00")
-    assert all(s.tax == 0 for s in tax.scenarios(D("-5000"), settings(), D("0")))
+    assert corp.corporate == D("100800.00")
+    # vergi sonrası 499.200'ün yarısı dağıtılır, %20 kesinti, ortak paylarına bölünür
+    assert sum(p.tax for p in corp.partners) == D("49920.00")
+    assert corp.tax == corp.llc_paid == D("150720.00") and corp.refund == 0
+    assert all(s.tax == 0 and s.llc_paid == 0 for s in tax.scenarios(D("-5000"), settings(), D("0")))
+    assert tax.scenarios(D("600000"), settings(), D("0"))[1].partners == ()  # dağıtım yoksa stopaj yok
 
 
 def test_unassigned_share_is_shown() -> None:
@@ -241,7 +246,7 @@ def test_structure_tax_follows_current_structure() -> None:
     assert tax.structure_tax(D("600000"), st, D("0")) == next(
         s.tax for s in tax.scenarios(D("600000"), st, D("0")) if s.key == "partnership")
     assert tax.structure_tax(D("600000"), settings(structure="ccorp"), D("0")) == D("126000.00")
-    assert tax.structure_tax(D("600000"), settings(structure="none"), D("0")) == 0
+    assert settings(structure="none").structure == "partnership"  # eski "faaliyet yok" ayarı
 
 
 def test_foreign_share_estimate_excludes_us_entities() -> None:
@@ -342,12 +347,11 @@ def test_tax_settings_put_validates(client, monkeypatch) -> None:
 
 
 def test_structure_advice_stay_llc_when_distributing_and_late() -> None:
-    settings = FinTaxSettings(company_id="llc", structure="none", partners=[TaxPartner(name="ortak a", share=D("0.8")), TaxPartner(name="ortak b", share=D("0.2"))])
+    settings = FinTaxSettings(company_id="llc", structure="partnership", partners=[TaxPartner(name="ortak a", share=D("0.8")), TaxPartner(name="ortak b", share=D("0.2"))])
     out = tax.structure_advice(D("300000"), settings, D("0.4"), D("100000"), D("5000"), date(2026, 12, 2))
     assert out[0].title == "2026: LLC'de kalın"
     assert "ikinci kez vergilenir" in out[0].text and "geç seçim" in out[0].text
     assert out[1].title == "2027 için" and "16.03.2027" in out[1].text
-    assert any(a.tone == "dikkat" for a in out)  # faaliyet yok ayarı + IRS ödemesi
     assert any("Ortak A" in a.text for a in out)  # %25 üstü ortak → 5472
 
 

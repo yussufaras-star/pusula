@@ -974,12 +974,18 @@ CREATE TABLE IF NOT EXISTS fin_tax_settings (
     distributions          numeric(18, 2) NOT NULL DEFAULT 0,
     contributions          numeric(18, 2) NOT NULL DEFAULT 0,
     structure              text NOT NULL DEFAULT 'partnership'
-        CHECK (structure IN ('none', 'partnership', 'ccorp')),
+        CHECK (structure IN ('partnership', 'ccorp')),
     dividend_ratio         numeric(6, 4) NOT NULL DEFAULT 0 CHECK (dividend_ratio BETWEEN 0 AND 1),
     fdii_share             numeric(6, 4) CHECK (fdii_share BETWEEN 0 AND 1),
     partners               jsonb NOT NULL DEFAULT '[]',
     updated_at             timestamptz NOT NULL DEFAULT now()
 );
+
+-- Geçiş: "ABD'de faaliyet yok" seçeneği kaldırıldı; yalnız LLC çok ortaklı / C-Corp.
+UPDATE fin_tax_settings SET structure = 'partnership' WHERE structure = 'none';
+ALTER TABLE fin_tax_settings DROP CONSTRAINT IF EXISTS fin_tax_settings_structure_check;
+ALTER TABLE fin_tax_settings ADD CONSTRAINT fin_tax_settings_structure_check
+    CHECK (structure IN ('partnership', 'ccorp'));
 
 -- Geçiş: ilk sürümün oran senaryoları (varlık üzerinden) kaldırıldı.
 DROP TABLE IF EXISTS fin_tax_scenarios;
