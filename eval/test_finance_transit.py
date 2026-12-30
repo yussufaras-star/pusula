@@ -34,6 +34,12 @@ def test_missing_transfer_stays_in_transit_and_is_late_after_three_days() -> Non
     ]
 
 
+def test_iyzico_sub_kurus_payout_rounds_to_two_decimals() -> None:
+    # iyzico payoutAmount 2'den fazla ondalık taşır; Money alanı reddetmesin
+    got = transit.unmatched({date(2026, 12, 22): D("43159.8712")}, [], SINCE, TODAY)
+    assert got == [TransitPayout(day=date(2026, 12, 22), amount=D("43159.87"), late=False)]
+
+
 def test_inflow_with_different_amount_does_not_match() -> None:
     payouts = {date(2026, 12, 16): D("1000")}
     inflows = [(date(2026, 12, 16), D("990"))]

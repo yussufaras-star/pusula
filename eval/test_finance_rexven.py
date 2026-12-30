@@ -215,6 +215,14 @@ def test_ulasilamazsa_netbird_ipucu(store):
         rexven.fetch(_account("2"), datetime.now(TZ), _client(routes))
 
 
+def test_yanit_gelmezse_rexven_tarafi(store):
+    def routes(request, path):
+        raise httpx.ReadTimeout("zaman aşımı", request=request)
+
+    with pytest.raises(ProviderError, match="yanıt vermiyor.*Rexven tarafında"):
+        rexven.fetch(_account("2"), datetime.now(TZ), _client(routes))
+
+
 def test_netbird_yoksa_erisilemez(monkeypatch):
     monkeypatch.delenv("REXVEN_NETBIRD", raising=False)
     assert not rexven.reachable()
