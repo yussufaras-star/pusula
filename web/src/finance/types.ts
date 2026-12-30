@@ -393,7 +393,7 @@ export interface Wallet {
   year_start: boolean; // 1 Ocak hesabında kullanılan
 }
 
-export type TaxStructure = "none" | "partnership" | "ccorp";
+export type TaxStructure = "partnership" | "ccorp";
 
 export interface TaxSettings {
   year_start_net_assets: number | null;
@@ -407,14 +407,18 @@ export interface TaxSettings {
 }
 
 export interface TaxScenario {
-  key: "none" | "partnership" | "ccorp" | "ccorp_fdii" | "ccorp_dividend";
+  key: TaxStructure;
   title: string;
   note: string;
-  tax_usd: number;
+  tax_usd: number; // nihai ABD federal vergisi
   tax_ytd_usd: number | null;
+  llc_paid_usd: number; // LLC'nin IRS'e ödediği (ortaklıkta §1446 stopajı)
+  corporate_usd: number; // C-Corp kurumlar vergisi
+  refund_usd: number; // ortaklara 1040-NR'de iade edilecek fazla stopaj
   rate: number | null;
   current: boolean;
-  partners: { name: string; share: number; income_usd: number; tax_usd: number }[];
+  // ortaklık: kâr payı + 1040-NR vergisi + LLC stopajı; C-Corp: dağıtılan kâr payı + stopaj
+  partners: { name: string; share: number; income_usd: number; tax_usd: number; withheld_usd: number }[];
 }
 
 export interface TaxAdvice {

@@ -670,7 +670,7 @@ def tax_view(
     loans: Sequence[LoanEntry] = (),
     affiliate: Book | None = None,
 ) -> dict[str, Any]:
-    """Net varlık, yılın kârı ve beş yapıda ABD vergisi.
+    """Net varlık, yılın kârı ve iki yapıda (LLC / C-Corp çok ortaklı) ABD vergisi.
 
     Yıl başı net varlık elle girilmediyse hesaplardan geri hesaplanır
     (bundle yıl başından bugüne tüm hareketleri içermeli); o da yoksa
@@ -694,7 +694,6 @@ def tax_view(
     current_wallets = {id(w) for w in tax.wallets_on(wallets, company_id)}
     start_wallets = {id(w) for w in tax.wallets_on(wallets, company_id, year_start)}
     start_assets = begin.assets if begin else None
-    current = tax.STRUCTURE_SCENARIO[settings.structure]
     accounts = [a for a in bundle.accounts if a.company_id == company_id and a.active]
     first_tx = min((t.booked_at for t in own), default=None)
     partners_paid = tax.outflow_total(own, company_id, tax.PARTNER_CATEGORY, year_start, fx)
@@ -750,9 +749,13 @@ def tax_view(
                 "tax_usd": money(sc.tax),
                 "tax_ytd_usd": money(ytd_tax.get(sc.key)),
                 "rate": _rate_out(sc.tax / prof.projected) if prof and prof.projected > 0 else None,
-                "current": sc.key == current,
+                "llc_paid_usd": money(sc.llc_paid),
+                "corporate_usd": money(sc.corporate),
+                "refund_usd": money(sc.refund),
+                "current": sc.key == settings.structure,
                 "partners": [
-                    {"name": r.name, "share": _rate_out(r.share), "income_usd": money(r.income), "tax_usd": money(r.tax)}
+                    {"name": r.name, "share": _rate_out(r.share), "income_usd": money(r.income), "tax_usd": money(r.tax),
+                     "withheld_usd": money(r.withheld)}
                     for r in sc.partners
                 ],
             }
