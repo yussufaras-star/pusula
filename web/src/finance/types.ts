@@ -410,15 +410,13 @@ export interface TaxScenario {
   key: TaxStructure;
   title: string;
   note: string;
-  tax_usd: number; // nihai ABD federal vergisi
+  tax_usd: number; // LLC'nin ödeyeceği ABD federal vergisi
   tax_ytd_usd: number | null;
-  llc_paid_usd: number; // LLC'nin IRS'e ödediği (ortaklıkta §1446 stopajı)
   corporate_usd: number; // C-Corp kurumlar vergisi
-  refund_usd: number; // ortaklara 1040-NR'de iade edilecek fazla stopaj
   rate: number | null;
   current: boolean;
-  // ortaklık: kâr payı + 1040-NR vergisi + LLC stopajı; C-Corp: dağıtılan kâr payı + stopaj
-  partners: { name: string; share: number; income_usd: number; tax_usd: number; withheld_usd: number }[];
+  // ortaklık: kâr payı (ABD vergisi 0); C-Corp: dağıtılan kâr payı + stopaj
+  partners: { name: string; share: number; income_usd: number; tax_usd: number }[];
 }
 
 export interface TaxAdvice {
