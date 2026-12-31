@@ -170,3 +170,7 @@ jobs:
       - name: Tempo dürtmesi
         continue-on-error: true
         run: python scripts/pace_nudges.py
+      # Gözcü: taze veriyle tüm Pusula'yı denetler; yeni tutarsızlık yöneticiye Cliq'ten.
+      - name: Gözcü
+        continue-on-error: true
+        run: python scripts/gozcu.py

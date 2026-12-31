@@ -23,7 +23,8 @@ import { SatiCanPage, SatiCanTalkPage } from "./pages/SatiCan";
 import { SatiCanCallsPage } from "./pages/SatiCanQueue";
 import { TicketsPage } from "./pages/Tickets";
 import { UsersPage } from "./pages/Users";
-import { AREA_LABEL, GROUP_LABEL, PART_LABEL, PART_PARENT, PARTS, SUPPORT_ROUTE, TABS, USERS_KEY, tabOf, type Area, type FinanceGroup, type TabDef } from "./perms";
+import { GozcuPage } from "./pages/Gozcu";
+import { AREA_LABEL, GOZCU_ROUTE, GROUP_LABEL, PART_LABEL, PART_PARENT, PARTS, SUPPORT_ROUTE, TABS, USERS_KEY, tabOf, type Area, type FinanceGroup, type TabDef } from "./perms";
 import type { Me } from "./types";
 
 // Pusula iki bölümdür: satış operasyonu ve finans operasyonu. Kişi yalnız
@@ -47,7 +48,7 @@ function readRoute(): string {
   // "?parasut=ok" gibi ekler sekmeyi değiştirmez (sayfa kendisi okur).
   const hash = window.location.hash.replace(/^#\/?/, "").split("?")[0];
   if (MOVED[hash]) return MOVED[hash];
-  return ALL_ROUTES.includes(hash) || hash === USERS_KEY || hash === SUPPORT_ROUTE ? hash : "";
+  return ALL_ROUTES.includes(hash) || hash === USERS_KEY || hash === GOZCU_ROUTE || hash === SUPPORT_ROUTE ? hash : "";
 }
 
 /** Sunucu perms göndermiyorsa (eski sürüm) rolden çıkarılır. */
@@ -179,7 +180,7 @@ export function App() {
   // Destek talepleri herkese açık (yetki gerektirmez).
   const allowed = (route: string) =>
     route === SUPPORT_ROUTE ||
-    (route === USERS_KEY ? perms.has(USERS_KEY) : [...TABS.satis, ...TABS.finans].some((t) => t.route === route && perms.has(t.key)));
+    (route === USERS_KEY || route === GOZCU_ROUTE ? perms.has(USERS_KEY) : [...TABS.satis, ...TABS.finans].some((t) => t.route === route && perms.has(t.key)));
   // Yetkisiz adres elle yazılırsa ilk izinli sekmeye düşer.
   const first = ALL_ROUTES.find(allowed) ?? (perms.has(USERS_KEY) ? USERS_KEY : null);
   const route = hashRoute && allowed(hashRoute) ? hashRoute : first;
@@ -338,6 +339,12 @@ export function App() {
                       <span className="lbl">Kullanıcılar ve yetkiler</span>
                     </a>
                   ) : null}
+                  {perms.has(USERS_KEY) ? (
+                    <a href={`#/${GOZCU_ROUTE}`} title="Gözcü · tutarlılık denetimi" aria-current={route === GOZCU_ROUTE ? "page" : undefined}>
+                      <NavIcon name={GOZCU_ROUTE} />
+                      <span className="lbl">Gözcü</span>
+                    </a>
+                  ) : null}
                   {adminTabs.map((t) => (
                     <a key={t.key} href={`#/${t.route}`} title={t.nav ?? t.label} aria-current={route === t.route ? "page" : undefined}>
                       <NavIcon name={t.route} />
@@ -427,6 +434,8 @@ export function App() {
             <TicketsPage me={me} pages={groups.flatMap((g) => g.tabs.map((t) => t.label))} />
           ) : route === USERS_KEY ? (
             <UsersPage me={me} perms={perms} />
+          ) : route === GOZCU_ROUTE ? (
+            <GozcuPage />
           ) : (
             // Tek bileşen: sekme değişince şirket ve tarih seçimi korunur
             <FinancePage tab={route.slice("finans/".length) as FinanceTab} alerts={perms.has("finans/uyarilar")} />
