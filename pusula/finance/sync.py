@@ -383,6 +383,9 @@ def _sync_account(
         result = adapter(account, account_since(account, now, days), http)
         rows = prepare_rows(account, result, companies)
         with connect() as conn:
+            # API yokken Drive'dan yazılan günler ikinci kez eklenmez
+            skip = store.statement_ids(conn, account, rows)
+            rows = [r for r in rows if r.external_id not in skip]
             inserted = store.insert_transactions(conn, account, rows, "api")
             store.mark_synced(conn, account.id, result.balance.quantize(Decimal("0.01")), result.warning, now)
     except MissingEnvError as exc:

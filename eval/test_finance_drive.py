@@ -46,6 +46,29 @@ def test_folder_matches_account_by_last_four_digits() -> None:
     assert drive.match_account("Kart 50123", ACCOUNTS) is None
 
 
+KUVEYT_API = [
+    _account(12, "KuveytTürk Ana Hesap", institution="KuveytTürk", provider="rexven", credential_key="TR", type="bank", provider_account_id="1"),
+    _account(13, "KuveytTürk Cüzdan Hesabı", institution="KuveytTürk", provider="rexven", credential_key="TR", type="bank", provider_account_id="2"),
+    _account(14, "KuveytTürk Döviz Hesabı", institution="KuveytTürk", provider="rexven", credential_key="TR", type="bank", currency="USD"),
+]
+
+
+def test_backup_folder_matches_api_account_by_name() -> None:
+    accounts = ACCOUNTS + KUVEYT_API
+    assert drive.match_account("Kuveyt Ana Hesap", accounts).id == 12
+    assert drive.match_account("KuveytTürk Cüzdan", accounts).id == 13
+    assert drive.match_account("Kuveyt Döviz Hesabı", accounts).id == 14
+    # Kart klasörü son 4 haneyle ekstre hesabında kalır
+    assert drive.match_account("Kuveyt Kart 7269", accounts).id == 21
+    assert drive.match_account("Kuveyt Hesap", accounts) is None
+    assert drive.match_account("Garanti Ana Hesap", accounts) is None
+
+
+def test_backup_folder_reminds_only_while_api_fails() -> None:
+    healthy, broken = KUVEYT_API[0], KUVEYT_API[1].model_copy(update={"sync_error": "zaman aşımı"})
+    assert [a.id for a in drive.stale_accounts([healthy, broken], {}, NOW)] == [13]
+
+
 def test_stale_accounts_after_two_days_without_file() -> None:
     mapped = [ACCOUNTS[1], ACCOUNTS[3], ACCOUNTS[4]]
     last = {21: NOW - timedelta(days=1), 27: NOW - timedelta(days=3)}

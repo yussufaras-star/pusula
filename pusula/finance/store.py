@@ -150,6 +150,30 @@ def insert_transactions(
     return _insert(conn, account, rows, source)
 
 
+def statement_ids(conn: psycopg.Connection, account: FinAccount, rows: Sequence[NewTx]) -> set[str]:
+    """API yokken Drive'dan ekstreyle yazılmış günler: aynı gün ve tutarda n ekstre
+    satırı varsa API'nin ilk n'i atlanır (kimlikler farklı, ON CONFLICT yakalamaz)."""
+    if not rows or account.id is None:
+        return set()
+    days = [r.booked_at for r in rows]
+    found = conn.execute(
+        "SELECT booked_at, amount, count(*) FROM fin_transactions WHERE account_id = %s AND source = 'csv'"
+        " AND booked_at BETWEEN %s AND %s GROUP BY booked_at, amount",
+        (account.id, min(days), max(days)),
+    ).fetchall()
+    have = {(r[0], Decimal(r[1]).quantize(Decimal("0.01"))): r[2] for r in found}
+    if not have:
+        return set()
+    seen: dict[tuple[date, Decimal], int] = {}
+    skip: set[str] = set()
+    for r in rows:
+        key = (r.booked_at, r.amount)
+        seen[key] = seen.get(key, 0) + 1
+        if seen[key] <= have.get(key, 0):
+            skip.add(r.external_id)
+    return skip
+
+
 def _insert(conn: psycopg.Connection, account: FinAccount, rows: Sequence[NewTx], source: str) -> int:
     """Eklenen satır sayısı."""
     if not rows:
@@ -249,7 +273,17 @@ def import_statement(
         refresh_card_balance(conn, account.id, now)
     balance = parsed.last_balance if update_balance else None
     span = parsed.date_range
-    if balance is not None and span is not None:
+    if account.provider in API_PROVIDERS:
+        # Yedek ekstre: API hatası görünür kalır, düzelince kaldığı yerden doldurur
+        if balance is not None and span is not None:
+            as_of = datetime.combine(span[1], time(23, 59), now.tzinfo)
+            updated = conn.execute(
+                "UPDATE fin_accounts SET current_balance = %s, balance_at = %s"
+                " WHERE id = %s AND (balance_at IS NULL OR balance_at <= %s) RETURNING id",
+                (balance, as_of, account.id, as_of),
+            ).fetchone()
+            balance = balance if updated else None
+    elif balance is not None and span is not None:
         # Bakiye ekstrenin son günü itibarıyla; eski ekstre yeni bakiyeyi ezmez
         as_of = datetime.combine(span[1], time(23, 59), now.tzinfo)
         updated = conn.execute(

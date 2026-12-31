@@ -5,6 +5,12 @@ yükler; finans senkronu yeni dosyaları indirip panelden yüklenmiş gibi işle
 Klasör düzeni: ana klasörün altında hesap başına bir alt klasör, adında
 hesabın son 4 hanesi ("Garanti Kart 5012"). Hesap adı "(…5012)" ile biter.
 
+Yedek plan: API'si bozulan hesabın (ör. Rexven üzerinden KuveytTürk) ekstresi de
+buraya yüklenebilir; klasör adı hesap adının ayırt edici kelimesini taşır
+("Kuveyt Ana Hesap", "Kuveyt Cüzdan", "Kuveyt Döviz"). API düzelince aynı gün ve
+tutardaki hareketi atlar (store.statement_ids); eksik hatırlatması yalnız API
+hata verirken gider.
+
 Her biçim okunur: Excel (xls/xlsx), CSV, HTML, Google E-Tablolar / Dokümanlar,
 Word, PDF ve ekran görüntüsü (ocr.py). Çakışan günler sorun değil: hesapta aynı
 gün ve tutarda zaten kaç hareket varsa dosyadaki o kadarı atlanır (known_ids);
@@ -273,7 +279,26 @@ def match_account(folder_name: str, accounts: Sequence[FinAccount]) -> FinAccoun
                 continue
             a = siblings[0]
         hits[a.id] = a
-    return next(iter(hits.values())) if len(hits) == 1 else None
+    if hits:
+        return next(iter(hits.values())) if len(hits) == 1 else None
+    api = [a for a in accounts if a.active and a.provider not in STATEMENT_PROVIDERS and _names_account(folder_name, a)]
+    return api[0] if len(api) == 1 else None
+
+
+# Hesap adında ayırt etmeyen kelimeler
+_GENERIC_WORDS = {"hesap", "hesabi"}
+
+
+def _names_account(folder_name: str, account: FinAccount) -> bool:
+    """API hesabı yedek klasörü: kurumun ilk 6 harfi + hesap adının diğer kelimeleri.
+    "Kuveyt Ana Hesap" → "KuveytTürk Ana Hesap"; "Kuveyt Kart 7269" eşleşmez."""
+    if account.type not in ("bank", "card"):
+        return False
+    words = set(re.findall(r"\w+", _fold_name(folder_name)))
+    name = [w for w in re.findall(r"\w+", _fold_name(account.name)) if w not in _GENERIC_WORDS]
+    if len(name) < 2:
+        return False
+    return any(w.startswith(name[0][:6]) for w in words) and set(name[1:]) <= words
 
 
 def import_file(
@@ -424,7 +449,13 @@ def last_files(conn: psycopg.Connection) -> dict[int, datetime]:
 
 
 def stale_accounts(mapped: Sequence[FinAccount], last: dict[int, datetime], now: datetime) -> list[FinAccount]:
-    return [a for a in mapped if a.id is not None and (a.id not in last or now - last[a.id] > STALE_AFTER)]
+    """API'si çalışan hesabın yedek klasörü boş kalabilir; yalnız API hatadayken sayılır."""
+    return [
+        a for a in mapped
+        if a.id is not None
+        and (a.provider in STATEMENT_PROVIDERS or a.sync_error)
+        and (a.id not in last or now - last[a.id] > STALE_AFTER)
+    ]
 
 
 def _notified_today(now: datetime) -> bool:

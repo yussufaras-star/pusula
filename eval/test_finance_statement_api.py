@@ -206,3 +206,49 @@ def test_card_statement_debt_reads_garanti_period_statement() -> None:
     assert card_statement_debt([text]) == (date(2026, 12, 17), Decimal("-199778.41"))
     # Dönem içi döküm ve ekran görüntüsü borç yazmaz
     assert card_statement_debt(["Açık Provizyon İşlemler 18/12/2026 SAPANCA -2.926,16"]) is None
+
+
+def test_backup_statement_on_api_account_keeps_sync_state() -> None:
+    """Yedek ekstre bakiyeyi yazar ama API hatasını ve son senkronu silmez."""
+    from datetime import datetime
+
+    from pusula.finance import store
+    from pusula.finance.statement import Parsed, ParsedTx
+
+    bank = FinAccount(
+        id=12, company_id="tr", name="KuveytTürk Ana Hesap", institution="KuveytTürk", currency="TRY",
+        provider="rexven", credential_key="TR", type="bank",
+    )
+    parsed = Parsed(txs=[ParsedTx(_date(2026, 12, 30), Decimal("-10"), "EFT", Decimal("950"), 0, "a")], skipped=0)
+    conn = _Conn(1)
+    store.import_statement(conn, bank, parsed, [], True, datetime(2026, 12, 31, 9, 0))
+    sqls = [q for q, _ in conn.updates]
+    assert [q for q in sqls if "current_balance = %s" in q]
+    assert not [q for q in sqls if "last_synced_at" in q or "sync_error" in q]
+
+
+def test_api_skips_rows_already_written_from_statement() -> None:
+    from pusula.finance import store
+
+    bank = FinAccount(
+        id=12, company_id="tr", name="KuveytTürk Ana Hesap", institution="KuveytTürk", currency="TRY",
+        provider="rexven", credential_key="TR", type="bank",
+    )
+    rows = [
+        store.NewTx(booked_at=_date(2026, 12, 29), amount=Decimal("-10.00"), description="EFT", external_id="x1"),
+        store.NewTx(booked_at=_date(2026, 12, 29), amount=Decimal("-10.00"), description="EFT", external_id="x2"),
+        store.NewTx(booked_at=_date(2026, 12, 30), amount=Decimal("5.00"), description="Gelen", external_id="x3"),
+    ]
+
+    class _C:
+        def execute(self, sql, params=()):
+            assert "source = 'csv'" in sql
+            return type("R", (), {"fetchall": lambda self: [(_date(2026, 12, 29), Decimal("-10"), 1)]})()
+
+    assert store.statement_ids(_C(), bank, rows) == {"x1"}
+
+
+def _date(y: int, m: int, d: int):
+    from datetime import date
+
+    return date(y, m, d)
