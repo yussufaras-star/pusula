@@ -94,6 +94,7 @@ from pusula.web.satican import calls_router as satican_calls_router, share_route
 from pusula.web.satican import talk_router as satican_talk_router
 from pusula.web.satican_arac import router as satican_arac_router
 from pusula.web.seyir import router as seyir_router
+from pusula.web.gozcu import router as gozcu_router
 from pusula.web.conv_agent import router as conv_agent_router
 from pusula.web.satican_agent import router as satican_agent_router
 from pusula.web.ticket_agent import router as ticket_agent_router
@@ -112,6 +113,7 @@ PUBLIC_DIR = Path(__file__).resolve().parents[2] / "public"
 
 app = FastAPI(title="Pusula", docs_url=None, redoc_url=None)
 app.include_router(seyir_router)
+app.include_router(gozcu_router)
 app.include_router(finance_router)
 app.include_router(finance_cron_router)
 app.include_router(finance_oauth_router)

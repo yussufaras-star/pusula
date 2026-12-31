@@ -1384,3 +1384,18 @@ CREATE TABLE IF NOT EXISTS fin_manual_closures (
     PRIMARY KEY (company_id, label)
 );
 ALTER TABLE fin_manual_closures ENABLE ROW LEVEL SECURITY;
+
+-- Gözcü: tutarlılık denetiminin sorunları (pusula/gozcu.py). Anahtar başına tek satır;
+-- görülmeyen sorun resolved_at alır, yeniden görülürse açılır ve yeniden bildirilir.
+CREATE TABLE IF NOT EXISTS gozcu_alerts (
+    key          text PRIMARY KEY,
+    area         text NOT NULL,
+    severity     text NOT NULL CHECK (severity IN ('kritik', 'uyari')),
+    title        text NOT NULL,
+    detail       text NOT NULL DEFAULT '',
+    first_seen   timestamptz NOT NULL DEFAULT now(),
+    last_seen    timestamptz NOT NULL DEFAULT now(),
+    resolved_at  timestamptz,
+    notified_at  timestamptz
+);
+ALTER TABLE gozcu_alerts ENABLE ROW LEVEL SECURITY;

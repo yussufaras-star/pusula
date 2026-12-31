@@ -110,6 +110,9 @@ export const FULL = "*";
 // Destek talepleri: her oturum açan kişiye açık, yetki anahtarı yok.
 export const SUPPORT_ROUTE = "destek";
 
+// Gözcü: tutarlılık denetimi; kullanıcı yönetimi gibi yalnız tam yetkiyle (Yönetim altında).
+export const GOZCU_ROUTE = "gozcu";
+
 /** Adresin sekme tanımı. */
 export function tabOf(route: string): TabDef | undefined {
   return [...TABS.satis, ...TABS.finans].find((t) => t.route === route);
