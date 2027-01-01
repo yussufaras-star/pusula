@@ -71,8 +71,8 @@ function MentorCard({ m, riser, showPrim }: { m: MentorLiveRow; riser: boolean; 
         {riser ? <span className="ml-riser">Haftanın yükseleni</span> : null}
       </div>
       <div className="ml-big">
-        {int(m.urun)}
-        <small>ürün bu ay</small>
+        {int(m.urun_canli)}
+        <small>{m.urun_canli !== m.urun ? "ürün bu ay · bugün dahil" : "ürün bu ay"}</small>
       </div>
       {today !== null ? (
         <div className="ml-today">
@@ -194,7 +194,9 @@ export function MentorLivePage() {
             </div>
             <div className="card-body">
               {!data.available ? (
-                <div className="empty">Bu ay için ürün verisi henüz yok. Yerel günlük iş her sabah 09:00'da yazar.</div>
+                <div className="empty">
+                  Bu ayın ürün verisi henüz yok. Bugünün ürünü mesai saatlerinde saat başı, kapanmış günler her sabah 09:00'da gelir.
+                </div>
               ) : (
                 <div className="ml-grid">
                   {data.mentors.map((m) => (
@@ -227,6 +229,17 @@ export function MentorLivePage() {
                       </tr>
                     </thead>
                     <tbody>
+                      {b && c.bugun_dahil ? (
+                        <tr>
+                          <td>Bugün · {clockOf(b.asof)}</td>
+                          <td className="num cm-prim">{int(b.rexven)}</td>
+                          {data.mentors.map((m) => (
+                            <td key={m.rep_id} className="num">
+                              {int(b.mentorlar[m.name] ?? 0)}
+                            </td>
+                          ))}
+                        </tr>
+                      ) : null}
                       {data.gunler.map((g) => (
                         <tr key={g.day}>
                           <td>{day(g.day)}</td>

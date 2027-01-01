@@ -1444,6 +1444,8 @@ export interface MentorLiveRow extends MentorPrimRow {
   /** Son 14 kapanmış gün, eskiden yeniye. */
   egri: number[];
   bugun: number | null;
+  /** Bu ay, bugünün saatlik görüntüsü dahil. */
+  urun_canli: number;
   dun_ayni: number | null;
   gecen_ay: number | null;
   gecen_ay_degisim: number | null;

@@ -105,3 +105,13 @@ def test_company_live_and_talha_text():
     assert "Dün Rexven'den **2.400 ürün** çıktı" in text and "geçen ayın aynı gününe göre %+20" in text
     assert "Tahmini primin **650 $**: katalog 600 $ + yeni ürünler 50 $ (500 satış)" in text
     assert "Orta senaryoya çıkarsa katalog kısmı 850 $ olur" in text and "Onay bekleyen yeni ürün: 1." in text
+
+
+def test_first_day_team_forecast_from_last_closed_days():
+    from pusula.mentor_prim import first_day_team
+
+    days = [{"rexven": 2000, "mentorlar": {"Can": 300}}] * 7
+    t = first_day_team({"toplam": 0, "tahmin": 0}, [{"name": "Can"}], days, first=date(2027, 1, 1), days=31, hiz7=2000)
+    assert t["tahmin"] == 62000 and t["adlar"][t["tahmin_kademe"]] == "Çok kötü"
+    assert t["sonraki"]["ad"] == "Kötü" and t["sonraki"]["kalan"] == 69000
+    assert t["tahmin_havuz"] == round(300 * 31 * 0.01, 2)

@@ -125,3 +125,29 @@ def test_notify_sends_once_to_admin(monkeypatch) -> None:
     assert gozcu.notify(Conn(), NOW, lambda text, to: sent.append((text, to))) == 1
     assert sent[0][1] == "yusuf.aras@rexven.com" and "/#/gozcu" in sent[0][0]
     assert Conn.updated == (NOW, ["k"])
+
+
+def test_mentor_live_stale_and_missing_closed_day() -> None:
+    now = datetime(2027, 1, 1, 15, 27, tzinfo=gozcu.TZ)
+    out = gozcu.mentor_findings(now=now, last_snapshot=datetime(2026, 12, 31, 20, 30, tzinfo=gozcu.TZ),
+                                last_closed=datetime(2026, 12, 31).date(), moved=[], has_scenario=True)
+    assert [f.key for f in out] == ["mentor_canli"] and "31.12 20:30" in out[0].detail
+    late = gozcu.mentor_findings(now=now, last_snapshot=now - timedelta(minutes=20),
+                                 last_closed=datetime(2026, 12, 30).date(), moved=[], has_scenario=True)
+    assert [f.key for f in late] == ["mentor_gunluk"]
+
+
+def test_mentor_quiet_outside_hours_and_when_fresh() -> None:
+    early = datetime(2027, 1, 4, 9, 40, tzinfo=gozcu.TZ)
+    assert gozcu.mentor_findings(now=early, last_snapshot=None, last_closed=None, moved=[], has_scenario=True) == []
+    noon = datetime(2027, 1, 4, 12, 0, tzinfo=gozcu.TZ)
+    assert gozcu.mentor_findings(now=noon, last_snapshot=noon - timedelta(minutes=35),
+                                 last_closed=datetime(2027, 1, 3).date(), moved=[], has_scenario=True) == []
+
+
+def test_mentor_store_moved_to_non_mentor_and_missing_scenario() -> None:
+    noon = datetime(2028, 1, 4, 12, 0, tzinfo=gozcu.TZ)
+    out = gozcu.mentor_findings(now=noon, last_snapshot=noon, last_closed=datetime(2028, 1, 3).date(),
+                                moved=[("Can Ak", "Eva Su", 8)], has_scenario=False)
+    assert [f.key for f in out] == ["mentor_magaza:Can Ak:Eva Su", "mentor_senaryo:2028-01"]
+    assert out[0].title == "Can Ak mentorunun 8 mağazası Eva Su üzerinde"

@@ -14,7 +14,7 @@ import logging
 import os
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -45,6 +45,12 @@ UNCATEGORIZED_USD = Decimal("10000")
 TRANSFER_DAYS = 60
 TRANSFER_GRACE_DAYS = 7
 LOAN_PENDING_DAYS = 7
+# Mentor canlı: yerel saatlik iş 09:30–19:30; görüntü bundan eskiyse gelmiyor sayılır
+MENTOR_SNAPSHOT_STALE = timedelta(minutes=90)
+MENTOR_LIVE_FROM = time(10, 45)
+MENTOR_LIVE_UNTIL = time(20, 30)
+MENTOR_CLOSED_BY = time(10, 0)  # günlük iş 09:00
+MENTOR_MOVE_DAYS = 14
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS gozcu_alerts (
@@ -259,6 +265,72 @@ def check_ingest(ctx: Ctx) -> list[Finding]:
     return out
 
 
+def mentor_findings(
+    *, now: datetime, last_snapshot: datetime | None, last_closed: date | None,
+    moved: Sequence[tuple[str, str, int]], has_scenario: bool,
+) -> list[Finding]:
+    """Saf: mentor canlı verisinin tazeliği, mentordan mentor olmayana geçen mağazalar, ayın senaryosu.
+    moved: (eski mentor, yeni sahip, Rexven'e bağlı mağaza sayısı)."""
+    out: list[Finding] = []
+    local = now.astimezone(TZ)
+    t = local.time()
+    # Yerel saatlik iş 09:30–19:30 her gün; ilk görüntüye ve birkaç dakikalık kaymaya pay.
+    if MENTOR_LIVE_FROM <= t <= MENTOR_LIVE_UNTIL and (last_snapshot is None or now - last_snapshot > MENTOR_SNAPSHOT_STALE):
+        out.append(Finding(
+            "mentor_canli", "satis", "uyari", "Mentor canlı verisi gelmiyor",
+            ("Son görüntü " + (f"{last_snapshot.astimezone(TZ):%d.%m %H:%M}" if last_snapshot else "yok") + ". "
+             "Saatlik iş (Rexven Mentor Canli) yönetici bilgisayarında çalışır: bilgisayar kapalı ya da uykuda "
+             "veya Rexven bağlantısı (NetBird) kopuk. Ekip Canlı sayfasında bugünü göremez."),
+        ))
+    yesterday = local.date() - timedelta(days=1)
+    if t >= MENTOR_CLOSED_BY and (last_closed is None or last_closed < yesterday):
+        out.append(Finding(
+            "mentor_gunluk", "satis", "uyari", "Mentor kapanmış günleri eksik",
+            (f"Son kapanmış gün {last_closed:%d.%m.%Y}" if last_closed else "Kapanmış gün yok")
+            + f", dün ({yesterday:%d.%m}) gelmedi. Günlük iş (Rexven Mentor Primi, 09:00) yönetici bilgisayarında çalışır; "
+            "prim, tahmin ve sabah özetleri eksik günle hesaplanır.",
+        ))
+    for old, new, n in moved:
+        out.append(Finding(
+            f"mentor_magaza:{old}:{new}", "satis", "uyari", f"{old} mentorunun {n} mağazası {new} üzerinde",
+            f"Son {MENTOR_MOVE_DAYS} günde mentordan mentor olmayana geçti; bu mağazaların ürünü mentor primine sayılmıyor. "
+            "Devir yanlışsa Zoho Stores'ta sahibi geri alınmalı (ürün o gün mağaza kimdeyse ona sayılır, geçmiş gün geri gelmez).",
+        ))
+    if not has_scenario:
+        out.append(Finding(f"mentor_senaryo:{local:%Y-%m}", "satis", "uyari", f"{local:%m.%Y} için prim senaryosu tanımlı değil",
+                           "Mentor ve iş geliştirme primi kademesiz kalır (pusula/mentor_prim.py SENARYO)."))
+    return out
+
+
+def check_mentor(ctx: Ctx) -> list[Finding]:
+    """Mentorluk: yerel işin saatlik görüntüsü ve sabahki kapanmış günü, mentor mağazası devirleri."""
+    from pusula import mentor_prim
+
+    if not _has_table(ctx.conn, "mentor_urun_saatlik"):
+        return []
+    org = get_org_id()
+    names = sorted(name for name, _ in mentor_prim.load_mentors(ctx.conn).values())
+    snap = ctx.conn.execute("SELECT max(at) FROM mentor_urun_saatlik WHERE org_id = %s", (org,)).fetchone()[0]
+    closed = ctx.conn.execute(
+        "SELECT max(day) FROM mentor_urun_gunluk WHERE org_id = %s AND owner = %s", (org, mentor_prim.TOTAL)
+    ).fetchone()[0]
+    moved = ctx.conn.execute(
+        """
+        SELECT d.owner_name, s.owner_name, count(*)::int
+        FROM crm_stores s JOIN crm_store_daily d ON d.org_id = s.org_id AND d.store_id = s.store_id
+        WHERE s.org_id = %s AND s.rexven_id IS NOT NULL
+          AND d.day = (SELECT max(day) FROM crm_store_daily WHERE org_id = %s AND day <= %s)
+          AND d.owner_name = ANY(%s) AND s.owner_name IS NOT NULL AND NOT s.owner_name = ANY(%s)
+        GROUP BY 1, 2 ORDER BY 1, 2
+        """,
+        (org, org, ctx.today - timedelta(days=MENTOR_MOVE_DAYS), names, names),
+    ).fetchall() if names else []
+    return mentor_findings(
+        now=ctx.now, last_snapshot=snap, last_closed=closed, moved=[(r[0], r[1], r[2]) for r in moved],
+        has_scenario=mentor_prim.month_key(ctx.today) in mentor_prim.SENARYO,
+    )
+
+
 CHECKS: Sequence[tuple[str, Callable[[Ctx], list[Finding]]]] = (
     ("Üretici ödemesi ↔ Rexven", check_producer_payouts),
     ("Finans uyarıları", check_finance_alerts),
@@ -269,6 +341,7 @@ CHECKS: Sequence[tuple[str, Callable[[Ctx], list[Finding]]]] = (
     ("Girişimci alacakları", check_loans),
     ("Vergi ayarları", check_tax_settings),
     ("Satış verisi", check_ingest),
+    ("Mentorluk", check_mentor),
 )
 
 
