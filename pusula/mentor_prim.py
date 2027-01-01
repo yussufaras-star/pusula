@@ -121,9 +121,12 @@ def pace(elapsed: int, days: int) -> float:
     return days / elapsed if 0 < elapsed < days else 1.0
 
 
-def scenario_progress(*, total: float, hedef: tuple[int, int, int] | None, rates: tuple[float, ...], elapsed: int, days: int) -> dict[str, Any]:
-    """Saf: toplama göre senaryo, oran, ay sonu tahmini ve bir üst senaryo için kalan."""
-    f_total = total * pace(elapsed, days)
+def scenario_progress(
+    *, total: float, hedef: tuple[int, int, int] | None, rates: tuple[float, ...], elapsed: int, days: int, forecast: float | None = None
+) -> dict[str, Any]:
+    """Saf: toplama göre senaryo, oran, ay sonu tahmini ve bir üst senaryo için kalan.
+    forecast: ay sonu tahmini dışarıdan (ayın ilk günü kapanmış gün yokken)."""
+    f_total = total * pace(elapsed, days) if forecast is None else forecast
     out: dict[str, Any] = {
         "toplam": round(total),
         "tahmin": round(f_total),
@@ -163,9 +166,11 @@ def scenario_progress(*, total: float, hedef: tuple[int, int, int] | None, rates
     return out
 
 
-def mentor_progress(*, urun: int, team: dict[str, Any], mentor_total: int, elapsed: int, days: int) -> dict[str, Any]:
+def mentor_progress(
+    *, urun: int, team: dict[str, Any], mentor_total: int, elapsed: int, days: int, forecast: float | None = None
+) -> dict[str, Any]:
     """Saf: mentorun primi (kendi ürünü × senaryo oranı), tahmini ve her senaryoda ne olurdu."""
-    f_urun = urun * pace(elapsed, days)
+    f_urun = urun * pace(elapsed, days) if forecast is None else forecast
     rate, f_rate = team["oran"], team["tahmin_oran"]
     return {
         "urun": urun,
@@ -332,6 +337,21 @@ def live_pace(team: dict[str, Any], *, live_total: int, elapsed: int, days: int,
     return out
 
 
+def first_day_team(
+    team: dict[str, Any], mentors: list[dict[str, Any]], days_desc: list[dict[str, Any]], *, first: date, days: int, hiz7: float
+) -> dict[str, Any]:
+    """Saf: kapanmış günü olmayan ayın ekip senaryosu; tahmin son kapanmış günlerin hızı × ayın gün sayısı."""
+    n = min(len(days_desc), 7)
+    t = scenario_progress(total=0, hedef=SENARYO.get(month_key(first)), rates=ORAN, elapsed=0, days=days, forecast=hiz7 * days)
+    mentor_f = sum(mentor_trend(days_desc, m["name"])["son7"] for m in mentors) / n * days if n else 0.0
+    t.update(
+        mentor_urun=0,
+        havuz=0.0 if t["oran"] is not None else None,
+        tahmin_havuz=round(mentor_f * t["tahmin_oran"], 2) if t["tahmin_oran"] is not None else None,
+    )
+    return {**team, **t}
+
+
 def load_mentor_live(now: datetime) -> dict[str, Any]:
     """Canlı: ayın kapanmış günleri + bugünün saatlik görüntüsü, dünle ve geçen ayla kıyas, mentor eğrileri."""
     today = now.date()
@@ -352,10 +372,18 @@ def load_mentor_live(now: datetime) -> dict[str, Any]:
     bugun, dun_ayni = snapshot_pair([(r[0], r[1], r[2]) for r in snaps], today)
     # Bugün aya ancak dün kapanmışsa eklenir (arada eksik gün varsa toplam yanıltır).
     contiguous = bool(base["veri_sonu"]) and date.fromisoformat(base["veri_sonu"]) == today - timedelta(days=1) or (today.day == 1)
-    t = base["team"]
     today_total = bugun["rexven"] if bugun and contiguous else 0
     closed = base["gunler"][:7]
     hiz7 = sum(g["rexven"] for g in closed) / len(closed) if closed else 0.0
+    if not elapsed and closed:
+        # Ayın ilk günü kapanmış gün yok: tahmin son 7 kapanmış günün (geçen ayın sonu) hızıyla.
+        base["team"] = first_day_team(base["team"], base["mentors"], base["gunler"], first=first, days=days, hiz7=hiz7)
+        base["mentors"] = [
+            {**m, **mentor_progress(urun=0, team=base["team"], mentor_total=0, elapsed=0, days=days,
+                                    forecast=mentor_trend(base["gunler"], m["name"])["son7"] / len(closed) * days)}
+            for m in base["mentors"]
+        ]
+    t = base["team"]
     canli = live_pace(t, live_total=t["toplam"] + today_total, elapsed=elapsed, days=days, hiz7=hiz7)
     canli["bugun_dahil"] = bool(today_total)
     mentors = []
@@ -363,21 +391,26 @@ def load_mentor_live(now: datetime) -> dict[str, Any]:
         name = m["name"]
         tr = mentor_trend(base["gunler"], name)
         gecen = prev.get(name, 0) if elapsed else None
+        today_m = (bugun or {}).get("mentorlar", {}).get(name) if bugun else None
         mentors.append(
             {
                 **m,
                 **tr,
-                "bugun": (bugun or {}).get("mentorlar", {}).get(name) if bugun else None,
+                "bugun": today_m,
+                "urun_canli": m["urun"] + ((today_m or 0) if contiguous else 0),
                 "dun_ayni": (dun_ayni or {}).get("mentorlar", {}).get(name) if dun_ayni else None,
                 "gecen_ay": gecen,
                 "gecen_ay_degisim": pct_change(m["urun"], gecen) if gecen else None,
             }
         )
+    mentors.sort(key=lambda m: -m["urun_canli"])
     risers = [m for m in mentors if m["degisim7"] is not None and m["onceki7"] >= RISER_MIN]
     top = max(risers, key=lambda m: m["degisim7"], default=None)
     prev_total = prev.get(TOTAL, 0) if elapsed else 0
     return {
         **base,
+        # Ayın ilk günü kapanmış gün yok; bugünün görüntüsü varsa mentorlar yine gösterilir.
+        "available": base["available"] or bool(bugun and contiguous),
         "bugun": bugun,
         "dun_ayni": dun_ayni,
         "canli": canli,
