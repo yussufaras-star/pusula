@@ -148,11 +148,23 @@ def agent_prompt(rows: list[dict[str, Any]], stats: dict[str, Any] | None = None
     return "\n".join(head) + "\n\n" + satican.brain_text(rows, stats, today)
 
 
+# Yalnız o gün açılışa eklenen kutlama (gün, ay).
+SPECIAL_DAYS = {(1, 1): "yeni yılınız kutlu olsun"}
+
+
+def salutation(now: datetime | None = None, address: str = "") -> str:
+    """Saf: selam + hitap + o güne özel kutlama ('İyi günler Ahmet Bey, yeni yılınız kutlu olsun')."""
+    local = (now or datetime.now(TZ)).astimezone(TZ)
+    wish = SPECIAL_DAYS.get((local.day, local.month))
+    head = " ".join(filter(None, [greeting(local), address]))
+    return f"{head}, {wish}" if wish else head
+
+
 def opening(direction: str, now: datetime | None = None, address: str = "") -> str:
     """Yöne ve saate göre açılış cümlesi (görüşme başında ajanın açılışının üzerine yazılır); hitap selamın ardından."""
     if direction not in OPENINGS:
         raise ValueError(f"Bilinmeyen yön: {direction}")
-    return OPENINGS[direction].format(selam=" ".join(filter(None, [greeting(now), address])))
+    return OPENINGS[direction].format(selam=salutation(now, address))
 
 
 def agent_config(prompt: str) -> dict[str, Any]:

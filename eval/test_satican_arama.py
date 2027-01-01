@@ -232,3 +232,26 @@ def test_official_holiday_is_off_hours():
 
     assert off_hours(datetime(2027, 1, 1, 12, 0, tzinfo=TZ))  # Yılbaşı, cuma
     assert not off_hours(datetime(2027, 1, 4, 12, 0, tzinfo=TZ))  # pazartesi
+
+
+def test_dispatch_waits_for_call_window_and_state_from_conversation(monkeypatch):
+    monkeypatch.setenv("SATICAN_ARAMA", "1")
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "k")
+    monkeypatch.setenv("ELEVENLABS_SATICAN_PHONE_ID", "p")
+    night = datetime(2027, 1, 2, 23, 0, tzinfo=TZ)
+    assert sa.dispatch(night) == {"gonderilen": 0, "neden": "arama saati dışı"}
+    assert sa.in_window(datetime(2027, 1, 2, 9, 30, tzinfo=TZ)) and not sa.in_window(night)
+    answered = {"status": "done", "metadata": {"call_duration_secs": 80, "phone_call": {"call_result": "answered"}}}
+    assert sa.call_state(answered) == "arandi"
+    assert sa.call_state({"status": "failed", "metadata": {"call_duration_secs": 0}}) == "ulasilamadi"
+    assert sa.call_state({"status": "in-progress", "metadata": {}}) is None
+
+
+def test_new_year_wish_only_on_january_first():
+    from pusula.satican_arama import _opening
+
+    first = datetime(2027, 1, 1, 14, 0, tzinfo=TZ)
+    assert _opening({"kaynak": "elle", "neden": ""}, first, "Deniz Bey").startswith(
+        "İyi günler Deniz Bey, yeni yılınız kutlu olsun, ben Can")
+    assert _opening({"kaynak": "kural"}, first).startswith("İyi günler, yeni yılınız kutlu olsun, ben Can")
+    assert "yeni yıl" not in _opening({"kaynak": "kural"}, datetime(2027, 1, 2, 14, 0, tzinfo=TZ))
