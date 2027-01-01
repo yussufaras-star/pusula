@@ -230,9 +230,10 @@ def test_roadmap_current_stage_and_late():
     r = satican.roadmap({}, blind(3, 4.0, 3.0), date(2026, 12, 20))
     by = {s["key"]: s for s in r["stages"]}
     assert [by[k]["durum"] for k in ("altyapi", "beyin", "antrenman")] == ["bitti"] * 3
-    assert by["kor_test"]["durum"] == "suruyor" and by["kor_test"]["gecikti"]
-    assert by["ses"]["durum"] == "bekliyor"
-    assert r["done"] == 3 and r["total"] == len(satican.ROADMAP) and r["kalan_gun"] == 12
+    # Sesli konuşma 19 Ara'da bitti: kör test ve ses ondan önce gelir, onlar da bitmiş sayılır.
+    assert by["kor_test"]["bitti"] == by["ses"]["bitti"] == by["konusma"]["bitti"] == "2026-12-19"
+    assert by["verimor"]["durum"] == "suruyor" and not by["verimor"]["gecikti"] and by["aktarma"]["durum"] == "bekliyor"
+    assert r["done"] == 6 and r["total"] == len(satican.ROADMAP) and r["kalan_gun"] == 12
     assert r["stages"][-1]["key"] == "canli" and r["hedef"] == "2027-01-01"
 
 
@@ -244,7 +245,24 @@ def test_roadmap_blind_test_finishes_itself_and_manual_marks():
     by = {s["key"]: s for s in r["stages"]}
     assert by["kor_test"]["durum"] == "bitti" and not by["kor_test"]["elle"]
     assert by["ses"]["durum"] == "bitti" and by["ses"]["elle"]
-    assert by["konusma"]["durum"] == "suruyor" and not by["konusma"]["gecikti"]
+    assert by["konusma"]["durum"] == "suruyor" and not by["konusma"]["gecikti"]  # 19 Ara'dan önce bitmiş sayılmaz
+
+
+def test_roadmap_finishes_from_call_evidence():
+    ev = {"verimor": date(2026, 12, 28), "prova": date(2026, 12, 29), "onay": date(2027, 1, 1), "canli": date(2027, 1, 1)}
+    r = satican.roadmap({}, blind(3, 4.0, 3.0), date(2027, 1, 1), ev)
+    by = {s["key"]: s for s in r["stages"]}
+    assert r["done"] == r["total"] and all(not s["gecikti"] for s in r["stages"])
+    assert by["verimor"]["bitti"] == "2026-12-28" and by["canli"]["bitti"] == "2027-01-01"
+    # Canlı görüşme olduysa kör test de geride kalmıştır: son biten aşamanın tarihini alır.
+    assert by["kor_test"]["durum"] == "bitti" and by["kor_test"]["bitti"] == "2026-12-19"
+
+
+def test_roadmap_current_is_first_unproven_stage():
+    r = satican.roadmap({}, blind(10, 3.5, 3.0), date(2027, 1, 1), {"verimor": date(2026, 12, 28)})
+    by = {s["key"]: s for s in r["stages"]}
+    assert by["verimor"]["durum"] == by["aktarma"]["durum"] == "bitti"
+    assert by["prova"]["durum"] == "suruyor" and by["prova"]["gecikti"] and by["canli"]["durum"] == "bekliyor"
 
 
 def test_style_section_comes_first():
