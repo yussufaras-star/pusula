@@ -225,3 +225,10 @@ def test_customer_name_used_only_when_clean():
     assert named["prompt"]["prompt"].endswith("TALIMAT") and "'Ece Hanım'" in named["prompt"]["prompt"]
     plain = _agent_override({"kaynak": "kural"}, at, "", "")
     assert plain["first_message"].startswith("İyi akşamlar, ben Can") and "prompt" not in plain
+
+
+def test_official_holiday_is_off_hours():
+    from pusula.satican_arama import off_hours
+
+    assert off_hours(datetime(2027, 1, 1, 12, 0, tzinfo=TZ))  # Yılbaşı, cuma
+    assert not off_hours(datetime(2027, 1, 4, 12, 0, tzinfo=TZ))  # pazartesi
