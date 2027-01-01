@@ -17,6 +17,7 @@ from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from pusula.config import get_org_id
+from pusula.panel_ciro import PUBLIC_HOLIDAYS
 from pusula.panel_data import _meeting_duration_min_sql, connect
 from pusula.temas import (
     duration_sec,
@@ -92,8 +93,9 @@ class Span:
 
 
 def shift_bounds(day: date) -> tuple[datetime, datetime] | None:
+    """Mesai başı/sonu; pazar ve resmi tatilde None (şerit, kayıp, beklenen yok)."""
     end_hour = _SHIFT_END_HOUR.get(day.weekday())
-    if end_hour is None:
+    if end_hour is None or day in PUBLIC_HOLIDAYS:
         return None
     return (
         datetime.combine(day, time(SHIFT_START_HOUR), tzinfo=TZ),

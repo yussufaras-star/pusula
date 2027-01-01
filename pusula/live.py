@@ -203,7 +203,8 @@ def build_live(
         hist_hours = history.get(rep_id, {})
         today = finish(combine(today_hours.values()))
         leave = rep_id in on_leave
-        expected = finish(combine([]) if leave else baseline_until(hist_hours, cutoff))
+        # Tatil/pazar: mesai yok, beklenen de yok (geçmiş cumalar tatil cumasına taşınmaz).
+        expected = finish(combine([]) if leave or not bounds else baseline_until(hist_hours, cutoff))
         act = activity.get(rep_id, {})
         busy_now = bool(act.get("in_meeting") or act.get("in_call"))
         windows = excused.get(rep_id, [])
@@ -277,7 +278,7 @@ def build_live(
     )
     team_expected = finish(
         combine(
-            baseline_until(history.get(rep_id, {}), cutoff) for rep_id, _ in working
+            baseline_until(history.get(rep_id, {}), cutoff) for rep_id, _ in working if bounds
         ),
         n_reps=n,
     )
