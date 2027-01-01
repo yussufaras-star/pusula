@@ -205,6 +205,7 @@ function RoadmapCard({ roadmap, refresh }: { roadmap: Roadmap; refresh: () => vo
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const current = roadmap.stages.find((s) => s.durum === "suruyor");
+  const live = roadmap.stages.find((s) => s.key === "canli");
 
   const toggle = async (s: Stage) => {
     setBusy(true);
@@ -224,7 +225,9 @@ function RoadmapCard({ roadmap, refresh }: { roadmap: Roadmap; refresh: () => vo
       <div className="card-head">
         <h2>Canlıya giden yol · {roadmap.done}/{roadmap.total}</h2>
         <span className="hint">
-          ilk canlı görüşme {dayLabel(roadmap.hedef)} · {roadmap.kalan_gun > 0 ? `${roadmap.kalan_gun} gün kaldı` : "bugün"} · telefon Verimor'dan
+          {live?.bitti
+            ? `canlıda · ilk canlı görüşme ${dayLabel(live.bitti)} · telefon Verimor'dan`
+            : `ilk canlı görüşme ${dayLabel(roadmap.hedef)} · ${roadmap.kalan_gun > 0 ? `${roadmap.kalan_gun} gün kaldı` : "bugün"} · telefon Verimor'dan`}
         </span>
         <button className="btn sm" onClick={() => setOpen(!open)}>{open ? "Kapat" : "Ayrıntı"}</button>
       </div>

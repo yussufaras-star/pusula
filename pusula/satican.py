@@ -806,6 +806,8 @@ def blind_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
     out["isabet"] = round(sum(r["guess"] == r["kind"] for r in guessed) / len(guessed), 2) if guessed else None
     # 10+ tahminde isabet %60 ve altıysa yapay zekâ ayırt edilemiyor sayılır (yazı tura %50).
     out["ayirt_edilemiyor"] = len(guessed) >= 10 and out["isabet"] <= 0.6
+    stamps = [r["rated_at"] for r in rated if r.get("rated_at")]
+    out["son"] = max(stamps).astimezone(TZ).date() if stamps else None
     return out
 
 
@@ -901,7 +903,8 @@ VOICE: dict[str, Any] = {
 
 # --- yol haritası --------------------------------------------------------------------------
 
-# Sıra önemli: ilk bitmemiş aşama "sürüyor" sayılır. "bitti" kodda sabit olan, sayfa kurulmadan önce biten aşamadır.
+# Sıra önemli: ilk bitmemiş aşama "sürüyor" sayılır. "bitti" kodda sabit olan (PR tarihiyle) biten aşamadır;
+# "kanit" olan aşama arama kuyruğundaki ilk gerçek kayıtla kendiliğinden biter (roadmap_evidence).
 ROADMAP: list[dict[str, Any]] = [
     {"key": "altyapi", "ad": "Altyapı", "sahip": "Claude", "hedef": date(2026, 12, 14), "bitti": date(2026, 12, 14),
      "detay": "SatıCan sayfası, beyin, antrenman ve karne Pusula'da (#403)."},
@@ -913,18 +916,18 @@ ROADMAP: list[dict[str, Any]] = [
      "detay": "En az 10 kesit puanlanır; 'bu kişiden alır mıydım' puanı temsilciden düşük değilse biter."},
     {"key": "ses", "ad": "Ses", "sahip": "Yusuf + Claude", "hedef": date(2026, 12, 21),
      "detay": "ElevenLabs'te Yusuf'un sesi klonlanır (2 dk kayıt); Türkçe telaffuz ve tonlama denenir, Yusuf seçer (VOICE)."},
-    {"key": "konusma", "ad": "Sesli konuşma", "sahip": "Claude", "hedef": date(2026, 12, 23),
-     "detay": "ElevenLabs ses ajanı SatıCan'ın beyniyle kurulur; tarayıcıdan sesli deneme, cevap gecikmesi 1 sn altında."},
-    {"key": "verimor", "ad": "Verimor hattı", "sahip": "Yusuf + Claude", "hedef": date(2026, 12, 25),
-     "detay": "Verimor'da SatıCan'a dahili ve SIP hattı açılır, ses ajanına bağlanır; iç numaradan arama gelir ve gider."},
-    {"key": "aktarma", "ad": "CRM ve aktarma", "sahip": "Claude", "hedef": date(2026, 12, 28),
-     "detay": "Görüşme Zoho'ya düşer, kaydı SONAR-41'le puanlanır; satışa hazır müşteri seçtiği saatte ekibe aktarılır, özet Cliq'e gider."},
-    {"key": "prova", "ad": "Ekip provası", "sahip": "Ekip", "hedef": date(2026, 12, 30),
-     "detay": "Temsilciler müşteri rolünde 10 telefon görüşmesi yapar; SONAR-41 ortalaması temsilcilerden düşük değil."},
-    {"key": "onay", "ad": "Yasal ve onay", "sahip": "Yusuf", "hedef": date(2026, 12, 31),
-     "detay": "Açılışta 'yapay zekâyım' ve kayıt bilgisi, KVKK aydınlatma metni; Yusuf canlıya çıkış onayını verir."},
-    {"key": "canli", "ad": "İlk canlı görüşme", "sahip": "SatıCan", "hedef": date(2027, 1, 1),
-     "detay": "SatıCan gerçek bir müşteriyle telefonda konuşur; ilk gün her görüşme dinlenir."},
+    {"key": "konusma", "ad": "Sesli konuşma", "sahip": "Claude", "hedef": date(2026, 12, 23), "bitti": date(2026, 12, 19),
+     "detay": "ElevenLabs ses ajanı SatıCan'ın beyniyle kurulur; tarayıcıdan sesli deneme (#455, #456)."},
+    {"key": "verimor", "ad": "Verimor hattı", "sahip": "Yusuf + Claude", "hedef": date(2026, 12, 25), "kanit": True,
+     "detay": "Verimor SIP hattı ses ajanına bağlı; hat üzerinden ilk arama yapılınca biter."},
+    {"key": "aktarma", "ad": "CRM ve aktarma", "sahip": "Claude", "hedef": date(2026, 12, 28), "bitti": date(2026, 12, 29),
+     "detay": "Görüşme Zoho'ya arama kaydı, özet not ve Lead Status olarak düşer, SONAR-41'le puanlanır, özet Cliq'e gider (#522)."},
+    {"key": "prova", "ad": "Ekip provası", "sahip": "Ekip", "hedef": date(2026, 12, 30), "kanit": True,
+     "detay": "SatıCan ekibi panelden telefonla arar (ekip denemesi); ekiple 10 görüşme tamamlanınca biter."},
+    {"key": "onay", "ad": "Yasal ve onay", "sahip": "Yusuf", "hedef": date(2026, 12, 31), "kanit": True,
+     "detay": "Açılışta 'Rexven'in yapay zekâ asistanıyım' (#546); ilk gerçek müşteri araması gönderilince onay verilmiş sayılır."},
+    {"key": "canli", "ad": "İlk canlı görüşme", "sahip": "SatıCan", "hedef": date(2027, 1, 1), "kanit": True,
+     "detay": "SatıCan gerçek bir müşteriyle telefonda konuşur (açılan ilk arama); ulaşılan her görüşme Cliq'e düşer."},
 ]
 ROADMAP_KEYS = {s["key"] for s in ROADMAP}
 
@@ -935,13 +938,23 @@ def blind_passed(summary: dict[str, Any]) -> bool:
     return summary["rated"] >= 10 and s is not None and t is not None and s >= t
 
 
-def roadmap(done: dict[str, date], blind: dict[str, Any], today: date) -> dict[str, Any]:
-    """Aşamaların durumu (saf): bitti / suruyor (ilk bitmemiş) / bekliyor; hedefi geçen bitmemiş aşama gecikmiş."""
-    stages, current = [], None
+def roadmap(done: dict[str, date], blind: dict[str, Any], today: date,
+            evidence: dict[str, date] | None = None) -> dict[str, Any]:
+    """Aşamaların durumu (saf): bitti / suruyor (ilk bitmemiş) / bekliyor; hedefi geçen bitmemiş aşama gecikmiş.
+    Sonraki bir aşama bittiyse öncekiler de bitmiş sayılır (canlı arama varsa hat da, ses de vardır)."""
+    evidence = evidence or {}
+    whens: list[date | None] = []
     for s in ROADMAP:
-        when = done.get(s["key"]) or s.get("bitti")
+        fixed = s.get("bitti") if s.get("bitti") and s["bitti"] <= today else None
+        when = done.get(s["key"]) or fixed or (evidence.get(s["key"]) if s.get("kanit") else None)
         if when is None and s.get("oto") and blind_passed(blind):
-            when = today
+            when = blind.get("son") or today
+        whens.append(when)
+    for i in range(len(whens) - 2, -1, -1):
+        if whens[i] is None and whens[i + 1] is not None:
+            whens[i] = whens[i + 1]
+    stages, current = [], None
+    for s, when in zip(ROADMAP, whens):
         if when is not None:
             status = "bitti"
         elif current is None:
@@ -950,7 +963,7 @@ def roadmap(done: dict[str, date], blind: dict[str, Any], today: date) -> dict[s
             status = "bekliyor"
         stages.append({
             "key": s["key"], "ad": s["ad"], "detay": s["detay"], "sahip": s["sahip"], "hedef": s["hedef"].isoformat(),
-            "durum": status, "bitti": when.isoformat() if when else None, "oto": bool(s.get("oto")),
+            "durum": status, "bitti": when.isoformat() if when else None, "oto": bool(s.get("oto") or s.get("kanit")),
             "elle": s["key"] in done, "gecikti": when is None and s["hedef"] < today,
         })
     n = sum(st["durum"] == "bitti" for st in stages)
@@ -958,11 +971,35 @@ def roadmap(done: dict[str, date], blind: dict[str, Any], today: date) -> dict[s
             "hedef": ROADMAP[-1]["hedef"].isoformat(), "kalan_gun": (ROADMAP[-1]["hedef"] - today).days}
 
 
+def roadmap_evidence(conn: Any) -> dict[str, date]:
+    """Arama kuyruğundan aşama kanıtları: hattan ilk arama, ekiple 10. görüşme, ilk gerçek müşteri araması ve
+    açılan ilk gerçek görüşme. Ekip denemeleri created_by 'ekip:' ile ayrılır."""
+    try:
+        row = conn.execute(
+            """WITH a AS (SELECT durum, coalesce(created_by, '') LIKE 'ekip:%%' AS ekip,
+                                 (coalesce(planlanan, created_at) AT TIME ZONE 'Europe/Istanbul')::date AS gun,
+                                 row_number() OVER (PARTITION BY coalesce(created_by, '') LIKE 'ekip:%%', durum = 'arandi'
+                                                    ORDER BY coalesce(planlanan, created_at)) AS sira
+                          FROM satican_arama WHERE org_id = %s)
+               SELECT min(gun) FILTER (WHERE durum IN ('arandi', 'ulasilamadi')),
+                      min(gun) FILTER (WHERE ekip AND durum = 'arandi' AND sira = 10),
+                      min(gun) FILTER (WHERE NOT ekip AND durum IN ('gonderildi', 'arandi', 'ulasilamadi')),
+                      min(gun) FILTER (WHERE NOT ekip AND durum = 'arandi')
+               FROM a""",
+            (get_org_id(),),
+        ).fetchone()
+    except Exception:  # noqa: BLE001 — arama tablosu yoksa harita yine açılır
+        conn.rollback()
+        return {}
+    return {k: v for k, v in zip(("verimor", "prova", "onay", "canli"), row or ()) if v}
+
+
 def load_roadmap() -> dict[str, Any]:
     with connect() as conn:
         _ensure(conn)
         done = dict(conn.execute("SELECT key, done_at FROM satican_roadmap WHERE org_id = %s", (get_org_id(),)).fetchall())
-    return roadmap(done, blind_summary(load_blind()), datetime.now(TZ).date())
+        evidence = roadmap_evidence(conn)
+    return roadmap(done, blind_summary(load_blind()), datetime.now(TZ).date(), evidence)
 
 
 def set_stage(key: str, done: bool, by: str) -> None:
