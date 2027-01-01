@@ -262,13 +262,13 @@ def add_rule(now: datetime | None = None) -> dict[str, int]:
 
 def _opening(row: dict[str, Any], at: datetime, address: str = "") -> str:
     """Kural: ücretsiz eğitim açılışı; etiket ve elle: yöneticinin yazdığı arama nedeni. Hitap selamın ardından."""
-    from pusula.satican_ses import greeting, opening
+    from pusula.satican_ses import opening, salutation
 
     if row["kaynak"] == "kural":
         return opening("giden", at, address)
     reason = (row.get("neden") or "").strip()
     reason = f"{reason.rstrip('.')}. " if reason else ""
-    selam = " ".join(filter(None, [greeting(at), address]))
+    selam = salutation(at, address)
     return (f"{selam}, ben Can, Rexven'den arıyorum. {reason}Baştan söyleyeyim, ben bir yapay zekâyım; "
             "Rexven'i ve e-ticareti çok iyi biliyorum. Şu an e-ticarette ne durumdasınız?")
 

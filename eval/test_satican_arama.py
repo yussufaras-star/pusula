@@ -245,3 +245,13 @@ def test_dispatch_waits_for_call_window_and_state_from_conversation(monkeypatch)
     assert sa.call_state(answered) == "arandi"
     assert sa.call_state({"status": "failed", "metadata": {"call_duration_secs": 0}}) == "ulasilamadi"
     assert sa.call_state({"status": "in-progress", "metadata": {}}) is None
+
+
+def test_new_year_wish_only_on_january_first():
+    from pusula.satican_arama import _opening
+
+    first = datetime(2027, 1, 1, 14, 0, tzinfo=TZ)
+    assert _opening({"kaynak": "elle", "neden": ""}, first, "Deniz Bey").startswith(
+        "İyi günler Deniz Bey, yeni yılınız kutlu olsun, ben Can")
+    assert _opening({"kaynak": "kural"}, first).startswith("İyi günler, yeni yılınız kutlu olsun, ben Can")
+    assert "yeni yıl" not in _opening({"kaynak": "kural"}, datetime(2027, 1, 2, 14, 0, tzinfo=TZ))
