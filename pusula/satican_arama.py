@@ -70,10 +70,12 @@ def enabled() -> bool:
 
 
 def off_hours(at: datetime) -> bool:
-    """Saf: mesai dışı mı (hafta içi 09-18, cumartesi 09-15, pazar kapalı; İstanbul saati)."""
+    """Saf: mesai dışı mı (hafta içi 09-18, cumartesi 09-15, pazar ve TR resmi tatil kapalı; İstanbul saati)."""
+    from pusula import tatiller
+
     local = at.astimezone(TZ)
     day, clock = local.weekday(), local.time()
-    if day == 6:
+    if day == 6 or tatiller.closed(local.date(), "tr"):
         return True
     end = time(15) if day == 5 else time(18)
     return not (time(9) <= clock < end)
