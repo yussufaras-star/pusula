@@ -46,16 +46,6 @@ const QUEUE_LABEL: Record<QueueStatus, [string, string]> = {
   hata: ["Hata", "critical"],
 };
 
-interface TeamMember {
-  eposta: string;
-  ad: string;
-  birim: string | null;
-  hitap: string | null;
-  telefon: string | null;
-  lead_id: string | null;
-  son_arama: string | null;
-}
-
 const AUDIO = "/api/satican-arama/kayit";
 
 /** Görüşme kaydını dinleme düğmesi; oynatıcı yalnız açılınca yüklenir. */
@@ -100,134 +90,11 @@ export function SatiCanCallsPage() {
       <div className="page-head">
         <div>
           <h1>Aramalar</h1>
-          <div className="sub">SatıCan'ın giden aramaları · ekip denemesi, ücretsiz eğitim kuralı, Lead Status ve etiketle toplu arama</div>
+          <div className="sub">SatıCan'ın giden aramaları · ücretsiz eğitim kuralı, Lead Status ve etiketle toplu arama</div>
         </div>
       </div>
-      <TeamTrial />
       <CallQueue />
     </>
-  );
-}
-
-/** Ekip denemesi: ekipten birini SatıCan'a hemen aratır; numaralar Zoho People'dan. */
-function TeamTrial() {
-  const { data, error, refresh } = usePolling<{ ekip: TeamMember[] }>("/api/satican-arama/ekip", 120_000);
-  const [reason, setReason] = useState("");
-  const [kind, setKind] = useState<"satis" | "tanisma">("satis");
-  // Aynı anda birden çok kişi aranabilir; yalnız arama isteği giden satır bekler.
-  const [busy, setBusy] = useState<Set<string>>(new Set());
-  const [editing, setEditing] = useState<string | null>(null);
-  const [phone, setPhone] = useState("");
-  const [note, setNote] = useState<string | null>(null);
-
-  async function call(m: TeamMember) {
-    setBusy((b) => new Set(b).add(m.eposta));
-    setNote(null);
-    try {
-      await api("/api/satican-arama/ekip/ara", { method: "POST", body: JSON.stringify({ eposta: m.eposta, neden: reason, tur: kind }) });
-      setNote(
-        kind === "tanisma"
-          ? `SatıCan ${m.ad} kişisini hayırlı olsun demek için arıyor.`
-          : `SatıCan ${m.ad} kişisini arıyor. Görüşme bitince Gelişim > Karne'de puanlanır.`,
-      );
-      refresh();
-    } catch (err) {
-      setNote(err instanceof ApiError ? err.message : "Arama başlamadı");
-    } finally {
-      setBusy((b) => {
-        const next = new Set(b);
-        next.delete(m.eposta);
-        return next;
-      });
-    }
-  }
-
-  async function savePhone(m: TeamMember) {
-    try {
-      await api("/api/satican-arama/ekip/numara", { method: "POST", body: JSON.stringify({ eposta: m.eposta, telefon: phone }) });
-      setEditing(null);
-      refresh();
-    } catch (err) {
-      setNote(err instanceof ApiError ? err.message : "Numara kaydedilemedi");
-    }
-  }
-
-  if (error) return <div className="banner">{error.message}</div>;
-  if (!data) return null;
-  return (
-    <section className="card">
-      <div className="card-head">
-        <h2>Ekip denemesi</h2>
-      </div>
-      <div className="card-body">
-        <p className="muted">
-          Ekipten birini seç, SatıCan hemen telefonla arasın; aranan kişi müşteri rolüne girer. Hat kapalıyken de çalışır, yalnız ekibi arar.
-          Her kişi Zoho'da "SatıCan deneme" etiketli aday olarak durur; Zoho'ya not ve geri arama yazılmaz.
-        </p>
-        <div className="sc-queue-form sc-team-form">
-          <select className="f-input" value={kind} onChange={(e) => setKind(e.target.value as "satis" | "tanisma")} aria-label="Arama türü">
-            <option value="satis">Satış denemesi: kişi müşteri rolünde</option>
-            <option value="tanisma">Tanışma: SatıCan ekibe katıldığını duyurur</option>
-          </select>
-          <input
-            disabled={kind === "tanisma"}
-            className="f-input"
-            value={reason}
-            maxLength={200}
-            placeholder="Arama nedeni (boşsa ücretsiz eğitim açılışı): ör. Geçen ay Amazon e-kitabımızı indirmiştiniz."
-            onChange={(e) => setReason(e.target.value)}
-          />
-        </div>
-        {note ? <div className="banner">{note}</div> : null}
-        <div className="table-wrap">
-          <table className="board">
-            <thead>
-              <tr>
-                <th>Kişi</th>
-                <th>Birim</th>
-                <th>Numara</th>
-                <th>Son deneme</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {data.ekip.map((m) => (
-                <tr key={m.eposta}>
-                  <td>{m.ad}</td>
-                  <td className="muted">{m.birim ?? "-"}</td>
-                  <td>
-                    {editing === m.eposta ? (
-                      <span className="sc-team-phone">
-                        <input className="f-input" value={phone} placeholder="05xx xxx xx xx" onChange={(e) => setPhone(e.target.value)} />
-                        <button className="btn sm" onClick={() => savePhone(m)}>
-                          Kaydet
-                        </button>
-                      </span>
-                    ) : (
-                      <button
-                        className="btn sm"
-                        onClick={() => {
-                          setEditing(m.eposta);
-                          setPhone("");
-                        }}
-                      >
-                        {m.telefon ? `•••• ${m.telefon.slice(-4)}` : "Numara ekle"}
-                      </button>
-                    )}
-                  </td>
-                  <td>{m.son_arama ? when(m.son_arama) : "-"}</td>
-                  <td>
-                    <button className="btn sm primary" disabled={!m.telefon || busy.has(m.eposta)} onClick={() => call(m)}>
-                      {busy.has(m.eposta) ? "Aranıyor…" : "Ara"}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
   );
 }
 
