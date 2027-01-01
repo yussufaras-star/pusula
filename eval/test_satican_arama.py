@@ -270,3 +270,10 @@ def test_openings_introduce_ai_assistant_and_success_notice():
                            code="dusunecek", summary="Eşiyle konuşacak.", link="https://k", zoho=None)
     assert text.splitlines() == ["SatıCan giden görüşme: Ece Kaya (0555 000 00 00) · 11:00 · 3:05",
                                  "Sonuç: Düşünecek", "Özet: Eşiyle konuşacak.", "[Kaydı dinle](https://k)"]
+
+
+def test_dial_failure_counts_as_unreached():
+    assert sa.dial_failed("dial failed with 486 Busy Here (SIP 486)")
+    assert sa.dial_failed("Dial failed with 480 Temporarily Unavailable (SIP 480)")
+    assert not sa.dial_failed("batch_calling_agreement_required")
+    assert not sa.dial_failed(None)
