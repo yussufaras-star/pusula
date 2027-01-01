@@ -255,3 +255,18 @@ def test_new_year_wish_only_on_january_first():
         "İyi günler Deniz Bey, yeni yılınız kutlu olsun, ben Can")
     assert _opening({"kaynak": "kural"}, first).startswith("İyi günler, yeni yılınız kutlu olsun, ben Can")
     assert "yeni yıl" not in _opening({"kaynak": "kural"}, datetime(2027, 1, 2, 14, 0, tzinfo=TZ))
+
+
+def test_openings_introduce_ai_assistant_and_success_notice():
+    from pusula import satican_sonrasi as ss
+    from pusula.satican_arama import _opening
+
+    at = datetime(2027, 1, 2, 11, 0, tzinfo=TZ)
+    rule = _opening({"kaynak": "kural"}, at, "Deniz Bey")
+    assert rule.startswith("İyi günler Deniz Bey, ben Can, Rexven'in yapay zekâ asistanıyım.") and "tanımak" in rule
+    manual = _opening({"kaynak": "elle", "neden": "Geçen hafta size ulaşamadık"}, at)
+    assert "asistanıyım. Geçen hafta size ulaşamadık. Size en uygun" in manual
+    text = ss.success_text(who="Ece Kaya", phone="0555 000 00 00", at=at, direction="outbound", seconds=185,
+                           code="dusunecek", summary="Eşiyle konuşacak.", link="https://k", zoho=None)
+    assert text.splitlines() == ["SatıCan giden görüşme: Ece Kaya (0555 000 00 00) · 11:00 · 3:05",
+                                 "Sonuç: Düşünecek", "Özet: Eşiyle konuşacak.", "[Kaydı dinle](https://k)"]
