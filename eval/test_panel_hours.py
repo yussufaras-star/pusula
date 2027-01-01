@@ -83,15 +83,17 @@ def test_per_person_divides_counts_keeps_rates() -> None:
 
 
 def test_prior_year_same_month_detects_pair() -> None:
+    # Fonksiyon "bu yıl"ı bugünden alır; yıl dönünce kırılmasın.
+    y = datetime.now(_TZ).year
     rows = [
-        {"ay": date(2025, 3, 1), "adet": 2},
-        {"ay": date(2026, 3, 1), "adet": 5},
-        {"ay": date(2026, 4, 1), "adet": 1},
+        {"ay": date(y - 1, 3, 1), "adet": 2},
+        {"ay": date(y, 3, 1), "adet": 5},
+        {"ay": date(y, 4, 1), "adet": 1},
     ]
     assert has_prior_year_same_month(rows) is True
-    only_this = [{"ay": date(2026, 1, 1), "adet": 3}]
+    only_this = [{"ay": date(y, 1, 1), "adet": 3}]
     assert has_prior_year_same_month(only_this) is False
-    only_last = [{"ay": date(2025, 6, 1), "adet": 3}]
+    only_last = [{"ay": date(y - 1, 6, 1), "adet": 3}]
     assert has_prior_year_same_month(only_last) is False
 
 
