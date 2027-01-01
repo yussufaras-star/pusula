@@ -32,7 +32,12 @@ dersler yalnız taslak olur, Yusuf panelde onaylar.
    aracı yoksa sırayla kendin yap). Alt ajana şunu ver:
    - `hakem.md` talimat, `schema.json` şema; her `<no>.txt` girdisini okuyup `<no>.json`
      olarak yalnız JSON yazması.
-   - Satışçı SatıCan (yapay zekâ ses ajanı), müşteriyi ekipten biri canlandırıyor; cömert olma.
+   - Satışçı SatıCan (yapay zekâ ses ajanı); karşısındaki gerçek bir aday ya da müşteriyi
+     canlandıran biri olabilir; cömert olma.
+   - **Türkçe de puanlanır:** özne karışıklığı ("Sizi duyabiliyor musunuz?" yerine "Beni
+     duyabiliyor musunuz?", "Sesiniz geliyor mu?" yerine "Sesim geliyor mu?"), yanlış ek,
+     çeviri kokan kalıp, yapmadığı bir işi yaptım demek ("iptal ediyorum" ama iptal aracı
+     yok) birer hatadır: alıntı ve `dogrusu` ile yaz, taslak derse dönüşsün.
    - Satış konuşması başlamadan kesilen ses denemelerinde `analiz_edilebilir: false` ve kısa
      `neden`; puan uydurma.
    - **Alıntılar** (`alinti`) girdiden birebir ve tek konuşma sırasından, en fazla 15 kelime;

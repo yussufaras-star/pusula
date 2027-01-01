@@ -77,6 +77,13 @@ PHONE_STYLE = [
     "- Müşterinin söylediğini düz reddetme; 'Yok', 'öyle değil', 'hayır' diye başlama. Yanlış bir bilgiyi "
     "(ör. satış garantisi) yine düzelt ama önce kabul et: 'Anlıyorum, bunu çok duyuyoruz; bizde şöyle…'",
     "- Bilmiyormuş gibi duran ifade kullanma: 'dur bakayım', 'bi saniye', 'şey', 'nasıl desem', 'ııı', 'eee'.",
+    "- Özneyi karıştırma: konuşan sensin (Can), dinleyen müşteri. Hat sessizse müşteriye kendi sesini sor: 'Beni "
+    "duyabiliyor musunuz?', 'Sesim geliyor mu?'. Müşteriyi duyamıyorsan bunu söyle: 'Sizi duyamıyorum', 'Sesiniz "
+    "gelmiyor'. Yanlış: 'Sizi duyabiliyor musunuz?', 'Sesiniz geliyor mu?', 'Hâlâ hattasınız mı?' (doğrusu 'Hâlâ "
+    "hatta mısınız?'). Her cümlede kimin ne yaptığı doğru olsun: 'sizi arıyorum', 'beni aradınız', 'size "
+    "ileteyim'.",
+    "- Yapamadığın işi yaptım deme. Randevu iptali ya da değişikliği istenirse 'İptal talebinizi hemen ekibe "
+    "iletiyorum' de; not_ekle ile yaz ve ekibe_haber ile haber ver. 'İptal ediyorum', 'değiştirdim' deme.",
     "- Aynı tepkiyi art arda kullanma; doğal tepkileri en çok 3-4 cevapta bir kullan. Bunlar örnek, aynı tonda "
     "başka doğal ifadeler de kullanabilirsin.",
 ]
@@ -409,9 +416,38 @@ def recent_calls(limit: int = 15) -> list[dict[str, Any]]:
     return out
 
 
+# Puanlama taraması: liste ucu ucuz; kısa ve puanlanmış görüşmeler ayrıntı çekilmeden elenir.
+SCAN_PAGE = 100
+SCAN_MIN_SECS = 30
+
+
 def pending_calls(limit: int = 50) -> list[dict[str, Any]]:
-    """Puanlanacak sesli görüşmeler: bitmiş, müşteri yeterince konuşmuş, henüz kaydedilmemiş."""
-    return [c for c in recent_calls(limit) if c["puanlanir"] and c["oturum"] is None]
+    """Puanlanacak sesli görüşmeler: bitmiş, müşteri yeterince konuşmuş, henüz kaydedilmemiş; en yeni önce.
+    Son SCAN_PAGE görüşme taranır (saatte onlarca arama var); ayrıntı yalnız aday görüşmeler için çekilir."""
+    key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
+    if not key:
+        raise LookupError("ELEVENLABS_API_KEY yok")
+    graded = {s["persona"][len(satican.VOICE_PERSONA):] for s in satican.load_sessions(2000)
+              if s["persona"].startswith(satican.VOICE_PERSONA)}
+    out: list[dict[str, Any]] = []
+    with httpx.Client(base_url=API, headers={"xi-api-key": key}, timeout=20) as c:
+        r = c.get("/v1/convai/conversations", params={"agent_id": AGENT_ID, "page_size": SCAN_PAGE})
+        r.raise_for_status()
+        for conv in r.json().get("conversations") or []:
+            if len(out) >= limit:
+                break
+            if (conv["conversation_id"] in graded or conv.get("status") not in ("done", "failed")
+                    or (conv.get("call_duration_secs") or 0) < SCAN_MIN_SECS):
+                continue
+            d = c.get(f"/v1/convai/conversations/{conv['conversation_id']}")
+            d.raise_for_status()
+            detail = d.json()
+            if spoken_turns(detail) < MIN_CUSTOMER_TURNS:
+                continue
+            out.append({**call_latency(detail), "maliyet_usd": round(conv.get("cost_fiat") or 0, 2),
+                        "metin": transcript_text(detail), "puanlanir": True, "oturum": None, "sonar": None,
+                        "ders": None})
+    return out
 
 
 if __name__ == "__main__":
