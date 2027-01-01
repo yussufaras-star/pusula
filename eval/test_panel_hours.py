@@ -83,8 +83,8 @@ def test_per_person_divides_counts_keeps_rates() -> None:
 
 
 def test_prior_year_same_month_detects_pair() -> None:
-    # Fonksiyon "bu yıl"ı bugünden alır; yıl dönünce kırılmasın.
-    y = datetime.now(_TZ).year
+    # "Bu yıl" saate bağlı: yıl dönünce kırılmasın diye yıllar bugünden.
+    y = date.today().year
     rows = [
         {"ay": date(y - 1, 3, 1), "adet": 2},
         {"ay": date(y, 3, 1), "adet": 5},
