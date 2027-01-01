@@ -280,6 +280,30 @@ def _agent_override(row: dict[str, Any], at: datetime, address: str, base_prompt
     return agent
 
 
+# Kural adayı yalnız temsilci dokunmamışken aranır (Lead Status henüz ilk hâlinde).
+UNTOUCHED_STATUSES = {"-None-", "Yeni Müşteri Adayı"}
+
+
+def _stale(conn: Any, rows: list[dict[str, Any]], now: datetime) -> list[int]:
+    """Gönderimden hemen önce artık aranmaması gerekenler: Lead Status aranmaz oldu; kuralda ayrıca pencere geçti,
+    temsilci aradı ya da Lead Status ilerledi (kuyrukta beklerken ekip devreye girmiş)."""
+    found = conn.execute(
+        """
+        SELECT a.id FROM satican_arama a
+        LEFT JOIN leads l ON l.org_id = a.org_id AND l.lead_id = a.lead_id
+        WHERE a.id = ANY(%s) AND (
+          l.status = ANY(%s)
+          OR (a.kaynak = 'kural' AND (
+                a.created_at < %s
+                OR (l.status IS NOT NULL AND NOT l.status = ANY(%s))
+                OR EXISTS (SELECT 1 FROM events e WHERE e.thread_id = l.thread_id AND e.channel = 'call'
+                           AND e.direction = 'outbound' AND e.occurred_at >= l.created_at))))
+        """,
+        ([r["id"] for r in rows], sorted(SKIP_STATUSES), now - RULE_LOOKBACK, sorted(UNTOUCHED_STATUSES)),
+    ).fetchall()
+    return [row[0] for row in found]
+
+
 def dispatch(now: datetime | None = None) -> dict[str, Any]:
     """Bekleyenleri ElevenLabs toplu aramasına planlı saatle gönderir; hat kapalıysa hiçbir şey yapmaz."""
     if not enabled():
@@ -298,8 +322,14 @@ def dispatch(now: datetime | None = None) -> dict[str, Any]:
             "SELECT * FROM satican_arama WHERE org_id = %s AND durum = 'bekliyor' ORDER BY created_at LIMIT %s",
             (get_org_id(), BATCH_MAX),
         ).fetchall()
+        stale = _stale(conn, rows, now or datetime.now(TZ)) if rows else []
+        if stale:
+            conn.execute("UPDATE satican_arama SET durum = 'iptal', hata = %s, updated_at = now() WHERE id = ANY(%s)",
+                         ("Beklerken ekip devreye girdi ya da aranmaz oldu", stale))
+            conn.commit()
+            rows = [r for r in rows if r["id"] not in stale]
         if not rows:
-            return {"gonderilen": 0}
+            return {"gonderilen": 0, "iptal": len(stale)}
         names = {r["id"]: address(r.get("ad")) for r in rows}
         base = live_prompt() if any(names.values()) else ""
         body = {
