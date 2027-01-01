@@ -296,7 +296,7 @@ def test_voice_agent_prompt_and_config():
     assert conv["agent"]["first_message"].startswith("Merhaba, burası Rexven") and "{" not in conv["agent"]["first_message"]
     assert conv["agent"]["prompt"]["timezone"] == "Europe/Istanbul"
     assert cfg["platform_settings"]["overrides"]["conversation_config_override"]["agent"] == {"first_message": True, "prompt": {"prompt": True}}
-    assert all("yapay zekâyım" in v for v in satican_ses.OPENINGS.values())
+    assert all("yapay zekâ asistanıyım" in v and "Baştan" not in v for v in satican_ses.OPENINGS.values())
     # Yalnız ElevenLabs sistem değişkenleri: eksik değişkenli görüşme hiç açılmaz.
     assert set(re.findall(r"{{(\w+)}}", prompt)) == {"system__time", "system__caller_id", "system__called_number"} and "Gelen arama" in prompt
     with pytest.raises(ValueError):
@@ -377,9 +377,9 @@ def test_opening_greets_by_istanbul_hour():
     from pusula.metrics import TZ
 
     at = lambda h: datetime(2026, 12, 22, h, 30, tzinfo=TZ)
-    assert satican_ses.opening("gelen", at(9)).startswith("Günaydın, burası Rexven, ben Can.")
+    assert satican_ses.opening("gelen", at(9)).startswith("Günaydın, burası Rexven, ben Can, yapay zekâ asistanıyım.")
     assert satican_ses.opening("gelen", at(14)).startswith("İyi günler, burası Rexven")
-    assert satican_ses.opening("giden", at(20)).startswith("İyi akşamlar, ben Can, Rexven'den arıyorum.")
+    assert satican_ses.opening("giden", at(20)).startswith("İyi akşamlar, ben Can, Rexven'in yapay zekâ asistanıyım.")
     assert satican_ses.greeting(at(2)) == "İyi akşamlar"
 
 

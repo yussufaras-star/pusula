@@ -88,12 +88,12 @@ FILLERS = ["Hı hı.", "Tamam.", "Anladım.", "Evet evet."]
 # Açılış sabit olarak gelen aramanınki: telefondan düşen arama bir şey taşımaz ve ElevenLabs eksik değişkenli
 # görüşmeyi hiç açmaz. Giden aramayı biz başlatırız, açılışı görüşme başında üzerine yazarız (first_message override).
 # {selam} görüşme başında saate göre dolar; ajanın kendi (sabit) açılışında saatsiz "Merhaba" kalır.
+# Yapay zekâ olduğu tanıtımın içinde söylenir (itiraf gibi değil); giden soru eğitimi izlemeyene de uyar (Yusuf, 1 Oca).
 OPENINGS = {
-    "gelen": ("{selam}, burası Rexven, ben Can. Baştan söyleyeyim, ben bir yapay zekâyım; Rexven'i ve e-ticareti "
-              "çok iyi biliyorum. Buyurun, sizi dinliyorum."),
-    "giden": ("{selam}, ben Can, Rexven'den arıyorum. Ücretsiz Etsy eğitimimize kaydolmuşsunuz. Baştan söyleyeyim, "
-              "ben bir yapay zekâyım; Rexven'i ve e-ticareti çok iyi biliyorum. Şu ana kadar izlediklerinizden en çok "
-              "hangisi ilginizi çekti?"),
+    "gelen": "{selam}, burası Rexven, ben Can, yapay zekâ asistanıyım. Size nasıl yardımcı olabilirim?",
+    "giden": ("{selam}, ben Can, Rexven'in yapay zekâ asistanıyım. Ücretsiz Etsy eğitimimize kaydolmuşsunuz; size en "
+              "uygun yolu gösterebilmek için sizi biraz tanımak istedim. E-ticarete yeni mi başlıyorsunuz, yoksa satış "
+              "yapıyor musunuz?"),
 }
 DEFAULT_DIRECTION = "gelen"
 

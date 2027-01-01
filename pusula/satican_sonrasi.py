@@ -9,6 +9,8 @@ onları tamamlar (Yusuf, 29 Ara):
    da zaten ulaşılamadıyken ilerler; ilerlemiş bir adayın durumunu geri çekmez.
 4. Sıcak sonuçta (randevu, satış fırsatı) kaydın sorumlusuna Cliq; SatıCan görüşmede
    ekibe_haber çağırdıysa ikinci mesaj gitmez.
+5. Ulaşılan her görüşmede yöneticiye Cliq: kim, süre, sonuç, özet, kayıt (Yusuf, 1 Oca).
+   Zoho'ya yazma kapalı ya da kayıt yokken de gider; ulaşılamayan ve ekip tanışması gitmez.
 
 Yazma kuralı: SATICAN_ZOHO_YAZ=1 iken her kayıt; kapalıyken yalnız "SatıCan Deneme"
 kayıtları (ekip denemesi). Deneme kaydının durumu değişmez, önerilen durum nota yazılır.
@@ -143,6 +145,37 @@ def note_text(*, at: datetime, direction: str, seconds: int, code: str, summary:
     return "\n".join(lines)
 
 
+def success_text(*, who: str, phone: str, at: datetime, direction: str, seconds: int, code: str, summary: str,
+                 link: str | None, zoho: str | None) -> str:
+    """Saf: ulaşılan görüşmenin yönetici Cliq mesajı."""
+    yon = "gelen" if direction == "inbound" else "giden"
+    lines = [f"SatıCan {yon} görüşme: {who} ({phone}) · {at:%H:%M} · {seconds // 60}:{seconds % 60:02d}",
+             f"Sonuç: {OUTCOME_LABEL.get(code, code)}"]
+    if summary:
+        lines.append(f"Özet: {summary[:1200]}")
+    links = [f"[Kaydı dinle]({link})" if link else "", f"[Zoho kaydı]({zoho})" if zoho else ""]
+    if any(links):
+        lines.append(" · ".join(filter(None, links)))
+    return "\n".join(lines)
+
+
+def _notify_success(record: dict[str, Any] | None, *, detail: dict[str, Any], code: str, summary: str,
+                    at: datetime) -> None:
+    from pusula.block_share import post_cliq
+    from pusula.panel_auth import ADMIN_EMAIL
+    from pusula.satican_ses import share_link
+    from pusula.satican_zoho import _clean_phone
+
+    meta = detail.get("metadata") or {}
+    call = meta.get("phone_call") or {}
+    zoho = f"https://crm.zoho.com/crm/tab/{record['module']}/{record['id']}" if record else None
+    text = success_text(who=record["ad"] if record else "Zoho'da kaydı olmayan müşteri",
+                        phone=_clean_phone(call.get("external_number") or ""), at=at,
+                        direction=call.get("direction") or "outbound", seconds=int(meta.get("call_duration_secs") or 0),
+                        code=code, summary=summary, link=share_link(detail["conversation_id"], LINK_DAYS), zoho=zoho)
+    post_cliq(text, os.environ.get("SATICAN_CLIQ_USERS") or ADMIN_EMAIL)
+
+
 def _ensure(conn: Any) -> None:
     conn.execute(SCHEMA_SQL)
 
@@ -226,7 +259,7 @@ def process(now: datetime | None = None) -> dict[str, int]:
         detail = httpx.get(f"{API}/v1/convai/conversations/{conv}", headers=headers, timeout=30).json()
         phone = ((detail.get("metadata") or {}).get("phone_call") or {}).get("external_number")
         code, summary = outcome(detail)
-        why, wrote, status = None, False, None
+        why, wrote, status, record = None, False, None, None
         if not phone:
             why = "telefon görüşmesi değil"
         elif conv in intro:
@@ -249,6 +282,12 @@ def process(now: datetime | None = None) -> dict[str, int]:
                 except Exception as exc:  # noqa: BLE001 - bir görüşmenin hatası diğerlerini durdurmasın
                     log.exception("SatıCan görüşme sonrası yazılamadı: %s", conv)
                     why = f"hata: {str(exc)[:200]}"
+        if phone and conv not in intro and code != "ulasilamadi":
+            try:
+                _notify_success(record, detail=detail, code=code, summary=summary,
+                                at=datetime.fromtimestamp(c["start_time_unix_secs"], TZ))
+            except Exception:  # noqa: BLE001 - bildirim hatası görüşmenin işlenmesini durdurmasın
+                log.exception("SatıCan görüşme bildirimi gönderilemedi: %s", conv)
         with connect() as conn:
             _done(conn, conv, code, status, wrote, why)
             conn.commit()

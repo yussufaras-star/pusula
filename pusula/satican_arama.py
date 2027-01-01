@@ -269,8 +269,8 @@ def _opening(row: dict[str, Any], at: datetime, address: str = "") -> str:
     reason = (row.get("neden") or "").strip()
     reason = f"{reason.rstrip('.')}. " if reason else ""
     selam = salutation(at, address)
-    return (f"{selam}, ben Can, Rexven'den arıyorum. {reason}Baştan söyleyeyim, ben bir yapay zekâyım; "
-            "Rexven'i ve e-ticareti çok iyi biliyorum. Şu an e-ticarette ne durumdasınız?")
+    return (f"{selam}, ben Can, Rexven'in yapay zekâ asistanıyım. {reason}Size en uygun yolu gösterebilmek için "
+            "sizi biraz tanımak istedim. Şu an e-ticarette ne durumdasınız?")
 
 
 def _agent_override(row: dict[str, Any], at: datetime, address: str, base_prompt: str) -> dict[str, Any]:
