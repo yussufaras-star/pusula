@@ -16,6 +16,7 @@ from pusula.metrics import (
 MONDAY = date(2026, 10, 12)
 SATURDAY = date(2026, 10, 10)
 SUNDAY = date(2026, 10, 11)
+NEW_YEAR = date(2027, 1, 1)  # cuma, resmi tatil
 
 
 def at(day: date, hour: int, minute: int = 0) -> datetime:
@@ -127,6 +128,26 @@ def test_build_live_assembles_team_and_rep_cards() -> None:
     assert cards["r2"]["idle_min"] == 0
     assert [h["hour"] for h in out["hours"]] == list(range(9, 18))
     assert out["hours"][0]["done"] and not out["hours"][1]["done"]
+
+
+def test_public_holiday_has_no_shift_expectation_or_idle() -> None:
+    now = at(NEW_YEAR, 11, 0)
+    assert not in_shift(now)
+    out = build_live(
+        day=NEW_YEAR,
+        now=now,
+        reps=[("r1", "Ayşe")],
+        today_rows=[],
+        history={"r1": {9: {"arama": 10.0}, 10: {"arama": 10.0}}},
+        activity={"r1": {"last_active_at": at(NEW_YEAR, 9, 46)}},
+        as_of=now,
+    )
+    card = out["reps"][0]
+    assert card["status"] == "mesai_disi"
+    assert card["idle_min"] is None
+    assert card["expected"]["arama"] == 0
+    assert out["team"]["expected"]["arama"] == 0
+    assert out["hours"] == []
 
 
 def test_rep_on_leave_is_excluded_from_team_expectation() -> None:
