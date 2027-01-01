@@ -312,6 +312,11 @@ def in_window(now: datetime) -> bool:
     return CALL_START <= now.astimezone(TZ).time() < CALL_END
 
 
+def dial_failed(error: str | None) -> bool:
+    """Saf: hat çaldı ama açılmadı (meşgul, kapalı, cevap yok): hata değil, ulaşılamadı."""
+    return bool(error) and error.lower().startswith("dial failed")
+
+
 def _place_call(key: str, payload: dict[str, Any]) -> tuple[str | None, str | None]:
     """Tek giden arama → (görüşme no, hata). Yanıt gecikirse ikisi de boş döner; refresh görüşmeyi user_id'den bulur."""
     import time as clock
@@ -368,10 +373,14 @@ def dispatch(now: datetime | None = None) -> dict[str, Any]:
     names = {r["id"]: address(r.get("ad")) for r in rows}
     base = live_prompt() if any(names.values()) else ""
     sent = failed = 0
+    began = datetime.now(TZ)
     for i, r in enumerate(rows):
         if i:
             clock.sleep(CALL_GAP)
         started = datetime.now(TZ)
+        # Pencere arama arasında kapanırsa kalanlar bekler (akşam işi 21:00'i geçmesin).
+        if not in_window(at + (started - began)):
+            break
         with connect() as conn:
             conn.execute("UPDATE satican_arama SET durum = 'gonderildi', planlanan = %s, hata = NULL, updated_at = now() "
                          "WHERE id = %s", (started, r["id"]))
@@ -383,14 +392,14 @@ def dispatch(now: datetime | None = None) -> dict[str, Any]:
                 "conversation_config_override": {"agent": _agent_override(r, started, names[r["id"]], base)}}})
         with connect() as conn:
             if error:
-                conn.execute("UPDATE satican_arama SET durum = 'hata', hata = %s, updated_at = now() WHERE id = %s",
-                             (error, r["id"]))
+                conn.execute("UPDATE satican_arama SET durum = %s, hata = %s, updated_at = now() WHERE id = %s",
+                             ("ulasilamadi" if dial_failed(error) else "hata", error, r["id"]))
             else:
                 conn.execute("UPDATE satican_arama SET conversation_id = %s, updated_at = now() WHERE id = %s",
                              (conv, r["id"]))
             conn.commit()
-        failed += bool(error)
-        sent += not error
+        failed += bool(error) and not dial_failed(error)
+        sent += not error or dial_failed(error)
     return {"gonderilen": sent, "hata": failed, "iptal": len(stale)}
 
 

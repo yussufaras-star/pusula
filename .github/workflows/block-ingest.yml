@@ -108,6 +108,25 @@ jobs:
             gh workflow run gun-saati.yml --ref main
           fi
 
+  # SatıCan arama penceresi 21:00'e dek açık ama bu iş son kez 19:07'de gelir:
+  # o çalışma akşam işini başlatır (aynı grupta, bu bitince çalışır).
+  satican-aksam-tetik:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: 19:07 çalışmasında akşam aramalarını başlat
+        run: |
+          if [ "$(TZ=Europe/Istanbul date +%H)" = "19" ] && [ "$SATICAN_ARAMA" = "1" ]; then
+            gh workflow run satican-aksam.yml --ref main
+          else
+            echo "atlandı"
+          fi
+
   sync-hourly:
     runs-on: ubuntu-latest
     timeout-minutes: 45
