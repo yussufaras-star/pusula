@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from datetime import datetime
 from typing import Any
 
@@ -57,17 +58,20 @@ OUTCOME_LABEL = {
     "diger": "Diğer",
 }
 HOT = {"randevu", "satis_firsati"}
-UNREACHED = ["1.Arama-Ulaşılamadı", "2.Arama-Ulaşılamadı", "3.Arama-Ulaşılamadı"]
+# Ekip 2.Arama'dan sonra Aging'e alır (3.Arama neredeyse hiç kullanılmıyor; Yusuf, 2 Oca).
+UNREACHED = ["1.Arama-Ulaşılamadı", "2.Arama-Ulaşılamadı", "Aging"]
 # Ulaşılamadı merdiveninin ilerleyebildiği durumlar (boş = yeni).
-UNREACHED_FROM = {"", "-None-", "Yeni Müşteri Adayı", "Aging", *UNREACHED}
+UNREACHED_FROM = {"", "-None-", "Yeni Müşteri Adayı", "3.Arama-Ulaşılamadı", *UNREACHED}
 
 DATA_COLLECTION = {
     "sonuc": {
         "type": "string",
         "description": (
             "Görüşmenin sonucu, yalnız şu kodlardan biri: ulasilamadi (açılmadı, telesekreter, konuşma olmadı), "
-            "ilgisiz (ilgilenmiyor, nitelikli değil), dusunecek (düşünüp dönecek), fiyat (fiyat/bütçe yüzünden almadı), "
-            "simdi_degil (ertelemek istiyor), musait_degil (şu an konuşamadı), randevu (saatli geri arama ya da "
+            "ilgisiz (yalnız müşteri açıkça 'ilgilenmiyorum', 'istemiyorum' dediyse ya da nitelikli değilse), "
+            "dusunecek (düşünüp dönecek), fiyat (fiyat/bütçe yüzünden almadı), "
+            "simdi_degil (ertelemek istiyor), musait_degil (şu an konuşamadı, 'müsait değilim' dedi ya da tek kısa "
+            "cümleyle kapattı; ilgisiz mi müsait değil mi emin değilsen bunu seç), randevu (saatli geri arama ya da "
             "görüşme sözü verdi), satis_firsati (satın almaya yakın, ödeme/paket konuşuldu), aranmamali (bir daha "
             "aranmak istemiyor), mevcut_uye (zaten üye, satış konusu değil), diger."
         ),
@@ -106,10 +110,18 @@ def next_status(sonuc: str, current: str | None) -> str | None:
     if sonuc == "ulasilamadi":
         if current not in UNREACHED_FROM:
             return None
-        step = UNREACHED.index(current) + 1 if current in UNREACHED else 0
-        return UNREACHED[min(step, len(UNREACHED) - 1)]
+        # Eski 3.Arama kaydı da son basamağa (Aging) geçer; Aging'de kalan yerinde kalır.
+        step = UNREACHED.index(current) + 1 if current in UNREACHED else len(UNREACHED) if current.startswith("3.") else 0
+        new = UNREACHED[min(step, len(UNREACHED) - 1)]
+        return new if new != current else None
     new = OUTCOMES.get(sonuc)
     return new if new and new != current else None
+
+
+def customer_spoke(detail: dict[str, Any]) -> bool:
+    """Saf: müşteri en az bir kelime söyledi mi ('...' sessizlik sayılır)."""
+    return any(t.get("role") == "user" and re.search(r"\w", t.get("message") or "")
+               for t in detail.get("transcript") or [])
 
 
 def outcome(detail: dict[str, Any]) -> tuple[str, str]:
@@ -119,7 +131,8 @@ def outcome(detail: dict[str, Any]) -> tuple[str, str]:
     data = analysis.get("data_collection_results") or {}
     answered = (meta.get("call_duration_secs") or 0) > 0 and (meta.get("phone_call") or {}).get("call_result") != "failed"
     raw = str((data.get("sonuc") or {}).get("value") or "").strip().lower()
-    code = "ulasilamadi" if not answered else raw if raw in OUTCOME_LABEL else "diger"
+    # Açıp tek kelime etmeden kapatan ulaşılamadı sayılır: basamak ilerler (Yusuf, 2 Oca).
+    code = "ulasilamadi" if not answered or not customer_spoke(detail) else raw if raw in OUTCOME_LABEL else "diger"
     # ElevenLabs'in kendi özeti İngilizce; yalnız ajanın Türkçe çıkarımı (ozet) kullanılır.
     summary = str((data.get("ozet") or {}).get("value") or "").strip()
     return code, summary
@@ -290,6 +303,10 @@ def process(now: datetime | None = None) -> dict[str, int]:
                 log.exception("SatıCan görüşme bildirimi gönderilemedi: %s", conv)
         with connect() as conn:
             _done(conn, conv, code, status, wrote, why)
+            if code == "diger" and phone and conv not in intro:
+                from pusula.satican_arama import requeue
+
+                requeue(conn, conv)
             conn.commit()
         counts["islenen"] += 1
         counts["yazilan"] += int(wrote)
