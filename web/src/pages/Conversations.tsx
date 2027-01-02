@@ -909,7 +909,12 @@ function BugCard({
                         <div key={`${x.item_id}-${i}`} className="cv-bug-ex">
                           {x.ihlal || x.alinti ? (
                             <p>
-                              <span className="label bad">BUG</span> {x.ihlal || `“${x.alinti}”`}
+                              {x.konusan === "musteri" ? (
+                                <span className="label">Müşteri dedi</span>
+                              ) : (
+                                <span className="label bad">BUG</span>
+                              )}{" "}
+                              {x.ihlal || `“${x.alinti}”`}
                             </p>
                           ) : null}
                           {x.dogrusu ? (
@@ -1723,7 +1728,7 @@ function SonarBlock({
   sonar,
   labels,
 }: {
-  rows: { kod: string; puan: number; alinti: string; dogrusu?: string }[];
+  rows: { kod: string; puan: number; alinti: string; dogrusu?: string; konusan?: string }[];
   sonar: ConvSonarRef;
   labels: Record<string, string>;
 }) {
@@ -1752,7 +1757,11 @@ function SonarBlock({
                   <li key={r.kod}>
                     <span className="cv-code">{r.kod}</span>
                     {sonar.behaviors[r.kod]?.name ?? r.kod} <Score v={r.puan} />
-                    {r.alinti ? <blockquote className="cv-quote">“{r.alinti}”</blockquote> : null}
+                    {r.alinti ? (
+                      <blockquote className="cv-quote">
+                        {r.konusan === "musteri" ? "Müşteri: " : ""}“{r.alinti}”
+                      </blockquote>
+                    ) : null}
                     {r.dogrusu ? (
                       <div className="cv-bug-fix">
                         <span className="label good">DEBUG</span> “{r.dogrusu}”

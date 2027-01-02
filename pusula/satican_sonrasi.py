@@ -239,6 +239,52 @@ def _zoho_write(record: dict[str, Any], *, detail: dict[str, Any], code: str, su
     return written
 
 
+def dial_failures() -> int:
+    """Hat bağlanmadı (meşgul, kapalı, cevap yok): görüşme kaydı oluşmaz, ama aday ulaşılamadı sayılır. Zoho'ya
+    arama kaydı ve not düşülür, Lead Status bir basamak ilerler (2 Oca: 137 aday 1.Arama'da kalmıştı)."""
+    from pusula.satican_zoho import find
+
+    with connect() as conn:
+        _ensure(conn)
+        rows = conn.execute(
+            """SELECT a.id, a.telefon, a.planlanan FROM satican_arama a
+               WHERE a.org_id = %s AND a.durum = 'ulasilamadi' AND a.conversation_id IS NULL
+                 AND a.hata ILIKE 'dial failed%%' AND a.planlanan >= %s
+                 AND NOT EXISTS (SELECT 1 FROM satican_sonrasi s WHERE s.org_id = a.org_id
+                                 AND s.conversation_id = 'kuyruk:' || a.id)
+               ORDER BY a.id""", (get_org_id(), FROM)).fetchall()
+        conn.commit()
+    done = 0
+    for qid, phone, at in rows:
+        key = f"kuyruk:{qid}"
+        detail = {"conversation_id": key, "transcript": [],
+                  "metadata": {"call_duration_secs": 0,
+                               "phone_call": {"external_number": f"+{phone}", "direction": "outbound",
+                                              "call_result": "failed"}}}
+        why, wrote, status = None, False, None
+        try:
+            record = find(f"+{phone}")
+        except ValueError:
+            record = None
+        if record is None:
+            why = "Zoho'da kayıt yok"
+        elif not writes_enabled():
+            why = "Zoho'ya yazma kapalı"
+        else:
+            try:
+                status = _zoho_write(record, detail=detail, code="ulasilamadi", summary="", at=at.astimezone(TZ),
+                                     trial=record.get("durum") == TRIAL_STATUS)
+                wrote = True
+            except Exception as exc:  # noqa: BLE001 - bir aramanın hatası diğerlerini durdurmasın
+                log.exception("SatıCan bağlanamayan arama yazılamadı: %s", key)
+                why = f"hata: {str(exc)[:200]}"
+        with connect() as conn:
+            _done(conn, key, "ulasilamadi", status, wrote, why)
+            conn.commit()
+        done += 1
+    return done
+
+
 def process(now: datetime | None = None) -> dict[str, int]:
     """Bitmiş SatıCan telefon görüşmelerini bir kez işler (saatlik ingest ve Ekip denemesi kartı)."""
     from pusula.satican_ses import AGENT_ID
@@ -253,7 +299,7 @@ def process(now: datetime | None = None) -> dict[str, int]:
     r.raise_for_status()
     convs = [c for c in r.json().get("conversations") or []
              if c.get("start_time_unix_secs", 0) >= FROM.timestamp() and c.get("status") in ("done", "failed")]
-    counts = {"islenen": 0, "yazilan": 0}
+    counts = {"islenen": 0, "yazilan": 0, "baglanamayan": dial_failures()}
     if not convs:
         return counts
     with connect() as conn:

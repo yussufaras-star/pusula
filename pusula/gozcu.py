@@ -51,6 +51,10 @@ MENTOR_LIVE_FROM = time(10, 45)
 MENTOR_LIVE_UNTIL = time(20, 30)
 MENTOR_CLOSED_BY = time(10, 0)  # günlük iş 09:00
 MENTOR_MOVE_DAYS = 14
+# SatıCan merdiveni: hatırlatma sabah bir kez; arama penceresinde bu kadar süre arama yoksa uyarı
+SATICAN_REMIND_AT = time(9, 30)
+SATICAN_IDLE = timedelta(hours=2)
+SATICAN_IDLE_FROM, SATICAN_IDLE_UNTIL = time(11, 30), time(20, 30)
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS gozcu_alerts (
@@ -331,6 +335,65 @@ def check_mentor(ctx: Ctx) -> list[Finding]:
     )
 
 
+def satican_findings(
+    *, now: datetime, paused: bool, first_left: int, second_left: int, overdue: int, yesterday_calls: int,
+    last_call: datetime | None, calling: bool,
+) -> list[Finding]:
+    """Saf: SatıCan merdiveni. Yeni kayıtlar beklemedeyken her sabah bir hatırlatma (anahtar günlük); ikinci
+    arama 48 saati geçtiyse ve pencere açıkken arama durduysa uyarı."""
+    out: list[Finding] = []
+    local = now.astimezone(TZ)
+    if paused and local.time() >= SATICAN_REMIND_AT:
+        out.append(Finding(
+            f"satican_yeni_beklemede:{local:%Y-%m-%d}", "satis", "uyari",
+            "Hatırlatma: SatıCan yeni kayıtları aramıyor",
+            f"Merdiven sürüyor: {first_left} aday ilk aramayı, {second_left} aday ikinci aramayı bekliyor; dün "
+            f"{yesterday_calls} arama yapıldı. Yeni kayıtlar ekipte. Açmak için satican_arama.NEW_LEADS_PAUSED.",
+        ))
+    if overdue:
+        out.append(Finding("satican_ikinci_gecikti", "satis", "kritik", f"SatıCan: {overdue} adayın ikinci araması 48 saati geçti",
+                           "İlk aramada ulaşılamayıp 2.Arama'ya geçen aday 48 saat içinde yeniden aranmadı."))
+    t = local.time()
+    if (calling and (first_left or second_left) and SATICAN_IDLE_FROM <= t <= SATICAN_IDLE_UNTIL
+            and (last_call is None or now - last_call > SATICAN_IDLE)):
+        out.append(Finding("satican_durdu", "satis", "kritik", "SatıCan arama yapmıyor",
+                           "Son arama " + (f"{last_call.astimezone(TZ):%d.%m %H:%M}" if last_call else "yok")
+                           + f"; listede {first_left + second_left} aday bekliyor. Saatlik iş ya da hat çalışmıyor olabilir."))
+    return out
+
+
+def check_satican(ctx: Ctx) -> list[Finding]:
+    """SatıCan merdiveni: bekleyen, geciken ikinci arama, duran arama, yeni kayıt hatırlatması."""
+    from pusula import satican_arama as sa
+
+    if not _has_table(ctx.conn, "satican_arama") or not _has_table(ctx.conn, "satican_sonrasi"):
+        return []
+    org = get_org_id()
+    row = ctx.conn.execute(
+        """
+        SELECT count(*) FILTER (WHERE durum = 'bekliyor' AND etiket = %s),
+               count(*) FILTER (WHERE durum = 'bekliyor' AND etiket = %s),
+               count(*) FILTER (WHERE planlanan >= %s AND planlanan < %s),
+               max(planlanan)
+        FROM satican_arama WHERE org_id = %s
+        """,
+        (sa.FIRST_TAG, sa.SECOND_TAG, datetime.combine(ctx.today - timedelta(days=1), time(0), tzinfo=TZ),
+         datetime.combine(ctx.today, time(0), tzinfo=TZ), org),
+    ).fetchone()
+    overdue = ctx.conn.execute(
+        """
+        SELECT count(*) FROM satican_arama a
+        JOIN satican_sonrasi s ON s.org_id = a.org_id AND s.conversation_id = coalesce(a.conversation_id, 'kuyruk:' || a.id)
+        WHERE a.org_id = %s AND a.etiket = %s AND a.durum = 'ulasilamadi' AND s.durum = %s AND a.planlanan < %s
+          AND NOT EXISTS (SELECT 1 FROM satican_arama b WHERE b.org_id = a.org_id AND b.telefon = a.telefon
+                          AND b.id > a.id AND b.durum <> 'bekliyor')
+        """,
+        (org, sa.FIRST_TAG, sa.SECOND_TAG, ctx.now - sa.SECOND_BY),
+    ).fetchone()[0]
+    return satican_findings(now=ctx.now, paused=sa.NEW_LEADS_PAUSED, first_left=row[0], second_left=row[1],
+                            overdue=overdue, yesterday_calls=row[2], last_call=row[3], calling=sa.enabled())
+
+
 CHECKS: Sequence[tuple[str, Callable[[Ctx], list[Finding]]]] = (
     ("Üretici ödemesi ↔ Rexven", check_producer_payouts),
     ("Finans uyarıları", check_finance_alerts),
@@ -342,6 +405,7 @@ CHECKS: Sequence[tuple[str, Callable[[Ctx], list[Finding]]]] = (
     ("Vergi ayarları", check_tax_settings),
     ("Satış verisi", check_ingest),
     ("Mentorluk", check_mentor),
+    ("SatıCan merdiveni", check_satican),
 )
 
 

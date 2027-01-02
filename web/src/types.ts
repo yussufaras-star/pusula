@@ -946,6 +946,8 @@ export interface ConvBug {
   /** Alıntı yerine durum (B39: not yok / eksik). */
   ihlal?: string;
   dogrusu: string;
+  /** Alıntıyı kim söyledi: musteri ise temsilcinin hatası değil, o anın kendisi. */
+  konusan?: string;
   rep_id: string | null;
   item_id: number;
 }

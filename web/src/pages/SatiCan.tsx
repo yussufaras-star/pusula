@@ -52,6 +52,7 @@ interface SonarRow {
   puan: number;
   alinti: string;
   dogrusu: string;
+  konusan?: string;
 }
 
 interface SessionDetail extends SessionRow {
@@ -754,7 +755,11 @@ function Training({ data }: { data: Overview }) {
             {(detail.data.analysis.sonar ?? []).filter((r) => r.puan <= 2).map((r) => (
               <div key={r.kod} className="cv-detail-row">
                 <strong>{r.kod}</strong> {scoreBadge(r.puan)}
-                {r.alinti ? <div className="cv-quote">“{r.alinti}”</div> : null}
+                {r.alinti ? (
+                  <div className="cv-quote">
+                    {r.konusan === "musteri" ? "Müşteri: " : ""}“{r.alinti}”
+                  </div>
+                ) : null}
                 {r.dogrusu ? <div>Doğrusu: {r.dogrusu}</div> : null}
               </div>
             ))}

@@ -151,3 +151,19 @@ def test_mentor_store_moved_to_non_mentor_and_missing_scenario() -> None:
                                 moved=[("Can Ak", "Eva Su", 8)], has_scenario=False)
     assert [f.key for f in out] == ["mentor_magaza:Can Ak:Eva Su", "mentor_senaryo:2028-01"]
     assert out[0].title == "Can Ak mentorunun 8 mağazası Eva Su üzerinde"
+
+
+def test_satican_ladder_reminder_and_alerts():
+    from pusula.gozcu import TZ, satican_findings
+
+    morning = datetime(2027, 1, 3, 9, 45, tzinfo=TZ)
+    base = dict(paused=True, first_left=1500, second_left=40, overdue=0, yesterday_calls=300, calling=True)
+    found = satican_findings(now=morning, last_call=morning, **base)
+    assert [f.key for f in found] == ["satican_yeni_beklemede:2027-01-03"]
+    assert "1500 aday ilk" in found[0].detail
+    # Hatırlatma günde bir: anahtar gün değişince yeniden açılır; 09:30'dan önce yok.
+    assert satican_findings(now=morning.replace(hour=8), last_call=morning, **base) == []
+    noon = morning.replace(hour=13)
+    keys = {f.key for f in satican_findings(now=noon, last_call=noon.replace(hour=10), **{**base, "overdue": 3})}
+    assert keys == {"satican_yeni_beklemede:2027-01-03", "satican_ikinci_gecikti", "satican_durdu"}
+    assert satican_findings(now=noon, last_call=None, **{**base, "paused": False, "calling": False}) == []
