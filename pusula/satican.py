@@ -620,17 +620,44 @@ def _without_crm(analysis: dict[str, Any]) -> dict[str, Any]:
     return {**analysis, "sonar": [r for r in analysis.get("sonar") or [] if r.get("kod") not in NOT_SATICAN]}
 
 
-def draft_lessons(analysis: dict[str, Any]) -> list[dict[str, str]]:
-    """Hatalı davranışlardan (puan ≤ 2, 'doğrusu' yazılmış) taslak dersler."""
+_QUOTE_SPLIT = re.compile(r"→|\.\.\.|…")
+
+
+def quote_moment(quote: str, transcript: str) -> str:
+    """Saf: alıntıyı konuşana göre yazar. 'Yanlış' yalnız Can'ın sözüdür; müşterinin sözü o anı gösterir
+    (2 Oca: müşterinin 'Bilgim yok' demesi derste 'Yanlış: "Bilgim yok."' diye çıktı)."""
+    turns = [(who.strip(), conv_agent._plain(text)) for who, _, text in
+             (ln.partition(":") for ln in transcript.splitlines()) if who.strip() in ("Temsilci", "Müşteri")]
+    parts = []
+    for raw in _QUOTE_SPLIT.split(quote):
+        plain = conv_agent._plain(raw)
+        if plain:
+            who = {w for w, text in turns if plain in text}
+            parts.append((who.pop() if len(who) == 1 else None, raw.strip()))
+    if not parts:
+        return ""
+    speakers = {w for w, _ in parts}
+    if speakers == {"Temsilci"}:
+        return f"Yanlış: \"{quote.strip()}\""
+    if speakers == {"Müşteri"}:
+        return f"Müşteri \"{quote.strip()}\" dediğinde"
+    if None in speakers:
+        return f"Görüşmeden: \"{quote.strip()}\""
+    return " → ".join(f"{'Can' if w == 'Temsilci' else 'Müşteri'}: \"{text}\"" for w, text in parts)
+
+
+def draft_lessons(analysis: dict[str, Any], transcript: str = "") -> list[dict[str, str]]:
+    """Hatalı davranışlardan (puan ≤ 2, 'doğrusu' yazılmış) taslak dersler; alıntı konuşanıyla yazılır."""
     out = []
     for row in analysis.get("sonar") or []:
         if 0 < (row.get("puan") or 0) <= BUG_MAX and (row.get("dogrusu") or "").strip():
             b = sonar41.BEHAVIORS[row["kod"]]
             body = row["dogrusu"].strip()
-            if row.get("alinti"):
-                body = f"Yanlış: \"{row['alinti']}\"\nDoğrusu: {body}"
+            moment = quote_moment(row.get("alinti") or "", transcript)
+            if moment:
+                body = f"{moment}\nDoğrusu: {body}"
             out.append({"title": f"{row['kod']} {b['name']}", "body": body, "kod": row["kod"],
-                        "alinti": row.get("alinti") or "", "dogrusu": row["dogrusu"].strip()})
+                        "alinti": row.get("alinti") or "", "an": moment, "dogrusu": row["dogrusu"].strip()})
     return out
 
 
@@ -651,7 +678,8 @@ def merge_lesson(conn: Any, lesson: dict[str, Any], *, direction: str | None, so
                  created_by: str | None) -> int:
     """Dersi davranışın (ve yönün) tek taslağına ekler; yoksa açar. Taslak id'si."""
     title = f"{lesson['title']} · {DIRECTION_TITLE[direction]}" if direction in DIRECTION_TITLE else lesson["title"]
-    example = (f"Yanlış: \"{lesson['alinti']}\" ({source})" if lesson.get("alinti") else f"({source})")
+    moment = lesson.get("an", f"Yanlış: \"{lesson['alinti']}\"" if lesson.get("alinti") else "")
+    example = f"{moment} ({source})" if moment else f"({source})"
     dogrusu = lesson.get("dogrusu") or lesson["body"]
     kod = lesson.get("kod")
     org = get_org_id()
@@ -685,7 +713,7 @@ def prepare(persona: str, transcript: str, analysis: dict[str, Any]) -> dict[str
     if errors:
         raise ValueError("; ".join(errors[:5]))
     clean = _without_crm(normalize_analysis(analysis))
-    lessons = draft_lessons(clean) + [
+    lessons = draft_lessons(clean, transcript) + [
         {"title": "Üslup: yasak kalıp", "body": f"Yanlış: \"{x['alinti']}\"\nDoğrusu: '{x['yanlis']}' deme; {x['dogrusu']}"}
         for x in style_issues(transcript)
     ]
