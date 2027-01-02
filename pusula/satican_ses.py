@@ -223,26 +223,29 @@ def _data_collection() -> dict[str, Any]:
 # Zoho araçları: ajan görüşme sırasında Pusula'daki /api/satican-arac uçlarını çağırır (pusula/web/satican_arac.py).
 _PHONE = {"type": "string", "description": "Müşterinin telefon numarası, yalnız rakam ve başta + (ör. +905321234567)"}
 _NOTE = {"type": "string", "description": "Kısa, olgusal Türkçe not: müşteri ne istedi, ne konuşuldu, sonraki adım"}
+# Platform doldurur, ajan görmez: telefon görüşmesinde müşterinin numarası ve yönü görüşmeden okunur (1 Oca: 16
+# dakikalık görüşmenin sonunda ajan santralin numarasını verdi, hatayı sesli okudu, müşteriye numarasını sordu).
+_CONV = {"type": "string", "dynamic_variable": "system__conversation_id"}
 TOOLS = [
     {"name": "musteri_bilgisi", "yol": "musteri",
      "description": "Telefon numarasından müşteriyi Zoho'da bulur: adı, üye mi aday mı, sorumlu temsilcisi, durumu, son "
                     "notları ve yaklaşan randevuları. Görüşmenin başında bir kez çağır.",
-     "properties": {"telefon": _PHONE}},
+     "properties": {"telefon": _PHONE, "gorusme": _CONV}},
     {"name": "not_ekle", "yol": "not",
      "description": "Görüşmenin özetini müşterinin Zoho kaydına not olarak yazar. Görüşme biterken bir kez çağır.",
-     "properties": {"telefon": _PHONE, "not": _NOTE}},
+     "properties": {"telefon": _PHONE, "gorusme": _CONV, "not": _NOTE}},
     {"name": "geri_arama_planla", "yol": "geri-arama",
      "description": "Müşteriyle kararlaştırılan saatte, Zoho'daki sorumlu temsilcisine geri arama görevi açar.",
-     "properties": {"telefon": _PHONE,
+     "properties": {"telefon": _PHONE, "gorusme": _CONV,
                     "zaman": {"type": "string", "description": "İstanbul saatiyle YYYY-AA-GGTSS:DD (ör. 2026-12-23T14:00)"},
                     "not": _NOTE}},
     {"name": "yeni_aday", "yol": "yeni-aday",
      "description": "Zoho'da bulunmayan yeni müşteri adayını kaydeder. Yalnız musteri_bilgisi 'bulunamadı' dediyse çağır.",
-     "properties": {"ad": {"type": "string", "description": "Müşterinin adı soyadı"}, "telefon": _PHONE, "not": _NOTE}},
+     "properties": {"ad": {"type": "string", "description": "Müşterinin adı soyadı"}, "telefon": _PHONE, "gorusme": _CONV, "not": _NOTE}},
     {"name": "ekibe_haber", "yol": "haber",
      "description": "Müşteri bir temsilciyle görüşmek istediğinde ekipten kişiye Cliq'ten mesaj gönderir: müşterinin adı, "
                     "numarası ve notu. Kişi belirtilmediyse Zoho'daki sorumlu temsilciye gider.",
-     "properties": {"telefon": _PHONE, "not": _NOTE,
+     "properties": {"telefon": _PHONE, "gorusme": _CONV, "not": _NOTE,
                     "kisi": {"type": "string", "description": "Müşterinin özellikle istediği kişinin adı soyadı; "
                                                               "istemediyse boş bırak"}}},
 ]
@@ -512,6 +515,21 @@ def share_secret() -> bytes:
     if not key:
         raise RuntimeError("ELEVENLABS_API_KEY yok")
     return hashlib.sha256(f"satican-kayit:{key}".encode()).digest()
+
+
+def call_party(conversation_id: str) -> tuple[str | None, str | None]:
+    """Telefon görüşmesinin müşteri numarası ve yönü ('inbound'/'outbound'); panel denemesinde ya da görüşme
+    okunamazsa (None, None)."""
+    key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
+    if not key or not conversation_id:
+        return None, None
+    try:
+        r = httpx.get(f"{API}/v1/convai/conversations/{conversation_id}", headers={"xi-api-key": key}, timeout=4)
+        r.raise_for_status()
+    except httpx.HTTPError:
+        return None, None
+    call = (r.json().get("metadata") or {}).get("phone_call") or {}
+    return call.get("external_number") or None, call.get("direction")
 
 
 def share_link(conversation_id: str, days: int = SHARE_DAYS) -> str:
