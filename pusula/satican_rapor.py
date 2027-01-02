@@ -53,7 +53,7 @@ def day_rows(conn: Any, day: date) -> list[dict[str, Any]]:
     """O gün yapılan aramalar (ekip tanışması hariç)."""
     start, end = _span(day)
     return conn.cursor(row_factory=dict_row).execute(
-        """SELECT telefon, etiket, kaynak, durum, planlanan, sure, cevap, sonuc FROM satican_arama
+        """SELECT telefon, etiket, kaynak, durum, planlanan, sure, cevap, sonuc, acilis FROM satican_arama
            WHERE org_id = %s AND planlanan >= %s AND planlanan < %s
              AND durum IN ('gonderildi', 'arandi', 'ulasilamadi') AND coalesce(created_by, '') NOT LIKE 'ekip:%%'
            ORDER BY planlanan""", (get_org_id(), start, end)).fetchall()
@@ -98,6 +98,20 @@ def day_stats(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "saat": [{"hour": h, "arama": hours.get(h, 0)} for h in range(9, 21)],
         "ilk": min(at) if at else None, "son": max(at) if at else None,
     }
+
+
+def ab_stats(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Saf: açılış gruplarına göre: arama, hattı açan, açıp konuşan (ilk saniyelerde kapatmayan), 30 sn+, sıcak."""
+    out: dict[str, dict[str, Any]] = {}
+    for group in ("A", "B"):
+        mine = [r for r in rows if r.get("acilis") == group and r.get("cevap")]
+        opened = [r for r in mine if r["cevap"] in ("sessiz", "konustu")]
+        spoke = [r for r in opened if r["cevap"] == "konustu"]
+        out[group] = {"arama": len(mine), "acilan": len(opened), "konustu": len(spoke),
+                      "konusma_orani": _pct(len(spoke), len(opened)),
+                      "gorusme_30": sum(1 for r in spoke if (r.get("sure") or 0) >= TALK_MIN),
+                      "sicak": sum(1 for r in spoke if r.get("sonuc") in HOT)}
+    return out
 
 
 def status(rows: list[dict[str, Any]], now: datetime, acik: bool) -> str:
@@ -189,7 +203,18 @@ def _rate(v: float | None) -> str:
     return "—" if v is None else f"%{v:.0f}"
 
 
-def report_text(day: date, s: dict[str, Any], team: dict[str, Any] | None, queue: dict[str, int], base: str) -> str:
+def ab_line(ab: dict[str, dict[str, Any]]) -> str | None:
+    """Saf: açılış denemesinin tek satırı; denemede arama yoksa None."""
+    if not any(g["arama"] for g in ab.values()):
+        return None
+    parts = [f"{k} ({'yapay zekâ açılışta' if k == 'A' else 'yapay zekâ ilk cevaptan sonra'}): açan {g['acilan']}, "
+             f"konuşan {g['konustu']} ({_rate(g['konusma_orani'])}), 30 sn+ {g['gorusme_30']}, sıcak {g['sicak']}"
+             for k, g in ab.items()]
+    return "Açılış denemesi · " + " | ".join(parts)
+
+
+def report_text(day: date, s: dict[str, Any], team: dict[str, Any] | None, queue: dict[str, int], base: str,
+                ab: dict[str, dict[str, Any]] | None = None) -> str:
     """Saf: yöneticiye gün sonu mesajı."""
     c = s["cevap"]
     lines = [f"**SatıCan gün sonu · {fmt_day(day)}**"]
@@ -213,6 +238,8 @@ def report_text(day: date, s: dict[str, Any], team: dict[str, Any] | None, queue
                 f"adayda {_rate(team['eski_acilan_orani'])}; SatıCan'da {_rate(s['acilan_orani'])}. 30 sn+ görüşme "
                 f"ekipte {_rate(team['gorusme_30_orani'])}, eski adayda {_rate(team['eski_gorusme_30_orani'])}; "
                 f"SatıCan'da {_rate(s['gorusme_30_orani'])}.")
+        if ab and (line := ab_line(ab)):
+            lines.append(line)
     wait = f"Sıra: ilk aramayı bekleyen {queue['ilk']} aday, ikinci aramayı bekleyen {queue['ikinci']}"
     if queue["yeni_bekleyen"] or satican_arama.NEW_LEADS_PAUSED:
         wait += f"; yeni kayıtlar beklemede ({queue['yeni_bekleyen']})"
@@ -232,7 +259,8 @@ def send_day(day: date | None = None, *, send: bool = True, force: bool = False)
                                                (get_org_id(), day)).fetchone():
             conn.commit()
             return {"gonderildi": False, "neden": "bugün gönderildi"}
-        stats = day_stats(day_rows(conn, day))
+        rows = day_rows(conn, day)
+        stats = day_stats(rows)
         queue = queue_counts(conn)
         try:
             team = team_baseline(conn, day)
@@ -240,7 +268,7 @@ def send_day(day: date | None = None, *, send: bool = True, force: bool = False)
             log.exception("SatıCan ekip kıyası hesaplanamadı")
             conn.rollback()
             team = None
-        text = report_text(day, stats, team, queue, panel_url())
+        text = report_text(day, stats, team, queue, panel_url(), ab_stats(rows))
         if send:
             send_with_copy(text, ADMIN_EMAIL)
             conn.execute("INSERT INTO satican_gun_sonu (org_id, gun) VALUES (%s, %s) ON CONFLICT (org_id, gun) "

@@ -113,3 +113,37 @@ def test_queue_key_links_a_failed_dial_to_its_conversation():
     assert ss.queue_key({"conversation_initiation_client_data": {"user_id": "kuyruk:42"}}) == "kuyruk:42"
     assert ss.queue_key({"conversation_initiation_client_data": {"user_id": "ekip:ayse"}}) is None
     assert ss.queue_key({}) is None
+
+
+def test_opening_ab_is_stable_short_and_discloses_ai():
+    from pusula import satican_arama as sa
+
+    at = datetime(2027, 1, 3, 12, 0, tzinfo=TZ)
+    rows = [{"kaynak": "etiket", "etiket": sa.FIRST_TAG, "neden": "", "telefon": f"90532000{i:04d}"} for i in range(400)]
+    groups = [sa.ab_group(r) for r in rows]
+    assert 150 < groups.count("A") < 250  # numaraya göre yaklaşık yarı yarıya
+    assert sa.ab_group({**rows[0], "etiket": sa.SECOND_TAG}) == groups[0]  # ikinci aramada aynı açılış
+    assert sa.ab_group({**rows[0], "kaynak": "kural"}) is None
+    assert sa.ab_group({**rows[0], "neden": sa.REQUEUE_REASON}) is None
+    a = next(r for r, g in zip(rows, groups) if g == "A")
+    b = next(r for r, g in zip(rows, groups) if g == "B")
+    oa = sa._agent_override(a, at, "Ece Hanım", "TALIMAT")
+    ob = sa._agent_override(b, at, "", "TALIMAT")
+    assert oa["first_message"] == ("İyi günler Ece Hanım, Rexven'den Can, yapay zekâ asistanıyım. Daha önce size "
+                                   "ulaşamamıştık, bir dakikanız var mı?")
+    assert "yapay zekâ" not in ob["first_message"] and ob["first_message"].startswith("İyi günler, Rexven'den Can.")
+    assert "Bu arada ben Rexven'in yapay zekâ asistanıyım" in ob["prompt"]["prompt"]
+    assert "asla insan olduğunu söyleme" in ob["prompt"]["prompt"] and ob["prompt"]["prompt"].endswith("TALIMAT")
+
+
+def test_ab_stats_and_line():
+    rows = [{**row("1", 10, "konustu", 90, "randevu"), "acilis": "A"},
+            {**row("2", 10, "sessiz", 8), "acilis": "A"},
+            {**row("3", 11, "konustu", 20, "ilgisiz"), "acilis": "B"},
+            {**row("4", 11, "baglanmadi"), "acilis": "B"},
+            {**row("5", 11, "konustu", 50, "ilgisiz"), "acilis": None}]
+    ab = sr.ab_stats(rows)
+    assert ab["A"] == {"arama": 2, "acilan": 2, "konustu": 1, "konusma_orani": 50.0, "gorusme_30": 1, "sicak": 1}
+    assert ab["B"]["acilan"] == 1 and ab["B"]["gorusme_30"] == 0
+    assert "konuşan 1 (%50)" in sr.ab_line(ab)
+    assert sr.ab_line(sr.ab_stats(rows[-1:])) is None
