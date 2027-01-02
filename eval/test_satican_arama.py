@@ -285,3 +285,21 @@ def test_dial_failure_counts_as_unreached():
     assert sa.dial_failed("Dial failed with 480 Temporarily Unavailable (SIP 480)")
     assert not sa.dial_failed("batch_calling_agreement_required")
     assert not sa.dial_failed(None)
+
+
+
+def test_ladder_drops_leads_the_team_moved():
+    rows = [{"id": 1, "kaynak": "etiket", "etiket": "1.Arama-Ulaşılamadı", "lead_id": "a"},
+            {"id": 2, "kaynak": "etiket", "etiket": "1.Arama-Ulaşılamadı", "lead_id": "b"},
+            {"id": 3, "kaynak": "etiket", "etiket": "2.Arama-Ulaşılamadı", "lead_id": "c"},
+            {"id": 4, "kaynak": "etiket", "etiket": "Aging · #kampanya", "lead_id": "d"},
+            {"id": 5, "kaynak": "elle", "etiket": "Tanışma", "lead_id": "e"},
+            {"id": 6, "kaynak": "etiket", "etiket": "1.Arama-Ulaşılamadı", "lead_id": "f"}]
+    live = {"a": "1.Arama-Ulaşılamadı", "b": "Randevu", "c": "Aging", "d": "Randevu", "e": "Randevu"}
+    # f Zoho'dan okunamadı: atlanmaz (kayıt silindiyse arama sonrası zaten yazılmaz).
+    assert sa.ladder_mismatch(rows, live) == [2, 3]
+
+
+def test_new_leads_paused_and_second_call_window():
+    assert sa.NEW_LEADS_PAUSED and sa.add_rule() == {"beklemede": True}
+    assert sa.SECOND_AFTER < sa.SECOND_BY == sa.timedelta(hours=48)

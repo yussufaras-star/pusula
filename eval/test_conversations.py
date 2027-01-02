@@ -610,3 +610,16 @@ def test_kart_baskasindaysa_istem_soyler() -> None:
     text = cv._prompt(item, {"bu": [], "onceki": [], "kart": ["başka bir çalışanda"]})
     assert "Müşteri kartı: başka bir çalışanda" in text
     assert "Müşteri kartı" not in cv._prompt(item, {"bu": [], "onceki": []})
+
+
+def test_quote_speaker_uses_rep_label():
+    from pusula.conversations import mark_speakers, quote_speaker
+
+    transcript = "Konuşmacı 1: Merhaba, nasıl yardımcı olayım?\nKonuşmacı 2: Fiyat ne kadar?\nKonuşmacı 1: Paket 100."
+    assert quote_speaker("Fiyat ne kadar?", transcript, "Konuşmacı 1") == "musteri"
+    assert quote_speaker("Paket 100", transcript, "Konuşmacı 1") == "temsilci"
+    assert quote_speaker("Fiyat ne kadar → Paket 100", transcript, "Konuşmacı 1") == "ikisi"
+    assert quote_speaker("Fiyat ne kadar?", transcript, "belirsiz") == ""
+    a = mark_speakers({"temsilci_konusmaci": "Konuşmacı 1", "sonar": [{"kod": "B18", "alinti": "Fiyat ne kadar?"}]},
+                      transcript)
+    assert a["sonar"][0]["konusan"] == "musteri"

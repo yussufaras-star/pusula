@@ -8,6 +8,11 @@ Kararlar (yönetici, 26 Ara):
 - Günlük sayı sınırı yok. Etiket bazlı toplu arama: yönetici Zoho etiketini seçer, etiketli adaylar listeye girer.
 - "Aranmamalı" ve "Numara Hatalı" etiketli, Türkiye dışı ya da son 7 günde listeye girmiş numara aranmaz.
 
+Merdiven (yönetici, 2 Oca): SatıCan en eski 1.Arama-Ulaşılamadı adayından başlar. Ulaşamadığı aday 2.Arama'ya
+geçer ve 48 saat dolmadan bir kez daha aranır; yine ulaşılamazsa Aging'e geçer (satican_sonrasi). Yeni kayıt
+kuralı şimdilik beklemede (NEW_LEADS_PAUSED); Gözcü her sabah hatırlatır. Durum listesinden eklenen aday,
+aranmadan hemen önce Zoho'da hâlâ o durumdaysa aranır (ekip bu arada dokunduysa atlanır).
+
 Aramalar yalnız arama penceresinde yapılır (CALL_START-CALL_END, her gün). Liste ElevenLabs'in toplu arama
 servisine planlı saatle gönderilir; servis aramayı o saatte kendisi başlatır. SATICAN_ARAMA=1 değilse (telefon
 hattı açılmadan) liste dolar ama hiçbir şey gönderilmez.
@@ -37,6 +42,11 @@ SKIP_TAGS = {"aranmamalı", "numara hatalı", "satıcan deneme"}
 SKIP_STATUSES = {"Aranmamalı", "İletişim Kurulamadı/Numara Hatalı", "SatıCan Deneme"}
 FILTER_MAX = 2000
 REPEAT_GAP = timedelta(days=7)
+# Yeni kayıt kuralı beklemede: SatıCan merdiveni bitirene dek yalnız eski adayları arar (Yusuf, 2 Oca).
+NEW_LEADS_PAUSED = True
+FIRST_TAG, SECOND_TAG = "1.Arama-Ulaşılamadı", "2.Arama-Ulaşılamadı"
+# İkinci arama ertesi güne (farklı saate) kalır, 48 saati geçmez; öncelik ondadır.
+SECOND_AFTER, SECOND_BY = timedelta(hours=20), timedelta(hours=48)
 CALLS_PER_RUN = 30  # saatlik işte tek tek; fazlası bir sonraki saate kalır
 CALL_TIMEOUT = 90  # sn; tekli arama karşı taraf açana dek bekletebilir (saatlik iş, Vercel sınırı yok)
 CALL_GAP = 5  # sn; aramalar arası (Verimor "Call rate too high")
@@ -59,12 +69,14 @@ CREATE TABLE IF NOT EXISTS satican_arama (
     batch_id         text,
     conversation_id  text,
     hata             text,
+    lead_tarih       timestamptz,
     created_by       text,
     created_at       timestamptz NOT NULL DEFAULT now(),
     updated_at       timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS satican_arama_durum ON satican_arama (org_id, durum, created_at);
 ALTER TABLE satican_arama ENABLE ROW LEVEL SECURITY;
+ALTER TABLE satican_arama ADD COLUMN IF NOT EXISTS lead_tarih timestamptz;
 """
 
 
@@ -140,9 +152,10 @@ def add(conn: Any, items: list[dict[str, Any]], *, kaynak: str, created_by: str,
         if phone in recent:
             continue
         conn.execute(
-            """INSERT INTO satican_arama (org_id, telefon, ad, lead_id, kaynak, etiket, neden, created_by)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
-            (get_org_id(), phone, item.get("ad"), item.get("lead_id"), kaynak, etiket, neden, created_by),
+            """INSERT INTO satican_arama (org_id, telefon, ad, lead_id, lead_tarih, kaynak, etiket, neden, created_by)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+            (get_org_id(), phone, item.get("ad"), item.get("lead_id"), item.get("lead_tarih"), kaynak, etiket, neden,
+             created_by),
         )
         added += 1
     return {"eklendi": added, **{f"atlandi_{k}": v for k, v in skipped.items()}}
@@ -150,7 +163,7 @@ def add(conn: Any, items: list[dict[str, Any]], *, kaynak: str, created_by: str,
 
 # --- Zoho ---------------------------------------------------------------------------------------------
 
-FIELDS = "Full_Name,Phone,Mobile,Tag,Lead_Status"
+FIELDS = "Full_Name,Phone,Mobile,Tag,Lead_Status,Created_Time"
 
 
 def _zoho_leads(ids: list[str]) -> list[dict[str, Any]]:
@@ -166,7 +179,8 @@ def _zoho_leads(ids: list[str]) -> list[dict[str, Any]]:
 
 def _item(row: dict[str, Any]) -> dict[str, Any]:
     return {"telefon": row.get("Mobile") or row.get("Phone"), "ad": row.get("Full_Name"), "lead_id": row.get("id"),
-            "etiketler": [t.get("name", "") for t in row.get("Tag") or []], "durum": row.get("Lead_Status")}
+            "etiketler": [t.get("name", "") for t in row.get("Tag") or []], "durum": row.get("Lead_Status"),
+            "lead_tarih": row.get("Created_Time")}
 
 
 def lead_tags() -> list[str]:
@@ -248,7 +262,9 @@ def rule_candidates(conn: Any, now: datetime) -> list[str]:
     return [lead_id for lead_id, created in rows if off_hours(created)]
 
 
-def add_rule(now: datetime | None = None) -> dict[str, int]:
+def add_rule(now: datetime | None = None) -> dict[str, Any]:
+    if NEW_LEADS_PAUSED:
+        return {"beklemede": True}
     now = now or datetime.now(TZ)
     with connect() as conn:
         _ensure(conn)
@@ -256,6 +272,66 @@ def add_rule(now: datetime | None = None) -> dict[str, int]:
         result = add(conn, [_item(r) for r in _zoho_leads(ids)], kaynak="kural", created_by="kural") if ids else {}
         conn.commit()
     return {"aday": len(ids), **result}
+
+
+def add_second(now: datetime | None = None) -> dict[str, int]:
+    """Merdivenin ikinci basamağı: ilk aramada ulaşılamayıp 2.Arama'ya geçen adayı (en az SECOND_AFTER sonra) bir
+    kez daha listeye koyar. Bağlanamayan arama da sayılır (görüşmesi yok, sonucu 'kuyruk:<id>' ile işlenir)."""
+    now = now or datetime.now(TZ)
+    with connect() as conn:
+        _ensure(conn)
+        rows = conn.cursor(row_factory=dict_row).execute(
+            """
+            SELECT a.* FROM satican_arama a
+            JOIN satican_sonrasi s ON s.org_id = a.org_id
+                 AND s.conversation_id = coalesce(a.conversation_id, 'kuyruk:' || a.id)
+            WHERE a.org_id = %s AND a.etiket = %s AND a.durum = 'ulasilamadi' AND s.durum = %s
+              AND a.planlanan <= %s
+              AND NOT EXISTS (SELECT 1 FROM satican_arama b WHERE b.org_id = a.org_id AND b.telefon = a.telefon
+                              AND b.id > a.id)
+            ORDER BY a.planlanan
+            """,
+            (get_org_id(), FIRST_TAG, SECOND_TAG, now - SECOND_AFTER),
+        ).fetchall()
+        for r in rows:
+            conn.execute(
+                """INSERT INTO satican_arama (org_id, telefon, ad, lead_id, lead_tarih, kaynak, etiket, neden, created_by)
+                   VALUES (%s, %s, %s, %s, %s, 'etiket', %s, %s, 'merdiven')""",
+                (get_org_id(), r["telefon"], r["ad"], r["lead_id"], r["lead_tarih"], SECOND_TAG, r["neden"]),
+            )
+        conn.commit()
+    return {"eklendi": len(rows)}
+
+
+def ladder_mismatch(rows: list[dict[str, Any]], live: dict[str, str | None]) -> list[int]:
+    """Saf: durum listesinden eklenip Zoho'da artık o durumda olmayanlar (ekip dokundu). Etiketli ('#') ve lead'i
+    olmayan satırlar bu denetime girmez."""
+    return [r["id"] for r in rows
+            if r["kaynak"] == "etiket" and r.get("lead_id") and r.get("etiket") and "#" not in r["etiket"]
+            and r["lead_id"] in live and live[r["lead_id"]] != r["etiket"]]
+
+
+def _live_statuses(rows: list[dict[str, Any]]) -> dict[str, str | None]:
+    ids = [r["lead_id"] for r in rows if r["kaynak"] == "etiket" and r.get("lead_id")]
+    return {str(x["id"]): x.get("Lead_Status") for x in _zoho_leads(ids)} if ids else {}
+
+
+def backfill_lead_dates() -> int:
+    """Bekleyen listede Zoho oluşturma tarihi eksik adaylar: sıra en eskiden başlasın."""
+    with connect() as conn:
+        _ensure(conn)
+        ids = [r[0] for r in conn.execute(
+            "SELECT DISTINCT lead_id FROM satican_arama WHERE org_id = %s AND durum = 'bekliyor' AND lead_id IS NOT NULL "
+            "AND lead_tarih IS NULL", (get_org_id(),)).fetchall()]
+        conn.commit()
+    found = {str(x["id"]): x.get("Created_Time") for x in _zoho_leads(ids)} if ids else {}
+    with connect() as conn:
+        for lead_id, created in found.items():
+            if created:
+                conn.execute("UPDATE satican_arama SET lead_tarih = %s WHERE org_id = %s AND lead_id = %s "
+                             "AND lead_tarih IS NULL", (created, get_org_id(), lead_id))
+        conn.commit()
+    return sum(1 for v in found.values() if v)
 
 
 # --- ElevenLabs ---------------------------------------------------------------------------------------
@@ -373,12 +449,17 @@ def dispatch(now: datetime | None = None) -> dict[str, Any]:
 
     with connect() as conn:
         _ensure(conn)
+        # Sıra: yarıda kalan görüşme, 48 saati dolmadan ikinci arama, sonra en eski aday.
         rows = conn.cursor(row_factory=dict_row).execute(
-            "SELECT * FROM satican_arama WHERE org_id = %s AND durum = 'bekliyor' "
-            "ORDER BY coalesce(neden, '') = %s DESC, created_at LIMIT %s",
-            (get_org_id(), REQUEUE_REASON, CALLS_PER_RUN),
+            "SELECT * FROM satican_arama WHERE org_id = %s AND durum = 'bekliyor' AND NOT (%s AND kaynak = 'kural') "
+            "ORDER BY coalesce(neden, '') = %s DESC, coalesce(etiket, '') = %s DESC, lead_tarih NULLS LAST, created_at "
+            "LIMIT %s",
+            (get_org_id(), NEW_LEADS_PAUSED, REQUEUE_REASON, SECOND_TAG, CALLS_PER_RUN),
         ).fetchall()
-        stale = _stale(conn, rows, at) if rows else []
+        conn.commit()
+    live = _live_statuses(rows) if rows else {}
+    with connect() as conn:
+        stale = sorted(set(_stale(conn, rows, at) + ladder_mismatch(rows, live))) if rows else []
         if stale:
             conn.execute("UPDATE satican_arama SET durum = 'iptal', hata = %s, updated_at = now() WHERE id = ANY(%s)",
                          ("Beklerken ekip devreye girdi ya da aranmaz oldu", stale))
@@ -479,8 +560,8 @@ def refresh(now: datetime | None = None) -> int:
 
 
 def hourly(now: datetime | None = None) -> dict[str, Any]:
-    """Saatlik iş: kurala uyanları listeye ekle, bekleyenleri gönder, sonuçları güncelle."""
-    return {"kural": add_rule(now), "gonderim": dispatch(now), "guncellenen": refresh(now)}
+    """Saatlik iş: kurala uyanları ve ikinci aramaları listeye ekle, bekleyenleri gönder, sonuçları güncelle."""
+    return {"kural": add_rule(now), "merdiven": add_second(now), "gonderim": dispatch(now), "guncellenen": refresh(now)}
 
 
 def load_queue(limit: int = 100) -> dict[str, Any]:

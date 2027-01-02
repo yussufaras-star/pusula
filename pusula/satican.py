@@ -44,7 +44,7 @@ from psycopg.rows import dict_row
 
 from pusula import conv_agent, sonar41
 from pusula.config import get_org_id
-from pusula.conversations import BUG_MAX, EDINME, dim_scores, normalize_analysis, team_only
+from pusula.conversations import BUG_MAX, EDINME, dim_scores, mark_speakers, normalize_analysis, quote_turns, team_only
 from pusula.metrics import TZ
 from pusula.panel_data import connect, fmt_day, load_reps
 from pusula.sifir_satis import WON_STAGE
@@ -620,30 +620,20 @@ def _without_crm(analysis: dict[str, Any]) -> dict[str, Any]:
     return {**analysis, "sonar": [r for r in analysis.get("sonar") or [] if r.get("kod") not in NOT_SATICAN]}
 
 
-_QUOTE_SPLIT = re.compile(r"→|\.\.\.|…")
-
-
 def quote_moment(quote: str, transcript: str) -> str:
     """Saf: alıntıyı konuşana göre yazar. 'Yanlış' yalnız Can'ın sözüdür; müşterinin sözü o anı gösterir
     (2 Oca: müşterinin 'Bilgim yok' demesi derste 'Yanlış: "Bilgim yok."' diye çıktı)."""
-    turns = [(who.strip(), conv_agent._plain(text)) for who, _, text in
-             (ln.partition(":") for ln in transcript.splitlines()) if who.strip() in ("Temsilci", "Müşteri")]
-    parts = []
-    for raw in _QUOTE_SPLIT.split(quote):
-        plain = conv_agent._plain(raw)
-        if plain:
-            who = {w for w, text in turns if plain in text}
-            parts.append((who.pop() if len(who) == 1 else None, raw.strip()))
+    parts = quote_turns(quote, transcript, "Temsilci")
     if not parts:
         return ""
     speakers = {w for w, _ in parts}
-    if speakers == {"Temsilci"}:
+    if speakers == {"temsilci"}:
         return f"Yanlış: \"{quote.strip()}\""
-    if speakers == {"Müşteri"}:
+    if speakers == {"musteri"}:
         return f"Müşteri \"{quote.strip()}\" dediğinde"
     if None in speakers:
         return f"Görüşmeden: \"{quote.strip()}\""
-    return " → ".join(f"{'Can' if w == 'Temsilci' else 'Müşteri'}: \"{text}\"" for w, text in parts)
+    return " → ".join(f"{'Can' if w == 'temsilci' else 'Müşteri'}: \"{text}\"" for w, text in parts)
 
 
 def draft_lessons(analysis: dict[str, Any], transcript: str = "") -> list[dict[str, str]]:
@@ -712,7 +702,7 @@ def prepare(persona: str, transcript: str, analysis: dict[str, Any]) -> dict[str
     errors = conv_agent.schema_errors(analysis) + conv_agent.quote_errors(analysis, grading_prompt(persona, transcript, info))
     if errors:
         raise ValueError("; ".join(errors[:5]))
-    clean = _without_crm(normalize_analysis(analysis))
+    clean = mark_speakers(_without_crm(normalize_analysis(analysis)), transcript, "Temsilci")
     lessons = draft_lessons(clean, transcript) + [
         {"title": "Üslup: yasak kalıp", "body": f"Yanlış: \"{x['alinti']}\"\nDoğrusu: '{x['yanlis']}' deme; {x['dogrusu']}"}
         for x in style_issues(transcript)

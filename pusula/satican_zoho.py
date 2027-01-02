@@ -98,13 +98,24 @@ def _upcoming(record: dict[str, Any]) -> list[str]:
     return out
 
 
+def owner_address(record: dict[str, Any]) -> str:
+    """Sorumlu temsilcinin hitabı ('Miray Hanım'); yönetici ya da ad tanınmıyorsa boş (SatıCan 'ekip arkadaşım' der)."""
+    from pusula.panel_auth import ADMIN_EMAIL
+    from pusula.satican_ad import address
+
+    if (record.get("sahip_eposta") or "").lower() == ADMIN_EMAIL.lower():
+        return ""
+    return address(record.get("sahip"))
+
+
 def customer(phone: str) -> dict[str, Any]:
     """SatıCan'a görüşme başında verilen özet."""
     record = find(phone)
     if record is None:
         return {"bulundu": False, "mesaj": "Bu numara Zoho'da yok: yeni müşteri adayı. Adını al, görüşme sonunda yeni_aday ile kaydet."}
     return {"bulundu": True, "tur": "üye" if record["module"] == "Contacts" else "aday", "ad": record["ad"],
-            "sorumlu": record["sahip"], "durum": record["durum"], "son_notlar": _notes(record["module"], record["id"]),
+            "sorumlu": record["sahip"], "sorumlu_hitap": owner_address(record), "durum": record["durum"],
+            "son_notlar": _notes(record["module"], record["id"]),
             "yaklasan": _upcoming(record)}
 
 
@@ -143,7 +154,8 @@ def schedule_callback(phone: str, when: str, text: str) -> dict[str, Any]:
     if record["sahip_id"]:
         call["Owner"] = {"id": record["sahip_id"]}
     _request("POST", "/crm/v7/Calls", json={"data": [call]})
-    return {"planlandi": True, "saat": at.strftime("%d.%m %H:%M"), "sorumlu": record["sahip"]}
+    return {"planlandi": True, "saat": at.strftime("%d.%m %H:%M"), "sorumlu": record["sahip"],
+            "sorumlu_hitap": owner_address(record)}
 
 
 def create_lead(name: str, phone: str, text: str) -> dict[str, Any]:

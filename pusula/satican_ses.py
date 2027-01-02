@@ -279,6 +279,9 @@ ZOHO_RULES = [
     "sorumlu temsilcisine ekibe_haber ile haber ver ve geri_arama_planla ile saat koy: 'Notunuzu Ayşe Hanım'a "
     "ilettim; yarın on birde sizi arayacak.' Sorumlu yoksa ya da yeni adaysa kişi adı söylemeden 'ekibimizden bir "
     "arkadaşım' de.",
+    "- Randevu ya da geri arama kararlaştırınca müşteriyi kimin arayacağını söyle: araçtaki sorumlu_hitap ile "
+    "'Cuma on birde sizi ekip arkadaşım Miray Hanım arayacak.' Yalnız sorumlu_hitap'ı aynen kullan; soyad ya da "
+    "kendi tahminin olan Hanım/Bey söyleme. sorumlu_hitap boşsa 'ekip arkadaşım' de.",
 ]
 
 

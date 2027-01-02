@@ -930,6 +930,8 @@ Puanlama ("sonar"):
   adım ve devralan birinin işini sürdürebileceği netlik.
 - Alıntılar transkriptten birebir; 4 ve 5'te temsilci ve müşteri cümlesini "→" ile birleştir
   (toplam en fazla 30 kelime), diğerlerinde en fazla 15 kelime.
+- Puan 2 ve altında alıntı temsilcinin hatalı cümlesi olsun. Hata bir şeyi yapmamaksa (sormadı,
+  karşılamadı) müşterinin o anki cümlesini alıntıla; müşterinin sözü temsilcinin hatası değildir.
 - B35 için önceki notları kullan: takip, önceki görüşmeden somut bir referansla mı başladı.
 - Puan 2 ve altıysa "dogrusu"na temsilcinin o anda müşteriye söylemesi gereken tek, doğal bir
   cümle yaz (bu görüşmenin bağlamına göre, Rexven diliyle). Puan 3 ve üstündeyse boş bırak.
@@ -1248,6 +1250,51 @@ def drop_sales_codes(analysis: dict[str, Any]) -> None:
     analysis["kart_satisci"] = True
 
 
+_QUOTE_SPLIT = re.compile(r"→|\.\.\.|…")
+
+
+def _quote_plain(text: str) -> str:
+    return " ".join(re.sub(r"[^\w]+", " ", text.casefold()).split())
+
+
+def quote_turns(quote: str, transcript: str, rep_label: str) -> list[tuple[str | None, str]]:
+    """Saf: alıntının parçaları ve konuşanı ('temsilci' / 'musteri'; bulunamazsa None). Parça tek bir
+    konuşmacının satırında geçmeli; temsilci etiketi bilinmiyorsa ('belirsiz') konuşan da bilinmez."""
+    rep = _quote_plain(rep_label or "")
+    turns = []
+    for line in transcript.splitlines():
+        label, sep, text = line.partition(":")
+        if sep and 0 < len(label.strip()) <= 30:
+            turns.append((_quote_plain(label), _quote_plain(text)))
+    out: list[tuple[str | None, str]] = []
+    for raw in _QUOTE_SPLIT.split(quote or ""):
+        plain = _quote_plain(raw)
+        if plain:
+            labels = {lab for lab, text in turns if plain in text}
+            role = None
+            if rep and rep != "belirsiz" and len(labels) == 1:
+                role = "temsilci" if labels.pop() == rep else "musteri"
+            out.append((role, raw.strip()))
+    return out
+
+
+def quote_speaker(quote: str, transcript: str, rep_label: str) -> str:
+    """Saf: 'temsilci', 'musteri', 'ikisi' ya da bilinmiyorsa ''."""
+    roles = {role for role, _ in quote_turns(quote, transcript, rep_label)}
+    if not roles or None in roles:
+        return ""
+    return roles.pop() if len(roles) == 1 else "ikisi"
+
+
+def mark_speakers(analysis: dict[str, Any], transcript: str, rep_label: str | None = None) -> dict[str, Any]:
+    """SONAR satırlarına alıntının konuşanını yazar (konusan). Puanı düşük davranışta alıntı müşterinin
+    sözü olabilir (temsilci sormadı); panel onu temsilcinin hatası diye göstermesin (Yusuf, 2 Oca)."""
+    rep = rep_label or str(analysis.get("temsilci_konusmaci") or "")
+    for row in analysis.get("sonar") or []:
+        row["konusan"] = quote_speaker(str(row.get("alinti") or ""), transcript or "", rep)
+    return analysis
+
+
 def normalize_analysis(
     raw: dict[str, Any], duration_sec: float | None = None, crm_outcome: str | None = None,
     planned: bool = False, card_elsewhere: bool = False, card_sales: bool = False,
@@ -1392,6 +1439,7 @@ def bug_rows(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "alinti": "" if ihlal else row.get("alinti") or "",
                     "ihlal": ihlal,
                     "dogrusu": row.get("dogrusu") or "",
+                    "konusan": "" if ihlal else row.get("konusan") or "",
                     "rep_id": item.get("rep_id"),
                     "item_id": item.get("id"),
                 })
@@ -1558,6 +1606,11 @@ def _call_facts(conn: Any, item_id: int) -> tuple[float, str | None, bool, bool,
             card_elsewhere(conn, item), card_with_sales_rep(conn, item))
 
 
+def _transcript(conn: Any, item_id: int) -> str:
+    row = conn.execute("SELECT transcript FROM conv_items WHERE id = %s", (item_id,)).fetchone()
+    return (row[0] if row else None) or ""
+
+
 def _save_analysis(conn: Any, item_id: int, raw: dict[str, Any] | None, used: dict[str, Any] | None,
                    error: str | None) -> bool:
     usage_json = json.dumps(used, ensure_ascii=False) if used else None
@@ -1580,7 +1633,8 @@ def _save_analysis(conn: Any, item_id: int, raw: dict[str, Any] | None, used: di
                usage = %s::jsonb, cost_usd = coalesce(cost_usd, 0) + coalesce(%s, 0)
         WHERE id = %s
         """,
-        (json.dumps(normalize_analysis(raw, *_call_facts(conn, item_id)), ensure_ascii=False),
+        (json.dumps(mark_speakers(normalize_analysis(raw, *_call_facts(conn, item_id)), _transcript(conn, item_id)),
+                    ensure_ascii=False),
          (used or {}).get("model") or llm.model_name(), usage_json, cost, item_id),
     )
     conn.commit()
@@ -1860,7 +1914,8 @@ def _notes(items: list[dict[str, Any]], cap: int = 60) -> str:
         for row in a.get("sonar") or []:
             if (row.get("puan") or 0) <= 2:
                 name = behaviors.get(row.get("kod") or "", {}).get("name", "")
-                parts.append(f"  bug {row.get('kod')} {name} ({row.get('puan')}): \"{row.get('alinti')}\"")
+                who = "müşteri dedi: " if row.get("konusan") == "musteri" else ""
+                parts.append(f"  bug {row.get('kod')} {name} ({row.get('puan')}): {who}\"{row.get('alinti')}\"")
         crm = a.get("crm") or {}
         note = ("gerekmez (kart başka çalışanda)" if crm.get("gerekmez_neden") == "kart"
                 else "gerekmez (kısa, müşteri müsait değil)" if crm.get("gerekmez") else "yok")
