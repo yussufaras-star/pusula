@@ -7,9 +7,12 @@ from __future__ import annotations
 import sys
 import time
 from datetime import datetime
+from pathlib import Path
 
 from dotenv import load_dotenv
 
+# İş akışı betiği doğrudan çalıştırır: paket kökü yolda olmalı (2 Oca: ilk akşam "No module named 'pusula'").
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 load_dotenv()
 
 from pusula import satican_arama, satican_rapor, satican_sonrasi  # noqa: E402
