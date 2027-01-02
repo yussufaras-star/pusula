@@ -78,6 +78,9 @@ def test_report_text_compares_with_the_team():
     assert "sesli mesaj 1" in text and "sonucu bekleyen 1" in text
     assert "eski adayda %31" in text and "SatıCan'da %50" in text
     assert "ikinci aramayı bekleyen 40" in text
+    assert "geri arama/randevu verdi 1" in text
+    stats = sr.day_stats([row("7", 10, "konustu", 50, "ilgisiz")])
+    assert "ilgilenmiyor 1" in sr.report_text(date(2027, 1, 2), stats, None, {"ilk": 0, "ikinci": 0, "yeni_bekleyen": 0}, "")
     assert "https://pusula.rexven.com/#/satis/satican" in text
     assert "Bugün arama yapılmadı." in sr.report_text(date(2027, 1, 3), sr.day_stats([]), None,
                                                        {"ilk": 0, "ikinci": 0, "yeni_bekleyen": 0}, "")
@@ -104,3 +107,9 @@ def test_copy_failure_does_not_break_delivery(monkeypatch):
         return [to]
 
     assert block_share.send_with_copy("x", "temsilci@example.com", post=post) == ["temsilci@example.com"]
+
+
+def test_queue_key_links_a_failed_dial_to_its_conversation():
+    assert ss.queue_key({"conversation_initiation_client_data": {"user_id": "kuyruk:42"}}) == "kuyruk:42"
+    assert ss.queue_key({"conversation_initiation_client_data": {"user_id": "ekip:ayse"}}) is None
+    assert ss.queue_key({}) is None

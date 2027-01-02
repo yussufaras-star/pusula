@@ -206,7 +206,7 @@ def report_text(day: date, s: dict[str, Any], team: dict[str, Any] | None, queue
             f"Konuşma: toplam {round(s['konusma_sn'] / 60)} dk · ulaşılan görüşme ortalaması {_dur(s['sure_ort'])}",
         ]
         if s["sonuc"]:
-            lines.append("Sonuç: " + " · ".join(f"{OUTCOME_LABEL.get(k, k).lower()} {n}" for k, n in s["sonuc"].items()))
+            lines.append("Sonuç: " + " · ".join(f"{OUTCOME_LABEL.get(k, k).replace('İ', 'i').lower()} {n}" for k, n in s["sonuc"].items()))
         if team:
             lines.append(
                 f"Ekip kıyası (son {team['gun']} iş günü): hat açılan ekipte {_rate(team['acilan_orani'])}, eski "

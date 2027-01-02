@@ -225,6 +225,17 @@ def _ensure(conn: Any) -> None:
     conn.execute(SCHEMA_SQL)
 
 
+def queue_key(detail: dict[str, Any]) -> str | None:
+    """Saf: kuyruktan başlatılan aramanın anahtarı ('kuyruk:<id>'); bağlanamayan arama bu anahtarla işlenir."""
+    who = str((detail.get("conversation_initiation_client_data") or {}).get("user_id") or "")
+    return who if who.startswith("kuyruk:") and who[7:].isdigit() else None
+
+
+def _seen(conn: Any, key: str) -> bool:
+    return conn.execute("SELECT 1 FROM satican_sonrasi WHERE org_id = %s AND conversation_id = %s",
+                        (get_org_id(), key)).fetchone() is not None
+
+
 def _done(conn: Any, conv: str, sonuc: str | None, durum: str | None, wrote: bool, why: str | None) -> None:
     conn.execute(
         """INSERT INTO satican_sonrasi (org_id, conversation_id, sonuc, durum, yazildi, neden)
@@ -348,6 +359,17 @@ def process(now: datetime | None = None) -> dict[str, int]:
         if conv in seen:
             continue
         detail = httpx.get(f"{API}/v1/convai/conversations/{conv}", headers=headers, timeout=30).json()
+        # Bağlanamayan aramanın ElevenLabs'te de görüşmesi olur; aynı arama iki kez işlenip basamak iki kez
+        # ilerlemesin (2 Oca: 137 aday ikinci aranmadan Aging'e atladı).
+        qkey = queue_key(detail)
+        if qkey:
+            with connect() as conn:
+                twice = _seen(conn, qkey)
+                if twice:
+                    _done(conn, conv, "ulasilamadi", None, False, f"{qkey} olarak işlendi")
+                conn.commit()
+            if twice:
+                continue
         phone = ((detail.get("metadata") or {}).get("phone_call") or {}).get("external_number")
         code, summary = outcome(detail)
         why, wrote, status, record = None, False, None, None
@@ -381,6 +403,8 @@ def process(now: datetime | None = None) -> dict[str, int]:
                 log.exception("SatıCan görüşme bildirimi gönderilemedi: %s", conv)
         with connect() as conn:
             _done(conn, conv, code, status, wrote, why)
+            if qkey:
+                _done(conn, qkey, code, status, False, f"görüşme {conv} olarak işlendi")
             if code == "diger" and phone and conv not in intro:
                 from pusula.satican_arama import requeue
 
