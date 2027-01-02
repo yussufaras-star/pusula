@@ -42,6 +42,11 @@ dersler yalnız taslak olur, Yusuf panelde onaylar.
      `neden`; puan uydurma.
    - **Alıntılar** (`alinti`) girdiden birebir ve tek konuşma sırasından, en fazla 15 kelime;
      iki satırı `/` ile birleştirme. `dogrusu` yalnız görüşmedeki olgulara dayanır.
+   - **Konuşanı karıştırma:** `Temsilci:` satırı SatıCan, `Müşteri:` satırı karşı taraftır.
+     Puanı 2 ve altı olan davranışta alıntı SatıCan'ın yanlış sözü olsun; hata bir şeyi
+     yapmamaksa (soru sormadı, itirazı karşılamadı) müşterinin o anki sözünü alıntıla ve
+     `dogrusu`'nda SatıCan'ın o anda ne demesi gerektiğini yaz. Müşterinin sözü SatıCan'ın
+     hatası değildir.
 3. Bütün alt ajanlar bitince `check --dir <dizin>`. Hata varsa ilgili `<no>.json`'u düzelt
    (çoğunlukla alıntıyı girdideki tek satıra indir); düzeltemiyorsan dosyayı sil — o görüşme
    sonraki turda yeniden gelir.

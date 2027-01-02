@@ -84,7 +84,7 @@ def test_draft_lessons_from_bugs():
         {"kod": "B18", "puan": 1, "alinti": "Çok pahalı", "dogrusu": "Neye göre pahalı, sor."},
         {"kod": "B01", "puan": 4, "alinti": "x", "dogrusu": ""},
         {"kod": "B02", "puan": 2, "alinti": "", "dogrusu": ""},
-    ]})
+    ]}, "Müşteri: Fiyat ne kadar?\nTemsilci: Çok pahalı bulabilirsiniz.")
     assert len(lessons) == 1
     assert lessons[0]["title"].startswith("B18")
     assert "Yanlış" in lessons[0]["body"] and "Doğrusu" in lessons[0]["body"]
@@ -526,3 +526,15 @@ def test_tools_read_customer_number_from_call(monkeypatch):
     # Panel denemesinde görüşmede numara yok: ajanın verdiği numara kullanılır.
     client.post("/api/satican-arac/not", json={"telefon": "05321234567", "gorusme": "conv_2", "not": "Not"}, headers=h)
     assert seen == [("+905320000000", "Giden arama. X"), ("05321234567", "Not")]
+
+
+def test_lesson_quote_names_the_speaker():
+    transcript = "Temsilci: Bizi nereden duydunuz?\nMüşteri: Bilgim yok.\nTemsilci: Peki, fiyatlarımız şöyle."
+    assert satican.quote_moment("Bilgim yok.", transcript) == 'Müşteri "Bilgim yok." dediğinde'
+    assert satican.quote_moment("Peki, fiyatlarımız şöyle.", transcript) == 'Yanlış: "Peki, fiyatlarımız şöyle."'
+    assert satican.quote_moment("Bilgim yok → Peki, fiyatlarımız şöyle", transcript) == (
+        'Müşteri: "Bilgim yok" → Can: "Peki, fiyatlarımız şöyle"')
+    assert satican.quote_moment("", transcript) == ""
+    lessons = satican.draft_lessons({"sonar": [
+        {"kod": "B03", "puan": 1, "alinti": "Bilgim yok.", "dogrusu": "Sizi bu görüşmeye ne getirdi?"}]}, transcript)
+    assert "Yanlış" not in lessons[0]["body"] and lessons[0]["an"] == 'Müşteri "Bilgim yok." dediğinde'
