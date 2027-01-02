@@ -497,3 +497,32 @@ def test_mentor_unit_has_no_degree() -> None:
 
     assert unit_name("1. Derece Mentör") == unit_name("2. Derece Mentor") == "Mentor"
     assert unit_name("Satış & Onboarding") == "Satış & Onboarding" and unit_name("") is None
+
+
+def test_tools_read_customer_number_from_call(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from pusula import satican_ses, satican_zoho
+    from pusula.web import satican_arac
+    from pusula.web.app import app
+
+    assert all(t["properties"]["gorusme"] == {"type": "string", "dynamic_variable": "system__conversation_id"}
+               for t in satican_ses.TOOLS if "telefon" in t["properties"])
+    assert satican_arac.note_text("Gelen arama. Bütçe sorunu.", "outbound") == "Giden arama. Bütçe sorunu."
+    assert satican_arac.note_text("Bütçe sorunu.", "inbound") == "Gelen arama. Bütçe sorunu."
+    assert satican_arac.note_text("Gelen arama. Deneme.", None) == "Gelen arama. Deneme."
+
+    seen = []
+    monkeypatch.setattr(satican_zoho, "add_note", lambda phone, text: seen.append((phone, text)) or {"yazildi": True})
+    monkeypatch.setattr(satican_ses, "call_party",
+                        lambda conv: ("+905320000000", "outbound") if conv == "conv_1" else (None, None))
+    monkeypatch.setenv("SATICAN_ARAC_KEY", "dogru")
+    monkeypatch.setenv("SATICAN_ZOHO_YAZ", "1")
+    client = TestClient(app)
+    h = {"X-SatiCan-Key": "dogru"}
+    # Ajan santralin numarasını verse de not görüşmedeki müşteriye yazılır.
+    client.post("/api/satican-arac/not", json={"telefon": "+903129631963", "gorusme": "conv_1", "not": "Gelen arama. X"},
+                headers=h)
+    # Panel denemesinde görüşmede numara yok: ajanın verdiği numara kullanılır.
+    client.post("/api/satican-arac/not", json={"telefon": "05321234567", "gorusme": "conv_2", "not": "Not"}, headers=h)
+    assert seen == [("+905320000000", "Giden arama. X"), ("05321234567", "Not")]

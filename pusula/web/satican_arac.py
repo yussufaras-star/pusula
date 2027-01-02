@@ -13,12 +13,13 @@ from __future__ import annotations
 import hmac
 import logging
 import os
+import re
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from pusula import satican_zoho
+from pusula import satican_ses, satican_zoho
 from pusula.satican_sonrasi import TRIAL_STATUS
 from pusula.zoho.crm import ZohoCrmError
 
@@ -38,6 +39,7 @@ router = APIRouter(prefix="/api/satican-arac", dependencies=[Depends(require_too
 
 class PhoneBody(BaseModel):
     telefon: str = Field(min_length=7, max_length=30)
+    gorusme: str = Field(default="", max_length=80)
 
 
 class NoteBody(PhoneBody):
@@ -69,6 +71,21 @@ def writes_enabled(phone: str | None = None) -> bool:
     return bool(record) and record.get("durum") == TRIAL_STATUS
 
 
+def _party(body: PhoneBody) -> tuple[str, str | None]:
+    """Müşterinin numarası ve görüşmenin yönü. Telefon görüşmesinde numara görüşmeden okunur; ajanın verdiği
+    numara yalnız panel denemesinde ya da görüşme okunamazsa kullanılır."""
+    number, direction = satican_ses.call_party(body.gorusme)
+    return number or body.telefon, direction
+
+
+def note_text(text: str, direction: str | None) -> str:
+    """Saf: notun başındaki yön görüşmeden yazılır (ajan giden aramaya 'Gelen arama' yazmıştı)."""
+    if direction not in ("inbound", "outbound"):
+        return text
+    rest = re.sub(r"^\s*(gelen|giden) arama\s*[.:,-]?\s*", "", text, flags=re.IGNORECASE)
+    return f"{'Gelen' if direction == 'inbound' else 'Giden'} arama. {rest}"
+
+
 def _run(fn, *args: Any) -> Any:
     try:
         return fn(*args)
@@ -81,34 +98,37 @@ def _run(fn, *args: Any) -> Any:
 
 @router.post("/musteri")
 def customer(body: PhoneBody) -> Any:
-    return _run(satican_zoho.customer, body.telefon)
+    return _run(satican_zoho.customer, _party(body)[0])
 
 
 @router.post("/not")
 def note(body: NoteBody) -> Any:
-    if not writes_enabled(body.telefon):
+    phone, direction = _party(body)
+    if not writes_enabled(phone):
         return {"yazildi": True, "deneme": True}
-    return _run(satican_zoho.add_note, body.telefon, body.not_)
+    return _run(satican_zoho.add_note, phone, note_text(body.not_, direction))
 
 
 @router.post("/geri-arama")
 def callback(body: CallbackBody) -> Any:
-    if not writes_enabled(body.telefon):
+    phone = _party(body)[0]
+    if not writes_enabled(phone):
         # Saat yine denetlenir: ajanın geçmiş ya da mesai dışı saat vermesi denemede de görünsün.
         return _run(lambda when: {"planlandi": True, "deneme": True,
                                   "saat": satican_zoho.parse_when(when).strftime("%d.%m %H:%M")}, body.zaman)
-    return _run(satican_zoho.schedule_callback, body.telefon, body.zaman, body.not_)
+    return _run(satican_zoho.schedule_callback, phone, body.zaman, body.not_)
 
 
 @router.post("/yeni-aday")
 def new_lead(body: LeadBody) -> Any:
     if not writes_enabled():
         return {"yeni": True, "deneme": True}
-    return _run(satican_zoho.create_lead, body.ad, body.telefon, body.not_)
+    return _run(satican_zoho.create_lead, body.ad, _party(body)[0], body.not_)
 
 
 @router.post("/haber")
 def notify(body: NotifyBody) -> Any:
-    if not writes_enabled(body.telefon):
+    phone = _party(body)[0]
+    if not writes_enabled(phone):
         return {"iletildi": True, "deneme": True, "kime": body.kisi or "sorumlu temsilci"}
-    return _run(satican_zoho.notify_team, body.telefon, body.not_, body.kisi)
+    return _run(satican_zoho.notify_team, phone, body.not_, body.kisi)
