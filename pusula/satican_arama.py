@@ -81,6 +81,8 @@ ALTER TABLE satican_arama ADD COLUMN IF NOT EXISTS lead_tarih timestamptz;
 ALTER TABLE satican_arama ADD COLUMN IF NOT EXISTS sure integer;
 ALTER TABLE satican_arama ADD COLUMN IF NOT EXISTS cevap text;
 ALTER TABLE satican_arama ADD COLUMN IF NOT EXISTS sonuc text;
+-- Açılış A/B denemesi (3 Oca): aramanın hangi açılışla yapıldığı.
+ALTER TABLE satican_arama ADD COLUMN IF NOT EXISTS acilis text;
 """
 
 
@@ -340,12 +342,40 @@ def backfill_lead_dates() -> int:
 
 # --- ElevenLabs ---------------------------------------------------------------------------------------
 
+# Açılış A/B (Yusuf, 3 Oca): 1-2 Oca'da hattı açanların dörtte üçü 12 sn'lik açılış bitmeden konuşmadan kapattı.
+# İkisi de kısa ve "size ulaşamamıştık" der; tek fark yapay zekâ beyanının yeri: A açılışta, B müşterinin ilk
+# cevabından hemen sonra (beyan kalkmaz, yalnız ertelenir). Grup numaradan: aynı kişi ikinci aramada da aynı açılışı duyar.
+AB_TAGS = {FIRST_TAG, SECOND_TAG}
+AB_OPENINGS = {
+    "A": "{selam}, Rexven'den Can, yapay zekâ asistanıyım. Daha önce size ulaşamamıştık, bir dakikanız var mı?",
+    "B": "{selam}, Rexven'den Can. Daha önce size ulaşamamıştık, bir dakikanız var mı?",
+}
+AB_PROMPT = {
+    "A": "Açılışta yapay zekâ asistanı olduğunu söyledin.",
+    "B": ("Açılışta yapay zekâ olduğunu henüz söylemedin. Müşterinin ilk cevabından hemen sonra tek kısa cümleyle "
+          "söyle: 'Bu arada ben Rexven'in yapay zekâ asistanıyım.' Sonra konuya devam et. Müşteri daha önce 'bot mu', "
+          "'gerçek misin' diye sorarsa hemen dürüstçe yapay zekâ olduğunu söyle; asla insan olduğunu söyleme."),
+}
+
+
+def ab_group(row: dict[str, Any]) -> str | None:
+    """Saf: merdiven adayının açılış grubu (numaradan, sabit); denemeye girmeyen arama için None."""
+    import hashlib
+
+    if row.get("kaynak") != "etiket" or row.get("etiket") not in AB_TAGS or (row.get("neden") or "").strip():
+        return None
+    return "AB"[hashlib.sha1(str(row.get("telefon")).encode()).digest()[0] % 2]
+
+
 def _opening(row: dict[str, Any], at: datetime, address: str = "") -> str:
-    """Kural: ücretsiz eğitim açılışı; etiket ve elle: yöneticinin yazdığı arama nedeni. Hitap selamın ardından."""
+    """Kural: ücretsiz eğitim açılışı; merdiven: A/B açılışı; etiket ve elle: yöneticinin yazdığı arama nedeni."""
     from pusula.satican_ses import opening, salutation
 
     if row["kaynak"] == "kural":
         return opening("giden", at, address)
+    group = ab_group(row)
+    if group:
+        return AB_OPENINGS[group].format(selam=salutation(at, address))
     reason = (row.get("neden") or "").strip()
     reason = f"{reason.rstrip('.')}. " if reason else ""
     selam = salutation(at, address)
@@ -356,10 +386,17 @@ def _opening(row: dict[str, Any], at: datetime, address: str = "") -> str:
 def _agent_override(row: dict[str, Any], at: datetime, address: str, base_prompt: str) -> dict[str, Any]:
     """Saf: açılış; ad düzgünse (satican_ad) açılış adla başlar, ajan görüşme boyunca adı bilir."""
     agent: dict[str, Any] = {"first_message": _opening(row, at, address)}
+    lines = []
     if address:
-        agent["prompt"] = {"prompt": f"## Bu görüşme\nMüşterinin Zoho kaydındaki adı {address.split()[0]}; ona "
-                                     f"'{address}' diye hitap et, açılışta söyledin. Müşteri başka bir ad söylerse "
-                                     f"onu kullan.\n\n{base_prompt}"}
+        lines.append(f"Müşterinin Zoho kaydındaki adı {address.split()[0]}; ona '{address}' diye hitap et, açılışta "
+                     "söyledin. Müşteri başka bir ad söylerse onu kullan.")
+    group = ab_group(row)
+    if group:
+        lines.append("Bu aday daha önce arandı, ulaşılamadı. Açılışta bir dakikası olup olmadığını sordun; evet derse "
+                     "e-ticarette ne durumda olduğunu sor. 'Hâlâ ilgileniyor musunuz' diye sorma.")
+        lines.append(AB_PROMPT[group])
+    if lines:
+        agent["prompt"] = {"prompt": "## Bu görüşme\n" + "\n".join(lines) + f"\n\n{base_prompt}"}
     return agent
 
 
@@ -472,7 +509,7 @@ def dispatch(now: datetime | None = None) -> dict[str, Any]:
     if not rows:
         return {"gonderilen": 0, "iptal": len(stale)}
     names = {r["id"]: address(r.get("ad")) for r in rows}
-    base = live_prompt() if any(names.values()) else ""
+    base = live_prompt() if any(names.values()) or any(ab_group(r) for r in rows) else ""
     sent = failed = 0
     began = datetime.now(TZ)
     for i, r in enumerate(rows):
@@ -483,8 +520,8 @@ def dispatch(now: datetime | None = None) -> dict[str, Any]:
         if not in_window(at + (started - began)):
             break
         with connect() as conn:
-            conn.execute("UPDATE satican_arama SET durum = 'gonderildi', planlanan = %s, hata = NULL, updated_at = now() "
-                         "WHERE id = %s", (started, r["id"]))
+            conn.execute("UPDATE satican_arama SET durum = 'gonderildi', planlanan = %s, hata = NULL, acilis = %s, "
+                         "updated_at = now() WHERE id = %s", (started, ab_group(r), r["id"]))
             conn.commit()
         conv, error = _place_call(key, {
             "agent_id": AGENT_ID, "agent_phone_number_id": phone_id, "to_number": "+" + r["telefon"],
