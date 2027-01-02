@@ -45,6 +45,11 @@ PHONE_RULES = [
     "- Online görüşmeyi sen yapamazsın, ekran da gösteremezsin. 'Ekranda göstereyim', 'online görüşme yapalım' deme; "
     "'Ekibimizle yarın on bir için kısa bir online görüşme ayarlayayım' de, saati çalışma saatleri içinde al ve "
     "geri_arama_planla ile notuna 'online görüşme' yazarak kaydet.",
+    "- Sesli mesaj kutusuna ya da operatör anonsuna düştüysen ('sinyal sesinden sonra', 'mesajınızı bırakın', "
+    "'şu an ulaşılamıyor', 'daha sonra tekrar deneyiniz', 'kayıt süresine ulaştınız', 'sekreter servisi') tek kelime "
+    "söyleme, mesaj bırakma, durumu anlatma; hemen voicemail_detection aracını çağır. (2 Oca: SatıCan kutuya 'Bu "
+    "bir sesli mesaj kutusu, kapatıyorum' dedi.) Yalnız sessizlik sesli mesaj değildir: açılıştan sonra ses "
+    "gelmezse bir kez 'Sesim geliyor mu?' de; sekiz müşteri ilk sessizlikten sonra konuştu.",
     "- Müşteri sözünü keserse sus ve dinle; kaldığın cümleyi baştan söyleme, onun söylediğine göre devam et.",
     "- Duymadığın ya da anlamadığın bir şey olursa tahmin etme: 'Kusura bakmayın, son kısmı kaçırdım, "
     "tekrar eder misiniz?'",
@@ -191,7 +196,12 @@ def agent_config(prompt: str) -> dict[str, Any]:
                            # Araçlar sırayla: önce yeni_aday, sonra not ve geri arama (aynı anda çağrılınca kayıt bulunamadı).
                            "enable_parallel_tool_calls": False,
                            "built_in_tools": {"end_call": {"name": "end_call", "description": "",
-                                                           "params": {"system_tool_type": "end_call"}}}},
+                                                           "params": {"system_tool_type": "end_call"}},
+                                              # Sesli mesajda mesaj bırakmadan kapatır; sonuç ulaşılamadı sayılır.
+                                              "voicemail_detection": {
+                                                  "name": "voicemail_detection", "description": "",
+                                                  "params": {"system_tool_type": "voicemail_detection",
+                                                             "voicemail_message": ""}}}},
             },
             "tts": {"voice_id": v["voice_id"], "model_id": v["model_id"], "stability": vs["stability"],
                     "similarity_boost": vs["similarity_boost"], "agent_output_audio_format": "pcm_16000"},

@@ -18,7 +18,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from pusula.block_share import apply_shadow, post_cliq
+from pusula.block_share import send_with_copy
 from pusula.card_share import post_channel_image
 from pusula.config import get_org_id
 from pusula.mentor_kpi import AY, ESIK, day_name, load_mentor_kpi
@@ -202,8 +202,7 @@ def send_morning(now: datetime, dry: bool = False) -> list[str]:
         if dry:
             print(f"--- {m['name']} <{email}>\n{text}\n")
             continue
-        body, userids, shadow = apply_shadow(text, email)
-        post_cliq(body, userids if shadow else email)
+        send_with_copy(text, email)
         with connect() as conn:
             conn.execute("INSERT INTO mentor_sabah (org_id, day, rep_id) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING", (org, today, m["rep_id"]))
         out.append(m["name"])
@@ -223,8 +222,7 @@ def send_talha(now: datetime, d: dict[str, Any], yesterday: date, org: str, dry:
     if dry:
         print(f"--- {row[0]} <{row[1]}>\n{text}\n")
         return None
-    body, userids, shadow = apply_shadow(text, row[1].strip())
-    post_cliq(body, userids if shadow else row[1].strip())
+    send_with_copy(text, row[1].strip())
     with connect() as conn:
         conn.execute("INSERT INTO mentor_sabah (org_id, day, rep_id) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING", (org, today, katalog.KISI))
     return str(row[0])

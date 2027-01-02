@@ -114,7 +114,7 @@ def _shadow_email() -> str | None:
 
 def _print_delivery_mode(shadow: str | None) -> None:
     if shadow:
-        print(f"GOLGE MOD: tum mesajlar {shadow} adresine gidiyor")
+        print(f"CANLI + KOPYA: mesajlar temsilcilere, kopyası {shadow} adresine")
     else:
         print("CANLI: mesajlar gercek temsilcilere gidecek")
 
@@ -2119,23 +2119,17 @@ def main() -> int:
         return 0 if errors == 0 else 1
 
     assert webhook_url
-    if shadow_email:
-        dests = [shadow_email]
-        body = (
-            "[gölge] intended=" + ", ".join(recipients) + "\n\n" + text
-        )
-    else:
-        if not recipients:
-            print(
-                "PUSULA_REPORT_RECIPIENTS boş — gönderim yok "
-                "(gölge kapalı, canlı alıcı yok)"
-            )
-            return 1
-        dests = recipients
-        body = text
-        print(f"gonderim oncesi: mesaj={len(dests)}")
-        for dest in dests:
-            print(f"  -> {dest}")
+    # Gölge yok (2 Oca 2027): rapor alıcılara gider, PUSULA_SHADOW_EMAIL kopya olarak eklenir.
+    dests = list(recipients)
+    if shadow_email and shadow_email.lower() not in {d.lower() for d in dests}:
+        dests.append(shadow_email)
+    if not dests:
+        print("PUSULA_REPORT_RECIPIENTS boş — gönderim yok")
+        return 1
+    body = text
+    print(f"gonderim oncesi: mesaj={len(dests)}")
+    for dest in dests:
+        print(f"  -> {dest}")
 
     sent = 0
     for dest in dests:

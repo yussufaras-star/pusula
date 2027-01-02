@@ -509,7 +509,7 @@ def approval_text(
 
 def notify_approval(entry: TimeEntry, rep_name: str, base: str) -> None:
     """Yöneticiye Cliq mesajı; hata olursa yalnız günlüğe yazılır."""
-    from pusula.block_share import apply_shadow, post_cliq
+    from pusula.block_share import send_with_copy
     from pusula.panel_auth import ADMIN_EMAIL
 
     try:
@@ -525,15 +525,14 @@ def notify_approval(entry: TimeEntry, rep_name: str, base: str) -> None:
                 logger.exception("telafi günü kaybı hesaplanamadı (#%s)", entry.id)
         text = approval_text(entry, rep_name, decision_url(base, entry.id), activity, lost)
         to = os.environ.get("PUSULA_TIME_APPROVER", "").strip() or ADMIN_EMAIL
-        body, shadow, is_shadow = apply_shadow(text, to)
-        post_cliq(body, shadow if is_shadow else to)
+        send_with_copy(text, to)
     except Exception:  # noqa: BLE001 — bildirim yüzünden kayıt düşmesin
         logger.exception("zaman kaydı onayı gönderilemedi (#%s)", entry.id)
 
 
 def notify_decision(entry: TimeEntry, email: str) -> None:
     """Temsilciye kararı bildirir; hata olursa yalnız günlüğe yazılır."""
-    from pusula.block_share import apply_shadow, post_cliq
+    from pusula.block_share import send_with_copy
 
     if not email:
         return
@@ -542,8 +541,7 @@ def notify_decision(entry: TimeEntry, email: str) -> None:
     if entry.kind == "telafi" and entry.status == "onayli" and entry.credited_min is not None:
         text += f"\nÖlçülen dolu süre {_dk(entry.credited_min)} sayıldı."
     try:
-        body, shadow, is_shadow = apply_shadow(text, email)
-        post_cliq(body, shadow if is_shadow else email)
+        send_with_copy(text, email)
     except Exception:  # noqa: BLE001
         logger.exception("zaman kaydı kararı bildirilemedi (#%s)", entry.id)
 

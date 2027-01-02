@@ -126,6 +126,26 @@ export interface RepCard {
   target?: Targets;
 }
 
+/** Canlı paneldeki SatıCan satırı (/api/satican/canli). */
+export interface SatiCanLive {
+  durum: RepStatus;
+  acik: boolean;
+  arama: number;
+  kisi: number;
+  cevap: { baglanmadi: number; sesli_mesaj: number; sessiz: number; konustu: number; suruyor: number };
+  ulasilan: number;
+  ulasma_orani: number | null;
+  gorusme_30: number;
+  sure_ort: number | null;
+  konusma_sn: number;
+  sicak: number;
+  saat: { hour: number; arama: number }[];
+  ilk: string | null;
+  son: string | null;
+  sira: { ilk: number; ikinci: number; yeni_bekleyen: number };
+  yeni_beklemede: boolean;
+}
+
 export interface HourRow {
   hour: number;
   done: boolean;

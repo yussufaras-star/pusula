@@ -12,10 +12,8 @@ from psycopg.types.json import Json
 from pusula.block_share import (
     TEAM_REP_ID,
     SalesRep,
-    apply_shadow,
     load_sales_reps,
-    post_cliq,
-    shadow_email,
+    send_with_copy,
 )
 from pusula.config import get_org_id
 from pusula.kpi_standards import (
@@ -178,10 +176,8 @@ def _send_message(
         rep_id=rep_id, day=day, hour=hour, scope=scope
     ):
         return False
-    shadow = shadow_email()
-    text, destination, is_shadow = apply_shadow(body, intended)
     try:
-        post_cliq(text, destination if is_shadow else recipients)
+        send_with_copy(body, recipients)
     except Exception as exc:
         failure = type(exc).__name__
         status_code = getattr(exc, "code", None)
@@ -197,12 +193,11 @@ def _send_message(
         raise RuntimeError(f"Cliq gönderimi başarısız: {failure}") from None
     _finish_delivery(rep_id=rep_id, day=day, hour=hour, scope=scope)
     logger.info(
-        "hourly KPI nudge sent: scope=%s rep=%s day=%s hour=%s shadow=%s",
+        "hourly KPI nudge sent: scope=%s rep=%s day=%s hour=%s",
         scope,
         rep_id,
         day,
         hour,
-        bool(shadow),
     )
     return True
 

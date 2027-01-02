@@ -4,9 +4,8 @@ Sapmayı kod bulur (gaps_for); Claude yalnız bir-iki cümlelik rehberlik
 yazar. Mesajlar doğrudan temsilciye gider (yönetici kararı, 13 Ekim; ilk
 plandaki 14 günlük onay kaldırıldı). PUSULA_AI_APPROVAL=1 ile yapay zekâlı
 mesajlar panelde onay bekler; onaylanmazsa 45 dk sonra düşer.
-Gölge mod (PUSULA_SHADOW_EMAIL) tüm gönderimleri o adrese çevirir; tempo
-dürtmesi için PUSULA_PACE_NUDGES_LIVE=1 gölgeyi atlar ve temsilciye gönderir
-(gölge adresi haftalık rapor gibi diğer akışlarda kalır).
+Dürtme temsilciye gider; PUSULA_SHADOW_EMAIL doluysa kopyası yöneticiye de.
+PUSULA_PACE_NUDGES_LIVE=1 kopyayı atlar (tempo dürtmesi zaten canlıydı).
 """
 
 from __future__ import annotations
@@ -20,7 +19,7 @@ from typing import Any
 from psycopg.types.json import Json
 
 from pusula import llm
-from pusula.block_share import apply_shadow, load_sales_reps, post_cliq
+from pusula.block_share import load_sales_reps, post_cliq, send_with_copy
 from pusula.config import get_org_id
 from pusula.metrics import TZ, shift_bounds
 from pusula.panel_data import connect
@@ -348,14 +347,11 @@ def live_mode() -> bool:
 
 
 def _send(conn: Any, row_id: int, text: str, *, name: str, email: str, now: datetime) -> bool:
-    if live_mode():
-        shadowed, destination, is_shadow = text, "", False
-    else:
-        shadowed, destination, is_shadow = apply_shadow(text, name)
+    is_shadow = False
     try:
-        if not (destination if is_shadow else email):
+        if not email:
             raise RuntimeError("Cliq alıcısı (e-posta) yok")
-        post_cliq(shadowed, destination if is_shadow else email)
+        (post_cliq if live_mode() else send_with_copy)(text, email)
     except Exception as exc:  # noqa: BLE001 — hata kuyrukta görünür
         failure = f"{type(exc).__name__}: {exc}"[:500]
         conn.execute(

@@ -11,7 +11,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 
-from pusula import satican, satican_arama, satican_ekip, satican_ses, satican_sonrasi
+from pusula import satican, satican_arama, satican_ekip, satican_rapor, satican_ses, satican_sonrasi
 from pusula.panel_auth import AuthUser
 from pusula.panel_data import connect
 from pusula.panel_perms import SATICAN, SATICAN_CALLS, SATICAN_TALK
@@ -77,6 +77,12 @@ def overview() -> Any:
         "live": satican.live_stats(),
         "roadmap": satican.load_roadmap(),
     })
+
+
+@router.get("/canli")
+def live_row() -> Any:
+    """Canlı paneldeki SatıCan satırı: bugünkü aramalar, ulaşma, durum, sıra."""
+    return jsonable_encoder(satican_rapor.live())
 
 
 @router.post("/roadmap/{key}")

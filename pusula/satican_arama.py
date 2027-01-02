@@ -77,6 +77,10 @@ CREATE TABLE IF NOT EXISTS satican_arama (
 CREATE INDEX IF NOT EXISTS satican_arama_durum ON satican_arama (org_id, durum, created_at);
 ALTER TABLE satican_arama ENABLE ROW LEVEL SECURITY;
 ALTER TABLE satican_arama ADD COLUMN IF NOT EXISTS lead_tarih timestamptz;
+-- Biten aramanın özeti (canlı panel ve gün sonu raporu): süre sn, nasıl bitti (satican_sonrasi.call_kind), sonuç kodu.
+ALTER TABLE satican_arama ADD COLUMN IF NOT EXISTS sure integer;
+ALTER TABLE satican_arama ADD COLUMN IF NOT EXISTS cevap text;
+ALTER TABLE satican_arama ADD COLUMN IF NOT EXISTS sonuc text;
 """
 
 
@@ -488,9 +492,12 @@ def dispatch(now: datetime | None = None) -> dict[str, Any]:
                 "user_id": f"kuyruk:{r['id']}",
                 "conversation_config_override": {"agent": _agent_override(r, started, names[r["id"]], base)}}})
         with connect() as conn:
-            if error:
-                conn.execute("UPDATE satican_arama SET durum = %s, hata = %s, updated_at = now() WHERE id = %s",
-                             ("ulasilamadi" if dial_failed(error) else "hata", error, r["id"]))
+            if dial_failed(error):
+                conn.execute("UPDATE satican_arama SET durum = 'ulasilamadi', hata = %s, sure = 0, cevap = 'baglanmadi', "
+                             "sonuc = 'ulasilamadi', updated_at = now() WHERE id = %s", (error, r["id"]))
+            elif error:
+                conn.execute("UPDATE satican_arama SET durum = 'hata', hata = %s, updated_at = now() WHERE id = %s",
+                             (error, r["id"]))
             else:
                 conn.execute("UPDATE satican_arama SET conversation_id = %s, updated_at = now() WHERE id = %s",
                              (conv, r["id"]))
@@ -507,6 +514,14 @@ def call_state(detail: dict[str, Any]) -> str | None:
     if detail.get("status") not in ("done", "failed"):
         return None
     return "ulasilamadi" if outcome(detail)[0] == "ulasilamadi" else "arandi"
+
+
+def call_summary(detail: dict[str, Any]) -> dict[str, Any]:
+    """Saf: biten görüşmenin kuyruğa yazılan özeti (süre, nasıl bitti, sonuç)."""
+    from pusula.satican_sonrasi import call_kind, outcome
+
+    return {"sure": int((detail.get("metadata") or {}).get("call_duration_secs") or 0), "cevap": call_kind(detail),
+            "sonuc": outcome(detail)[0]}
 
 
 def refresh(now: datetime | None = None) -> int:
@@ -552,8 +567,11 @@ def refresh(now: datetime | None = None) -> int:
                 continue
             detail = httpx.get(f"{API}/v1/convai/conversations/{conv}", headers=headers, timeout=30)
             state = call_state(detail.json()) if detail.status_code == 200 else None
-            conn.execute("UPDATE satican_arama SET conversation_id = %s, durum = COALESCE(%s, durum), updated_at = now() "
-                         "WHERE id = %s", (conv, state, r["id"]))
+            done = call_summary(detail.json()) if state else {"sure": None, "cevap": None, "sonuc": None}
+            conn.execute("UPDATE satican_arama SET conversation_id = %s, durum = COALESCE(%s, durum), "
+                         "sure = COALESCE(%s, sure), cevap = COALESCE(%s, cevap), sonuc = COALESCE(%s, sonuc), "
+                         "updated_at = now() WHERE id = %s",
+                         (conv, state, done["sure"], done["cevap"], done["sonuc"], r["id"]))
             changed += bool(state)
         conn.commit()
     return changed

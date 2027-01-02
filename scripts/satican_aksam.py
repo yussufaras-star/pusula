@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from pusula import satican_arama, satican_sonrasi  # noqa: E402
+from pusula import satican_arama, satican_rapor, satican_sonrasi  # noqa: E402
 from pusula.metrics import TZ  # noqa: E402
 
 IDLE = 600  # sn; liste boşsa yeni kural kaydı için bekleme
@@ -32,6 +32,8 @@ def main() -> int:
     time.sleep(SETTLE)
     print(f"satican_arama: {satican_arama.refresh()}", flush=True)
     print(f"satican_sonrasi: {satican_sonrasi.process()}", flush=True)
+    # Gün sonu raporu yöneticiye (Yusuf, 2 Oca 2027); aynı gün ikinci kez gitmez.
+    print(f"satican_rapor: {satican_rapor.send_day()}", flush=True)
     return 0
 
 
