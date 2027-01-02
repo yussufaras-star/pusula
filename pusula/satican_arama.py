@@ -339,6 +339,21 @@ def _place_call(key: str, payload: dict[str, Any]) -> tuple[str | None, str | No
     return None, error
 
 
+# Konuşup erken kesilen görüşme ("diğer"): durum değişmez, aday bir kez, sıranın önünde yeniden aranır (Yusuf, 2 Oca).
+REQUEUE_REASON = "Geçen görüşmemiz yarıda kesildi"
+
+
+def requeue(conn: Any, conversation_id: str) -> int:
+    """Kesilen görüşmenin adayını bir kez yeniden sıraya koyar; yeniden aranmış ya da bekleyen aday eklenmez."""
+    return conn.execute(
+        """INSERT INTO satican_arama (org_id, telefon, ad, lead_id, kaynak, neden, created_by)
+           SELECT org_id, telefon, ad, lead_id, 'elle', %s, 'satican' FROM satican_arama a
+           WHERE org_id = %s AND conversation_id = %s AND coalesce(neden, '') <> %s
+             AND NOT EXISTS (SELECT 1 FROM satican_arama b WHERE b.org_id = a.org_id AND b.telefon = a.telefon
+                             AND b.durum = 'bekliyor')""",
+        (REQUEUE_REASON, get_org_id(), conversation_id, REQUEUE_REASON)).rowcount
+
+
 def dispatch(now: datetime | None = None) -> dict[str, Any]:
     """Arama penceresinde bekleyenleri tek tek arar (ElevenLabs toplu araması kullanımdan kalktı); hat kapalıysa
     hiçbir şey yapmaz. Pencere dışında bekleyenler bir sonraki saatlik işe kalır."""
@@ -359,8 +374,9 @@ def dispatch(now: datetime | None = None) -> dict[str, Any]:
     with connect() as conn:
         _ensure(conn)
         rows = conn.cursor(row_factory=dict_row).execute(
-            "SELECT * FROM satican_arama WHERE org_id = %s AND durum = 'bekliyor' ORDER BY created_at LIMIT %s",
-            (get_org_id(), CALLS_PER_RUN),
+            "SELECT * FROM satican_arama WHERE org_id = %s AND durum = 'bekliyor' "
+            "ORDER BY coalesce(neden, '') = %s DESC, created_at LIMIT %s",
+            (get_org_id(), REQUEUE_REASON, CALLS_PER_RUN),
         ).fetchall()
         stale = _stale(conn, rows, at) if rows else []
         if stale:

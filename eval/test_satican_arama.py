@@ -180,15 +180,22 @@ def test_after_call_status_ladder_and_outcomes():
 
     assert ss.next_status("ulasilamadi", None) == "1.Arama-Ulaşılamadı"
     assert ss.next_status("ulasilamadi", "1.Arama-Ulaşılamadı") == "2.Arama-Ulaşılamadı"
-    assert ss.next_status("ulasilamadi", "3.Arama-Ulaşılamadı") == "3.Arama-Ulaşılamadı"
+    # Ekip sırası: 2.Arama'dan sonra Aging; Aging'deki aday 1.Arama'ya geri çekilmez.
+    assert ss.next_status("ulasilamadi", "2.Arama-Ulaşılamadı") == "Aging"
+    assert ss.next_status("ulasilamadi", "3.Arama-Ulaşılamadı") == "Aging"
+    assert ss.next_status("ulasilamadi", "Aging") is None
     # İlerlemiş adayın durumu ulaşılamadı yüzünden geri çekilmez.
     assert ss.next_status("ulasilamadi", "Satış Fırsatı") is None
     assert ss.next_status("dusunecek", "Yeni Müşteri Adayı") == "Düşünmek İstiyor"
     assert ss.next_status("randevu", "Randevu") is None
     assert ss.next_status("mevcut_uye", "Aging") is None
     answered = {"metadata": {"call_duration_secs": 90, "phone_call": {"call_result": "answered"}},
+                "transcript": [{"role": "user", "message": "Çok pahalı."}],
                 "analysis": {"data_collection_results": {"sonuc": {"value": "Fiyat"}, "ozet": {"value": "Bütçe yok."}}}}
     assert ss.outcome(answered) == ("fiyat", "Bütçe yok.")
+    # Açıp hiç konuşmadan kapatan ulaşılamadı sayılır.
+    silent = {**answered, "transcript": [{"role": "user", "message": "..."}, {"role": "agent", "message": "Alo?"}]}
+    assert ss.outcome(silent)[0] == "ulasilamadi"
     assert ss.outcome({"metadata": {"call_duration_secs": 0}, "analysis": {}})[0] == "ulasilamadi"
     assert ss.notified({"transcript": [{"tool_calls": [{"tool_name": "ekibe_haber"}]}]})
     text = ss.note_text(at=datetime(2026, 12, 29, 20, 5, tzinfo=TZ), direction="outbound", seconds=125, code="fiyat",
@@ -241,7 +248,8 @@ def test_dispatch_waits_for_call_window_and_state_from_conversation(monkeypatch)
     night = datetime(2027, 1, 2, 23, 0, tzinfo=TZ)
     assert sa.dispatch(night) == {"gonderilen": 0, "neden": "arama saati dışı"}
     assert sa.in_window(datetime(2027, 1, 2, 9, 30, tzinfo=TZ)) and not sa.in_window(night)
-    answered = {"status": "done", "metadata": {"call_duration_secs": 80, "phone_call": {"call_result": "answered"}}}
+    answered = {"status": "done", "metadata": {"call_duration_secs": 80, "phone_call": {"call_result": "answered"}},
+                "transcript": [{"role": "user", "message": "Efendim?"}]}
     assert sa.call_state(answered) == "arandi"
     assert sa.call_state({"status": "failed", "metadata": {"call_duration_secs": 0}}) == "ulasilamadi"
     assert sa.call_state({"status": "in-progress", "metadata": {}}) is None
