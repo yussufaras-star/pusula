@@ -193,7 +193,7 @@ def person_email(name: str) -> str | None:
 
 def notify_team(phone: str, text: str, person: str = "", *, send: Any = None) -> dict[str, Any]:
     """Müşteri temsilciyle görüşmek istiyor: istenen kişiye ya da kaydın sorumlusuna Cliq mesajı."""
-    from pusula.block_share import apply_shadow, post_cliq
+    from pusula.block_share import send_with_copy
 
     record = find(phone)
     target = person_email(person) if person.strip() else None
@@ -206,6 +206,5 @@ def notify_team(phone: str, text: str, person: str = "", *, send: Any = None) ->
     who = record["ad"] if record else "Yeni bir müşteri"
     link = f"\n[Zoho kaydı](https://crm.zoho.com/crm/tab/{record['module']}/{record['id']})" if record else ""
     body = f"SatıCan: {who} ({_clean_phone(phone)}) sizinle görüşmek istiyor.\n{text.strip()[:1500]}{link}"
-    text_out, shadow, is_shadow = apply_shadow(body, target)
-    (send or post_cliq)(text_out, shadow if is_shadow else target)
+    send_with_copy(body, target, post=send)
     return {"iletildi": True, "kime": person.strip() or (record or {}).get("sahip") or "ekip"}

@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useState } from "react";
 
 import { ago, clock, duration, hourLabel, int, minutes, num, pace, paceTone, pct } from "../format";
-import type { Excused, MeetingSummary, RepCard, RepStatus } from "../types";
+import type { Excused, MeetingSummary, RepCard, RepStatus, SatiCanLive } from "../types";
 import { LostLegend, LostStrip } from "./LostTime";
 
 const STATUS_LABEL: Record<RepStatus, string> = {
@@ -91,6 +91,79 @@ interface Props {
   meetings?: Record<string, MeetingSummary>;
   /** Verilirse her temsilcinin altında mesai şeridi (kayıp zaman) gösterilir. */
   strip?: { day: string; now: string | null };
+  /** SatıCan: temsilcilerle aynı sütunlarda, tablonun sonunda. */
+  bot?: SatiCanLive | null;
+}
+
+function BotRow({ bot, nowHour, strip }: { bot: SatiCanLive; nowHour: number | null; strip: boolean }) {
+  const max = Math.max(...bot.saat.map((h) => h.arama), 1);
+  const c = bot.cevap;
+  return (
+    <>
+      <tr className={strip ? "has-strip" : undefined}>
+        <td>
+          <div className="name">SatıCan</div>
+          <div className="sub">yapay zekâ · ilk arama {clock(bot.ilk)}</div>
+        </td>
+        <td>
+          <StatusPill status={bot.durum} />
+          <div className="sub">{bot.acik ? `sırada ${int(bot.sira.ilk + bot.sira.ikinci)}` : "hat kapalı"}</div>
+        </td>
+        <td>
+          <div>
+            {clock(bot.son)} <span className="muted">arama</span>
+          </div>
+          <div className="sub" title="48 saat içinde ikinci kez aranacak adaylar">
+            ikinci arama {int(bot.sira.ikinci)}
+          </div>
+        </td>
+        <td className="pace-cell">
+          <div className="row">
+            <b>{int(bot.arama)}</b>
+            <span className="muted">{int(bot.kisi)} kişi</span>
+          </div>
+          <div className="sub" title="Meşgul, kapalı ya da cevapsız · sesli mesaj · açıp konuşmadan kapattı">
+            {int(c.baglanmadi)} bağlanmadı · {int(c.sesli_mesaj)} sesli mesaj · {int(c.sessiz)} sessiz
+          </div>
+        </td>
+        <td className="num" title="Müşterinin konuştuğu kişi; sesli mesaj ve sessiz açılış ulaşılamadı sayılır">
+          {int(bot.ulasilan)}
+          <div className="sub">{pct(bot.ulasma_orani)}</div>
+        </td>
+        <td className="num" title="Randevu ya da satın almaya yakın">
+          {int(bot.sicak)}
+        </td>
+        <td className="num">{duration(bot.sure_ort)}</td>
+        <td className="pace-cell" style={{ minWidth: 110 }}>
+          <div className="row">
+            <b>{minutes(Math.round(bot.konusma_sn / 60))}</b>
+          </div>
+          <div className="sub">konuşma</div>
+        </td>
+        <td className="rep-hours">
+          <div className="strip" aria-label="Saatlik arama">
+            {bot.saat.map((h) => (
+              <span
+                key={h.hour}
+                className={nowHour !== null && h.hour > nowHour ? "future" : heat(h.arama, max)}
+                title={`${hourLabel(h.hour)} · ${int(h.arama)} arama`}
+              />
+            ))}
+          </div>
+        </td>
+      </tr>
+      {strip ? (
+        <tr className="strip-row">
+          <td colSpan={9}>
+            <span className="muted">
+              {bot.yeni_beklemede ? "Yeni kayıtlar beklemede; en eski 1.Arama adayından ilerliyor. " : ""}
+              {c.suruyor ? `${int(c.suruyor)} aramanın sonucu işleniyor.` : ""}
+            </span>
+          </td>
+        </tr>
+      ) : null}
+    </>
+  );
 }
 
 export interface ExcuseHandlers {
@@ -143,7 +216,7 @@ function ExcusedCell({ card, handlers }: { card: RepCard; handlers: ExcuseHandle
   );
 }
 
-export function RepBoard({ reps, nowHour, warnIdle, crmTracking, now, onLeave, onExcuse, meetings, strip }: Props) {
+export function RepBoard({ reps, nowHour, warnIdle, crmTracking, now, onLeave, onExcuse, meetings, strip, bot }: Props) {
   const rows = useMemo(
     () =>
       [...reps].sort(
@@ -279,6 +352,7 @@ export function RepBoard({ reps, nowHour, warnIdle, crmTracking, now, onLeave, o
               </Fragment>
             );
           })}
+          {bot ? <BotRow bot={bot} nowHour={nowHour} strip={!!strip} /> : null}
         </tbody>
       </table>
       {help ? (

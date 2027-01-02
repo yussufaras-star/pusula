@@ -58,14 +58,11 @@ def main() -> int:
         return 0
     print(text)
     if args.send:
-        from pusula.block_share import apply_shadow, post_cliq
+        from pusula.block_share import send_copy
         from pusula.card_share import post_channel_text, share_channel
 
-        body, shadow, is_shadow = apply_shadow(text, f"#{share_channel()}")
-        if is_shadow:
-            post_cliq(body, shadow)
-        else:
-            post_channel_text(body)
+        post_channel_text(text)
+        send_copy(text, f"#{share_channel()}")
         te.mark_digest(day)
     return 0
 

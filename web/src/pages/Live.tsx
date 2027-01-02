@@ -16,7 +16,7 @@ import { ShareButton } from "../components/ShareButton";
 import { SyncButton } from "../components/SyncButton";
 import { PendingTimeEntries, TimeEntryCard } from "../components/TimeEntries";
 import { ago, dayLabel, duration, int, minutes, num, pace, paceTone, pct, type Tone } from "../format";
-import type { Kpis, LivePayload, Me, TargetItem, Targets } from "../types";
+import type { Kpis, LivePayload, Me, SatiCanLive, TargetItem, Targets } from "../types";
 import { Loader } from "../components/Loader";
 
 const REFRESH_MS = 60_000;
@@ -159,6 +159,9 @@ function LiveBody({
   refresh: () => void;
   syncTick: number;
 }) {
+  // SatıCan satırı yalnız yöneticiye ve bugüne; ayrı uçtan, panelle aynı sıklıkta.
+  const bot = usePolling<SatiCanLive>(me.role === "admin" && data.is_today ? "/api/satican/canli" : null, REFRESH_MS);
+
   async function markLeave(repId: string, on: boolean) {
     await api("/api/leaves", {
       method: "POST",
@@ -260,6 +263,7 @@ function LiveBody({
               onExcuse={excuse}
               meetings={data.meetings?.by_rep}
               strip={{ day: data.day, now: data.is_today ? data.now : null }}
+              bot={data.is_today ? bot.data : null}
             />
           </div>
         </section>

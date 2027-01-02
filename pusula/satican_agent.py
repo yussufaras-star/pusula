@@ -76,7 +76,7 @@ def summary_text(rows: list[dict[str, Any]], drafts: int, base: str) -> str:
 
 def finish(ids: list[str], *, send: bool = True) -> dict[str, Any]:
     """Tur sonu: kaydedilen görüşmelerin özeti yöneticiye Cliq'ten."""
-    from pusula.block_share import apply_shadow, post_cliq
+    from pusula.block_share import send_with_copy
     from pusula.conv_agent import recipients
 
     wanted = set(ids)
@@ -97,7 +97,6 @@ def finish(ids: list[str], *, send: bool = True) -> dict[str, Any]:
     delivered = False
     if send and text:
         to = recipients()
-        body, shadow, is_shadow = apply_shadow(text, to)
-        post_cliq(body, shadow if is_shadow else to)
+        send_with_copy(text, to)
         delivered = True
     return {"puanlanan": len(rows), "ozet": delivered}

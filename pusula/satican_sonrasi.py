@@ -118,21 +118,53 @@ def next_status(sonuc: str, current: str | None) -> str | None:
     return new if new and new != current else None
 
 
+# Operatörün sesli mesaj kutusu: hat açılır, konuşan müşteri değil (2 Oca: 53 aramada SatıCan kutuya konuştu,
+# 8'i "Müsait değil" diye yazıldı).
+VOICEMAIL = re.compile(r"kayıt süresi|sinyal sesinden|sekreter servis|mesajınız kaydedil|sesli mesaj|mesajınızı bırak"
+                       r"|şu an(da)? ulaşılam|daha sonra tekrar deneyiniz", re.IGNORECASE)
+
+
+def _user_words(detail: dict[str, Any]) -> list[str]:
+    return [t.get("message") or "" for t in detail.get("transcript") or []
+            if t.get("role") == "user" and re.search(r"\w", t.get("message") or "")]
+
+
+def voicemail(detail: dict[str, Any]) -> bool:
+    """Saf: görüşme sesli mesaj kutusuna düştü mü (algılama aracı çağrıldı ya da duyulan her söz operatör anonsu)."""
+    if any(c.get("tool_name") == "voicemail_detection"
+           for t in detail.get("transcript") or [] for c in t.get("tool_calls") or []):
+        return True
+    words = _user_words(detail)
+    return bool(words) and all(VOICEMAIL.search(w) for w in words)
+
+
 def customer_spoke(detail: dict[str, Any]) -> bool:
-    """Saf: müşteri en az bir kelime söyledi mi ('...' sessizlik sayılır)."""
-    return any(t.get("role") == "user" and re.search(r"\w", t.get("message") or "")
-               for t in detail.get("transcript") or [])
+    """Saf: müşteri en az bir kelime söyledi mi ('...' sessizlik, sesli mesaj anonsu müşteri değil)."""
+    return bool(_user_words(detail)) and not voicemail(detail)
+
+
+def answered(detail: dict[str, Any]) -> bool:
+    meta = detail.get("metadata") or {}
+    return (meta.get("call_duration_secs") or 0) > 0 and (meta.get("phone_call") or {}).get("call_result") != "failed"
+
+
+def call_kind(detail: dict[str, Any]) -> str:
+    """Saf: aramanın nasıl bittiği: baglanmadi (meşgul, kapalı, cevapsız), sesli_mesaj, sessiz (açtı, konuşmadı),
+    konustu."""
+    if not answered(detail):
+        return "baglanmadi"
+    if voicemail(detail):
+        return "sesli_mesaj"
+    return "konustu" if customer_spoke(detail) else "sessiz"
 
 
 def outcome(detail: dict[str, Any]) -> tuple[str, str]:
     """Saf: ElevenLabs görüşme ayrıntısı → (sonuc kodu, özet)."""
-    meta = detail.get("metadata") or {}
     analysis = detail.get("analysis") or {}
     data = analysis.get("data_collection_results") or {}
-    answered = (meta.get("call_duration_secs") or 0) > 0 and (meta.get("phone_call") or {}).get("call_result") != "failed"
     raw = str((data.get("sonuc") or {}).get("value") or "").strip().lower()
-    # Açıp tek kelime etmeden kapatan ulaşılamadı sayılır: basamak ilerler (Yusuf, 2 Oca).
-    code = "ulasilamadi" if not answered or not customer_spoke(detail) else raw if raw in OUTCOME_LABEL else "diger"
+    # Açıp tek kelime etmeden kapatan ve sesli mesaja düşen ulaşılamadı sayılır: basamak ilerler (Yusuf, 2 Oca).
+    code = "ulasilamadi" if call_kind(detail) != "konustu" else raw if raw in OUTCOME_LABEL else "diger"
     # ElevenLabs'in kendi özeti İngilizce; yalnız ajanın Türkçe çıkarımı (ozet) kullanılır.
     summary = str((data.get("ozet") or {}).get("value") or "").strip()
     return code, summary

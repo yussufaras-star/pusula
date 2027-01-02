@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from dotenv import load_dotenv
 
 from pusula import ceo_summary
-from pusula.block_share import apply_shadow, post_cliq
+from pusula.block_share import post_cliq, send_with_copy
 from pusula.metrics import TZ
 from pusula.panel_ciro import is_workday
 from pusula.panel_data import connect
@@ -75,15 +75,13 @@ def main() -> int:
             ceo_summary.mark_sent(conn, today, f"#{args.channel}")
             print(f"Gönderildi: #{args.channel}")
             return 0
-        text, shadow_to, shadow = apply_shadow(note, to)
         try:
-            post_cliq(text, shadow_to if shadow else to, card=card, slides=slides)
+            send_with_copy(note, to, card=card, slides=slides)
         except Exception as exc:  # noqa: BLE001 — kart reddedilirse düz metin gider
             logging.warning("Cliq kartı gitmedi, metin gönderiliyor: %s", exc)
-            text, _, _ = apply_shadow(body, to)
-            post_cliq(text, shadow_to if shadow else to)
-        ceo_summary.mark_sent(conn, today, shadow_to if shadow else to)
-    print(f"Gönderildi: {shadow_to if shadow else to}")
+            send_with_copy(body, to)
+        ceo_summary.mark_sent(conn, today, to)
+    print(f"Gönderildi: {to}")
     return 0
 
 

@@ -352,6 +352,9 @@ def main() -> int:
             from pusula import satican_sonrasi
 
             print(f"satican_sonrasi: {satican_sonrasi.process()}")
+            from pusula import satican_rapor
+
+            print(f"satican_rapor: {satican_rapor.send_missed(now)}")
         except Exception as exc:  # noqa: BLE001
             print(f"satican_arama hata: {exc}")
     _print_summary(results)

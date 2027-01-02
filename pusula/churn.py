@@ -474,7 +474,7 @@ def price_alert_text(rows: list[dict[str, Any]], panel: str | None) -> str:
 
 def price_notify(conn: Any, today: date, send: Any) -> int:
     """Yeni "hâlâ premium fiyatında" müşterileri yalnız yöneticiye bir kez bildirir (müşteri sahibine gitmez)."""
-    from pusula.block_share import apply_shadow
+    from pusula.block_share import send_with_copy
     from pusula.panel_auth import ADMIN_EMAIL
     from pusula.config import panel_url
 
@@ -488,8 +488,7 @@ def price_notify(conn: Any, today: date, send: Any) -> int:
     if not fresh:
         return 0
     to = ADMIN_EMAIL
-    body, shadow, is_shadow = apply_shadow(price_alert_text(fresh, panel_url()), to)
-    send(body, shadow if is_shadow else to)
+    send_with_copy(price_alert_text(fresh, panel_url()), to, post=send)
     with conn.cursor() as cur:
         cur.executemany(
             "INSERT INTO churn_price_alert_log (contact_id, vade) VALUES (%s, %s) ON CONFLICT DO NOTHING",

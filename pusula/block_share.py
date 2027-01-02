@@ -1,8 +1,9 @@
-"""Panelden Cliq'e blok özeti. Yalnız butonla; gölge mod env'den."""
+"""Panelden Cliq'e blok özeti. Yalnız butonla; yöneticiye kopya env'den (PUSULA_SHADOW_EMAIL)."""
 
 from __future__ import annotations
 
 import json
+import logging
 import os
 import urllib.request
 from dataclasses import dataclass
@@ -24,6 +25,7 @@ from pusula.panel_data import (
     today_blocks,
 )
 
+logger = logging.getLogger(__name__)
 _TZ = ZoneInfo("Europe/Istanbul")
 NUDGE_TYPE = "blok_ozeti"
 TEAM_REP_ID = "team"
@@ -47,7 +49,7 @@ class ShareResult:
 
 
 def shadow_email() -> str | None:
-    """Doluysa tüm gönderimler bu adrese. Boş = canlı alıcı."""
+    """Doluysa gönderimlerin kopyası bu adrese de gider (asıl alıcıya gitmeye devam eder). Boş = kopya yok."""
     raw = os.environ.get("PUSULA_SHADOW_EMAIL")
     if raw is None:
         return None
@@ -101,16 +103,37 @@ def post_cliq(
     return delivered
 
 
-def _shadow_prefix(intended: str) -> str:
-    return f"[golge] normalde {intended} adresine giderdi"
+def copy_text(body: str, intended: str) -> str:
+    return f"[kopya] {intended} kişisine gitti\n{body}"
 
 
-def apply_shadow(body: str, intended: str) -> tuple[str, str, bool]:
-    """(metin, userids, gölge mi). Gölge açıksa asla gerçek alıcıya gitmez."""
-    shadow = shadow_email()
-    if shadow:
-        return f"{_shadow_prefix(intended)}\n{body}", shadow, True
-    return body, "", False
+def _addresses(userids: str) -> set[str]:
+    return {a.strip().lower() for a in userids.split(",") if a.strip()}
+
+
+def send_copy(body: str, intended: str, *, post: Any = None, **kw: Any) -> bool:
+    """Yöneticiye kopya (PUSULA_SHADOW_EMAIL). Alıcı zaten oysa ya da adres boşsa göndermez; kopya
+    gitmezse asıl gönderim bozulmasın diye yalnız günlüğe yazar."""
+    copy = shadow_email()
+    if not copy or copy.lower() in _addresses(intended):
+        return False
+    try:
+        (post or post_cliq)(copy_text(body, intended), copy, **kw)
+    except Exception:  # noqa: BLE001
+        logger.exception("yönetici kopyası gönderilemedi (%s)", intended)
+        return False
+    return True
+
+
+def send_with_copy(body: str, userids: str, *, post: Any = None, **kw: Any) -> Any:
+    """Asıl alıcıya gönderir, yöneticiye kopyasını bırakır. Gölge yok: eskiden yalnız yöneticiye
+    "normalde giderdi" diye düşen mesajlar artık alıcıya da gider (Yusuf, 2 Oca 2027; kopya
+    "bana gönderme" diyene dek PUSULA_SHADOW_EMAIL ile sürer)."""
+    if not userids:
+        raise RuntimeError("Cliq alıcısı yok")
+    out = (post or post_cliq)(body, userids, **kw)
+    send_copy(body, userids, post=post, **kw)
+    return out
 
 
 def load_sales_reps() -> list[SalesRep]:
@@ -235,11 +258,10 @@ def _send(
     live_userids: str,
 ) -> ShareResult:
     repeat = last_sent_at(rep_id=rep_id, day=day) is not None
-    text, shadow_dest, dest_is_shadow = apply_shadow(body, intended)
-    dest = shadow_dest if dest_is_shadow else live_userids
-    if not dest:
+    text, dest_is_shadow = body, False
+    if not live_userids:
         raise RuntimeError(f"Cliq alıcı yok: {intended}")
-    post_cliq(text, dest)
+    send_with_copy(text, live_userids)
     sent_at = _insert_send(
         rep_id=rep_id,
         day=day,

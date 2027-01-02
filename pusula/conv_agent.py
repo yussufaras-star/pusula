@@ -236,7 +236,7 @@ def _unseen(conn: Any, rep_id: str, exclude: list[int]) -> int:
 def notify_reps(conn: Any, items: list[dict[str, Any]], now: datetime | None = None, *, send: bool = True) -> int:
     """Taze, haber verilmemiş analizler için temsilci başına tek mesaj; işaretler (meta.anlik).
     Haber verilen kayıt sayısını döner."""
-    from pusula.block_share import apply_shadow, post_cliq
+    from pusula.block_share import send_with_copy
 
     now = now or datetime.now(TZ)
     by_rep: dict[str, list[dict[str, Any]]] = {}
@@ -253,8 +253,7 @@ def notify_reps(conn: Any, items: list[dict[str, Any]], now: datetime | None = N
             try:
                 email = rows[0]["rep_email"]
                 text = invite_text(rows, panel_url(), _unseen(conn, rep_id, ids))
-                body, shadow, is_shadow = apply_shadow(text, email)
-                post_cliq(body, shadow if is_shadow else email)
+                send_with_copy(text, email)
             except Exception:  # noqa: BLE001 — bir temsilcinin hatası diğerlerini durdurmasın
                 logger.exception("görüşme analizi daveti gönderilemedi (%s)", rep_id)
                 continue
@@ -347,7 +346,7 @@ def recipients() -> str:
 def finish(ids: list[int], *, send: bool = True) -> dict[str, Any]:
     """Tur sonu: analiz edilen kayıtların haftalık sayılarını yeniler (anlatı yazılmaz),
     temsilcilere tek davet mesajı ve yöneticiye özet gönderir. Yalnız koçluk haftaları yenilenir (eski havuz haftaları değil)."""
-    from pusula.block_share import apply_shadow, post_cliq
+    from pusula.block_share import send_with_copy
 
     with connect() as conn:
         items = [i for i in (_item(conn, int(x)) for x in ids) if i and i["status"] == "analiz_edildi"]
@@ -363,7 +362,6 @@ def finish(ids: list[int], *, send: bool = True) -> dict[str, Any]:
     delivered = False
     if send and text:
         to = recipients()
-        body, shadow, is_shadow = apply_shadow(text, to)
-        post_cliq(body, shadow if is_shadow else to)
+        send_with_copy(text, to)
         delivered = True
     return {"analiz": len(items), "haber": sent, "hafta": [w.isoformat() for w in sorted(weeks)], "ozet": delivered}
